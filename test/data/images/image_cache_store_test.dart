@@ -60,6 +60,20 @@ void main() {
     expect(fetcher.calls.length, 1);
   });
 
+  test('a file the system removed meanwhile is downloaded again', () async {
+    // Android empties the cache folder while the app runs.
+    final cache = store();
+    final first = await cache.get('https://x/a.jpg');
+    await first!.file.delete();
+
+    expect(cache.cachedFile('https://x/a.jpg'), isNull);
+    final again = await cache.get('https://x/a.jpg');
+    expect(again!.downloadedNow, isTrue);
+    expect(again.file.existsSync(), isTrue);
+    expect(cache.cachedFile('https://x/a.jpg'), isNotNull);
+    expect(fetcher.calls.length, 2);
+  });
+
   test('two asks for the same URL at once make one download', () async {
     final cache = store();
     fetcher.gate = Completer<void>();

@@ -26,6 +26,11 @@ class CachedImage {
 /// fetched once; a URL that failed is not asked again until [retryAfter]
 /// (sooner when the failure was being offline). [prune] drops every file
 /// whose URL is no longer wanted.
+///
+/// The folder is the system's cache folder, which Android empties when it
+/// wants the room, oldest files first and while the app is running. So
+/// whether a file is there is asked of the disk every time and never
+/// remembered: a file that is gone is downloaded again.
 class ImageCacheStore {
   ImageCacheStore(
     this.directory, {
@@ -51,7 +56,6 @@ class ImageCacheStore {
   final Duration offlineRetryAfter;
   final DateTime Function() _now;
 
-  final _present = <String>{};
   final _inFlight = <String, Future<CachedImage?>>{};
   final _failedUntil = <String, DateTime>{};
 
@@ -66,18 +70,12 @@ class ImageCacheStore {
     '${imagesDirectory.path}${Platform.pathSeparator}${keyFor(url)}$_suffix',
   );
 
-  /// The file when it is already on the device, else null, without
+  /// The file when it is on the device right now, else null, without
   /// waiting: for the first frame of a row that scrolls into view.
   File? cachedFile(String url) {
     if (repoCoverPath(url) case final path?) return covers?.readyFile(path);
-    final key = keyFor(url);
     final file = fileFor(url);
-    if (_present.contains(key)) return file;
-    if (file.existsSync()) {
-      _present.add(key);
-      return file;
-    }
-    return null;
+    return file.existsSync() ? file : null;
   }
 
   /// Whether a download is under way: the pass that fetches the larger
@@ -130,7 +128,6 @@ class ImageCacheStore {
       final bytes = await fetcher.fetch(uri);
       final file = fileFor(url);
       await writeBytesAtomically(file, bytes);
-      _present.add(keyFor(url));
       _failedUntil.remove(url);
       return CachedImage(file, downloadedNow: true);
     } on NetworkUnreachable catch (e) {
@@ -180,7 +177,6 @@ class ImageCacheStore {
       if (key != null && keep.contains(key)) continue;
       try {
         await entity.delete();
-        if (key != null) _present.remove(key);
         removed++;
       } on FileSystemException {
         // In use or gone already; the next prune gets it.
