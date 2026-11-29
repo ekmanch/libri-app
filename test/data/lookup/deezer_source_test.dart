@@ -288,6 +288,25 @@ void main() {
     },
   );
 
+  test('an album not out yet has its cover built from its image id, and '
+      'none without one', () async {
+    Future<String?> coverOf(Map<String, Object?> album) =>
+        source((_) async => json(album))
+            .coverUrl('deezer:album:7', type: MediaType.music);
+    expect(
+      await coverOf({
+        'id': 7,
+        'title': 'Poison Pop',
+        'cover': '',
+        'cover_medium': null,
+        'cover_big': null,
+        'md5_image': '08a9',
+      }),
+      'https://cdn-images.dzcdn.net/images/cover/08a9/500x500-000000-80-0-0.jpg',
+    );
+    expect(await coverOf({'id': 7, 'title': 'Bare', 'md5_image': ''}), isNull);
+  });
+
   test('releaseDate: the album\'s date, also for a track', () async {
     final deezer = source((request) async {
       if (request.url.path == '/track/1016551') {

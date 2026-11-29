@@ -79,6 +79,20 @@ class DeezerSource extends HttpLookupSource
   static String? _artistName(Map<String, Object?> item) =>
       stringAt(item['artist'] as Map<String, Object?>? ?? const {}, 'name');
 
+  /// An album's cover [side] pixels wide (250 for `cover_medium`, 500
+  /// for `cover_big`). Deezer leaves the cover fields of an album that is
+  /// not out yet empty while its art is there already, under the image
+  /// id (`md5_image`) the fields are made of; the URL is then built as
+  /// Deezer builds it.
+  static String? _cover(Map<String, Object?> album, int side) {
+    final url = stringAt(album, side == 250 ? 'cover_medium' : 'cover_big');
+    if (url != null && url.isNotEmpty) return url;
+    final image = stringAt(album, 'md5_image');
+    if (image == null || image.isEmpty) return null;
+    return 'https://cdn-images.dzcdn.net/images/cover/$image/'
+        '${side}x$side-000000-80-0-0.jpg';
+  }
+
   LookupMatch? _album(Map<String, Object?> item) {
     final id = item['id'];
     final title = stringAt(item, 'title');
@@ -89,8 +103,8 @@ class DeezerSource extends HttpLookupSource
       source: 'deezer:album:${id.toInt()}',
       creator: _artistName(item),
       recordType: stringAt(item, 'record_type'),
-      coverUrl: stringAt(item, 'cover_medium'),
-      largeCoverUrl: stringAt(item, 'cover_big'),
+      coverUrl: _cover(item, 250),
+      largeCoverUrl: _cover(item, 500),
     );
   }
 
@@ -107,8 +121,8 @@ class DeezerSource extends HttpLookupSource
       creator: _artistName(item),
       album: stringAt(album, 'title'),
       albumSource: albumId is num ? 'deezer:album:${albumId.toInt()}' : null,
-      coverUrl: stringAt(album, 'cover_medium'),
-      largeCoverUrl: stringAt(album, 'cover_big'),
+      coverUrl: _cover(album, 250),
+      largeCoverUrl: _cover(album, 500),
     );
   }
 
@@ -205,7 +219,7 @@ class DeezerSource extends HttpLookupSource
     return match.copyWith(
       released: _released(album),
       tags: [for (final g in objectsAt(genres, 'data')) ?stringAt(g, 'name')],
-      coverUrl: stringAt(album, 'cover_medium'),
+      coverUrl: _cover(album, 250),
     );
   }
 
@@ -223,7 +237,7 @@ class DeezerSource extends HttpLookupSource
   @override
   Future<String?> coverUrl(String source, {required MediaType type}) async {
     final album = await _albumOf(source);
-    return album == null ? null : stringAt(album, 'cover_big');
+    return album == null ? null : _cover(album, 500);
   }
 
   @override
@@ -430,8 +444,8 @@ class DeezerSource extends HttpLookupSource
             album: stringAt(album, 'title'),
             albumSource: 'deezer:album:${albumId.toInt()}',
             released: _released(album),
-            coverUrl: stringAt(album, 'cover_medium'),
-            largeCoverUrl: stringAt(album, 'cover_big'),
+            coverUrl: _cover(album, 250),
+            largeCoverUrl: _cover(album, 500),
           ),
         );
       }

@@ -303,6 +303,23 @@ void main() {
     expect(stub.asks.length, 2);
   });
 
+  test('a miss of a title not out yet, or not dated, is tried again after '
+      'a day', () async {
+    final r = resolver();
+    final coming = entry('movies/coming', title: 'Coming', year: 2999);
+    final undated = entry('movies/undated', title: 'Undated');
+    expect(await r.coverUrl(coming), isNull);
+    expect(await r.coverUrl(undated), isNull);
+    now = now.add(const Duration(hours: 12));
+    expect(await r.coverUrl(coming), isNull);
+    expect(stub.asks.length, 2);
+    now = now.add(const Duration(hours: 13));
+    stub.covers['Coming'] = 'https://img/coming.jpg';
+    expect(await r.coverUrl(coming), 'https://img/coming.jpg');
+    expect(await r.coverUrl(undated), isNull);
+    expect(stub.asks.length, 4);
+  });
+
   test('no failure is ever recorded as a miss, so '
       'the next session asks again', () async {
     final failures = <(LookupFailure, int?)>[

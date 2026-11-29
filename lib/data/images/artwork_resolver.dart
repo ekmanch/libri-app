@@ -20,7 +20,8 @@ import '../storage/json_file.dart';
 /// title, year and creator (a song by its album), on the device only, so
 /// `library.json` never changes. A record is dropped when the entry's
 /// title, year, creator or source changed. A miss is tried again after
-/// [missRetry]; being offline, rate limited or not set up is not recorded.
+/// [missRetry], or after [missRetryUpcoming] while the title is not out
+/// yet; being offline, rate limited or not set up is not recorded.
 /// At most [concurrency] lookups run at once, in the order asked; a
 /// request can be released before its turn (the row scrolled away).
 class ArtworkResolver {
@@ -30,6 +31,7 @@ class ArtworkResolver {
     this.concurrency = 2,
     DateTime Function()? now,
     this.missRetry = const Duration(days: 14),
+    this.missRetryUpcoming = const Duration(days: 1),
     this.writeDelay = const Duration(seconds: 2),
   }) : _now = now ?? DateTime.now;
 
@@ -39,6 +41,11 @@ class ArtworkResolver {
   final JsonFile? cache;
   final int concurrency;
   final Duration missRetry;
+
+  /// How long a miss stands for a title that is not out yet, or has no
+  /// date: its art is often added between the announcement and the
+  /// release.
+  final Duration missRetryUpcoming;
   final Duration writeDelay;
   final DateTime Function() _now;
 
@@ -181,9 +188,18 @@ class ArtworkResolver {
     final record = _recordOf(entry);
     if (record != null) {
       if (record.url != null) return record.url;
-      if (_now().difference(record.resolved) < missRetry) return null;
+      if (_now().difference(record.resolved) < _missRetryOf(entry)) {
+        return null;
+      }
     }
     return _enqueue('entry:${entry.id}', () => _resolveEntry(entry));
+  }
+
+  Duration _missRetryOf(Entry entry) {
+    final released = entry.firstSeason?.released ?? entry.released;
+    return released != null && released.isReleasedOn(_now())
+        ? missRetry
+        : missRetryUpcoming;
   }
 
   /// The cover the entry would have without its `cover_from`: the match's
