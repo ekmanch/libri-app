@@ -42,6 +42,7 @@ class LookupMatch {
     this.edition,
     this.editionYear,
     this.searchedPlatform,
+    this.creditRole,
   });
 
   final MediaType type;
@@ -159,6 +160,12 @@ class LookupMatch {
   /// Platforms. Never stored.
   final String? searchedPlatform;
 
+  /// For a release found for a followed creator: what they are credited
+  /// with when it is not directing or creating it ("Executive producer",
+  /// "Writer"), which the row's reason then says; null for the director or
+  /// creator, and from every lookup but the creator check's.
+  final String? creditRole;
+
   /// The provider part of a lookup id: "tmdb" for "tmdb:movie:603".
   static String providerOf(String source) =>
       source.substring(0, source.indexOf(':').clamp(0, source.length));
@@ -191,6 +198,7 @@ class LookupMatch {
     String? edition,
     int? editionYear,
     String? searchedPlatform,
+    String? creditRole,
   }) => LookupMatch(
     type: type,
     title: title ?? this.title,
@@ -221,6 +229,7 @@ class LookupMatch {
     edition: edition ?? this.edition,
     editionYear: editionYear ?? this.editionYear,
     searchedPlatform: searchedPlatform ?? this.searchedPlatform,
+    creditRole: creditRole ?? this.creditRole,
   );
 
   @override
@@ -254,7 +263,8 @@ class LookupMatch {
       other.coverSource == coverSource &&
       other.edition == edition &&
       other.editionYear == editionYear &&
-      other.searchedPlatform == searchedPlatform;
+      other.searchedPlatform == searchedPlatform &&
+      other.creditRole == creditRole;
 
   @override
   int get hashCode => Object.hash(type, title, source, released, coverUrl);

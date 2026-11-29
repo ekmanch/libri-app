@@ -811,15 +811,7 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
     final json = await _get('person/$id/combined_credits');
     final credits = kind == FollowKind.actors
         ? objectsAt(json, 'cast')
-        : [
-            for (final c in objectsAt(json, 'crew'))
-              if (const {
-                'Director',
-                'Creator',
-                'Showrunner',
-              }.contains(c['job']))
-                c,
-          ];
+        : crewCredits(objectsAt(json, 'crew'));
     final seen = <Object?>{};
     return [
       for (final credit in credits)
@@ -838,10 +830,62 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
                           today,
                           days: digitalWindow,
                         )))
-              match,
+              kind == FollowKind.actors
+                  ? match
+                  : match.copyWith(creditRole: creditRole(credit['job'])),
     ]..sort(
       (a, b) => a.released!.availableFrom.compareTo(b.released!.availableFrom),
     );
+  }
+
+  /// The crew jobs a followed director's credit counts for, the ones that
+  /// are directing or creating first, then the rest in the order one is
+  /// preferred to another when a title credits the person with several
+  /// (owner's decision, 2026-11-29: Ridley Scott is an executive producer
+  /// of Blade Runner 2099, which the director-only filter missed).
+  static const _leadJobs = ['Director', 'Creator', 'Showrunner'];
+  static const _tvJobs = ['Executive Producer', 'Producer', 'Writer'];
+  static const _movieJobs = ['Writer', 'Screenplay', 'Producer'];
+
+  /// The credits of [crew] that count for a followed director, one per
+  /// title (by media type and id): directing, creating or running a show,
+  /// and besides those executive producing, producing or writing a show,
+  /// and writing (the screenplay too) or producing a movie. A title with
+  /// several of the person's jobs keeps the first of that order, so a
+  /// director who also produced is its director. In [crew]'s order.
+  static List<Map<String, Object?>> crewCredits(
+    List<Map<String, Object?>> crew,
+  ) {
+    int? rank(Map<String, Object?> credit) {
+      final job = credit['job'];
+      final lead = _leadJobs.indexOf('$job');
+      if (lead >= 0) return lead;
+      final others = switch (credit['media_type']) {
+        'tv' => _tvJobs,
+        'movie' => _movieJobs,
+        _ => const <String>[],
+      };
+      final other = others.indexOf('$job');
+      return other < 0 ? null : _leadJobs.length + other;
+    }
+
+    final best = <String, (int, Map<String, Object?>)>{};
+    for (final credit in crew) {
+      final r = rank(credit);
+      if (r == null) continue;
+      final key = '${credit['media_type']}:${credit['id']}';
+      final known = best[key];
+      if (known == null || r < known.$1) best[key] = (r, credit);
+    }
+    return [for (final (_, credit) in best.values) credit];
+  }
+
+  /// What a crew [job] is called in a found release's reason ("Executive
+  /// producer"), or null for directing, creating or running the show, which
+  /// the reason does not spell out.
+  static String? creditRole(Object? job) {
+    if (job is! String || job.isEmpty || _leadJobs.contains(job)) return null;
+    return job[0] + job.substring(1).toLowerCase();
   }
 }
 

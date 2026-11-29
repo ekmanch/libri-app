@@ -477,6 +477,10 @@ String releaseReason(FoundRelease release) {
     FollowKind.studios => 'from',
     _ => 'by',
   };
+  if (release.match.creditRole case final role?) {
+    return 'A new $what from a director you follow: '
+        '${release.creatorName} · $role.';
+  }
   return 'A new $what $by ${release.creatorName}, whom you follow.';
 }
 

@@ -961,7 +961,42 @@ void main() {
                     'media_type': 'movie',
                     'title': 'Coming Role',
                     'release_date': '2027-02-12',
+                    'job': 'Producer',
+                  },
+                  {
+                    'id': 2,
+                    'media_type': 'movie',
+                    'title': 'Coming Role',
+                    'release_date': '2027-02-12',
                     'job': 'Director',
+                  },
+                  {
+                    'id': 6,
+                    'media_type': 'tv',
+                    'name': 'Produced Show',
+                    'first_air_date': '2026-11-25',
+                    'job': 'Executive Producer',
+                  },
+                  {
+                    'id': 7,
+                    'media_type': 'movie',
+                    'title': 'Executive Only',
+                    'release_date': '2027-03-01',
+                    'job': 'Executive Producer',
+                  },
+                  {
+                    'id': 8,
+                    'media_type': 'movie',
+                    'title': 'Written',
+                    'release_date': '2027-04-01',
+                    'job': 'Screenplay',
+                  },
+                  {
+                    'id': 9,
+                    'media_type': 'tv',
+                    'name': 'Edited Show',
+                    'first_air_date': '2027-05-01',
+                    'job': 'Editor',
                   },
                   {
                     'id': 3,
@@ -1005,20 +1040,32 @@ void main() {
           FollowKind.directors,
           today: today,
         );
-        expect(directed.map((m) => m.title), [
-          'Just Out',
-          'A Show',
-          'Coming Role',
-        ]);
-        expect(directed.last.source, 'tmdb:movie:2');
-        expect(directed[1].source, 'tmdb:tv:3');
-        expect(directed[1].type, MediaType.shows);
+        // Directing and creating, and besides those (owner's decision,
+        // 2026-11-29) executive producing, producing or writing a show and
+        // writing or producing a movie, each with its role; an executive
+        // producer of a movie and an editor are not followed for it. A
+        // title he both produced and directed is one credit, the director's.
+        expect(
+          [for (final m in directed) '${m.title}: ${m.creditRole}'],
+          [
+            'Just Out: null',
+            'Produced Show: Executive producer',
+            'A Show: null',
+            'Produced Only: Producer',
+            'Coming Role: null',
+            'Written: Screenplay',
+          ],
+        );
+        expect(directed[4].source, 'tmdb:movie:2');
+        expect(directed[2].source, 'tmdb:tv:3');
+        expect(directed[2].type, MediaType.shows);
         final acted = await tmdb.creatorReleases(
           'tmdb:person:190',
           FollowKind.actors,
           today: today,
         );
         expect(acted.map((m) => m.title), ['Coming Role']);
+        expect(acted.single.creditRole, isNull);
         expect(acted.single.coverUrl, endsWith('/w185/c.jpg'));
       },
     );

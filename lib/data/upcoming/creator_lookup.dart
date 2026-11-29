@@ -106,6 +106,7 @@ class FoundRelease {
         description: json['description'] as String? ?? '',
         coverUrl: json['cover'] as String?,
         largeCoverUrl: json['largeCover'] as String?,
+        creditRole: json['role'] as String?,
       ),
       foundOn: DateTime.parse(json['foundOn'] as String),
     );
@@ -123,6 +124,7 @@ class FoundRelease {
     'description': match.description,
     'cover': match.coverUrl,
     'largeCover': match.largeCoverUrl,
+    'role': ?match.creditRole,
     'foundOn': foundOn.toIso8601String(),
   };
 
