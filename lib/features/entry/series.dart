@@ -29,6 +29,8 @@ import '../shell/app_shell.dart';
 import 'entry_details_sheet.dart';
 import 'new_entry_screen.dart';
 
+export '../../data/lookup/text_clean.dart' show seriesDisplayName;
+
 /// One row of the Series section (Library › Movie in a series; Book in a
 /// long series; All volumes in a series): a part of the series as the lookup
 /// lists it, the entry in the library that is it, or both.
@@ -111,16 +113,6 @@ bool isHiddenRow(SeriesRow row, SeriesPartChoices choices) =>
   MediaType.movies || MediaType.anime => ('movie', 'movies'),
   MediaType.shows || MediaType.music => ('part', 'parts'),
 };
-
-/// The series name as the library shows it: TMDB names its collections
-/// "The Lord of the Rings Collection"; the row says "The Lord of the Rings".
-String seriesDisplayName(String name) {
-  final match = RegExp(
-    r'^(.+?)\s+collection$',
-    caseSensitive: false,
-  ).firstMatch(name.trim());
-  return match?.group(1) ?? name.trim();
-}
 
 /// A part's title without the series name in front of it: "The Fellowship
 /// of the Ring" for "The Lord of the Rings: The Fellowship of the Ring",

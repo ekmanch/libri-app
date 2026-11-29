@@ -49,6 +49,7 @@ class FakeLookupSource extends LookupSource
     this.splitsBySource = const {},
     this.tmdbBySource = const {},
     this.partsBySource = const {},
+    this.searchExtras,
     this.noCovers = const {'gatto'},
     this.noMatches = const {},
   });
@@ -61,6 +62,11 @@ class FakeLookupSource extends LookupSource
   /// Titles, in lower case, that [match] finds nothing for: an album
   /// without an online match (Music › Album without an online match).
   final Set<String> noMatches;
+
+  /// Titles [search] finds besides the catalog's, for the franchise check
+  /// (a show named after a followed series of movies); null for the
+  /// built-in ones ([fakeFranchiseTitles]).
+  final List<LookupMatch>? searchExtras;
 
   /// The coming parts of seasons [seasonParts] answers, by source.
   final Map<String, List<ComingSeasonPart>> partsBySource;
@@ -154,7 +160,12 @@ class FakeLookupSource extends LookupSource
     int limit = 10,
   }) async {
     await _call('search:${query.trim().toLowerCase()}:${type.name}');
-    return catalogSearch(query, type: type).take(limit).toList();
+    final q = query.trim().toLowerCase();
+    return [
+      ...catalogSearch(query, type: type),
+      for (final match in searchExtras ?? fakeFranchiseTitles())
+        if (match.type == type && match.title.toLowerCase().contains(q)) match,
+    ].take(limit).toList();
   }
 
   /// A short list of IGDB's platforms, read as IGDB's are.
@@ -1263,6 +1274,20 @@ Map<String, MovieDates> fakeMovieDates() => {
     digital: _inDays(42 + 61),
   ),
 };
+
+/// What a search finds besides the catalog: a show named after the
+/// fixture's The Lord of the Rings, two months off by the app clock, so the
+/// franchise check gives Coming soon: Discover tab a row in the walks.
+List<LookupMatch> fakeFranchiseTitles() => [
+  LookupMatch(
+    source: 'fake:franchise:lotr-show',
+    coverUrl: 'fake://cover/poster/fake:franchise:lotr-show',
+    type: MediaType.shows,
+    title: 'The Lord of the Rings: The Northern Kingdom',
+    released: _inDays(64),
+    description: 'Arnor, a thousand years before the Fellowship.',
+  ),
+];
 
 /// What the fixture's followed creators have coming, dated from the app
 /// clock so the rows read "coming" whatever the day: an Alice in Chains

@@ -163,26 +163,48 @@ class UpcomingItem {
     );
   }
 
-  /// A release of a followed creator not in the library; a movie listed by
+  /// A release of a followed creator not in the library, or a title of
+  /// another type named after a followed series (the franchise check's;
+  /// its detail is the series, "Show · Blade Runner"); a movie listed by
   /// the date Settings › Movies › Release dates picks from its [dates].
+  /// [also] are the other ways the same title was found, a followed
+  /// series' title that is a followed creator's too: one row, the series
+  /// as its detail, the creator from the creator's release, and every
+  /// reason.
   factory UpcomingItem.release(
     FoundRelease release, {
+    List<FoundRelease> also = const [],
     MovieDates? dates,
     ReleaseDates releaseDates = ReleaseDates.both,
-  }) => UpcomingItem._(
-    kind: UpcomingKind.release,
-    id: release.key,
-    type: release.match.type,
-    title: release.match.title,
-    released: shownRelease(release.match.released, dates, releaseDates),
-    dates: dates,
-    detail: release.match.creator ?? release.creatorName,
-    creator: release.match.creator ?? release.creatorName,
-    description: release.match.description,
-    wanted: false,
-    reason: releaseReason(release),
-    release: release,
-  );
+  }) {
+    final all = [release, ...also];
+    final lead = all.firstWhere((r) => r.isFranchise, orElse: () => release);
+    final by = all.where((r) => !r.isFranchise).firstOrNull;
+    final creator = by == null
+        ? lead.match.creator
+        : by.match.creator ?? by.creatorName;
+    final reasons = <String>[];
+    for (final r in [lead, ...all]) {
+      final reason = releaseReason(r);
+      if (!reasons.contains(reason)) reasons.add(reason);
+    }
+    return UpcomingItem._(
+      kind: UpcomingKind.release,
+      id: release.key,
+      type: lead.match.type,
+      title: lead.match.title,
+      released: shownRelease(lead.match.released, dates, releaseDates),
+      dates: dates,
+      detail: lead.isFranchise ? seriesDisplayName(lead.creatorName) : creator,
+      creator: creator,
+      description: all
+          .map((r) => r.match.description)
+          .firstWhere((d) => d.isNotEmpty, orElse: () => ''),
+      wanted: false,
+      reason: reasons.join(' '),
+      release: lead,
+    );
+  }
 
   final UpcomingKind kind;
 
@@ -351,12 +373,15 @@ List<UpcomingItem> upcomingItems(
       ))
         part,
   ];
+  // A title named after a followed series (the franchise check's) that a
+  // followed creator's release is too is one row with both reasons; of two
+  // releases of creators the first is kept, as before.
   final folded = <UpcomingPart, FoundRelease>{};
   final owned = {for (final e in list) ?e.source};
-  final seen = <String>{};
   final listed = <FoundRelease>[];
+  final also = <FoundRelease, List<FoundRelease>>{};
   for (final release in releases) {
-    if (owned.contains(release.key) || !seen.add(release.key)) continue;
+    if (owned.contains(release.key)) continue;
     final match = release.match;
     if (list.any((e) => sameUpcoming(match, entryUpcoming(e)))) continue;
     final part = followed
@@ -366,11 +391,28 @@ List<UpcomingItem> upcomingItems(
         )
         .firstOrNull;
     if (part != null) {
+      // The part's own row already says which series it is of.
+      if (release.isFranchise) continue;
       final row = shown.where((p) => _samePart(p, part)).firstOrNull;
       if (row != null) folded.putIfAbsent(row, () => release);
       continue;
     }
-    if (listed.any((r) => sameUpcoming(match, releaseUpcoming(r)))) continue;
+    final same = listed
+        .where(
+          (r) =>
+              r.key == release.key || sameUpcoming(match, releaseUpcoming(r)),
+        )
+        .firstOrNull;
+    if (same != null) {
+      final others = also[same] ?? const <FoundRelease>[];
+      if ([
+        same,
+        ...others,
+      ].every((r) => r.isFranchise != release.isFranchise)) {
+        also[same] = [...others, release];
+      }
+      continue;
+    }
     listed.add(release);
   }
   for (final part in shown) {
@@ -387,10 +429,13 @@ List<UpcomingItem> upcomingItems(
   for (final release in listed) {
     final item = UpcomingItem.release(
       release,
+      also: also[release] ?? const [],
       dates: movieDates[release.key],
       releaseDates: releaseDates,
     );
-    if (_isAhead(item.released, today)) items.add(item);
+    if (_isAhead(item.released, today) || _justPremiered(item, today)) {
+      items.add(item);
+    }
   }
   items.removeWhere((item) => settings.notInterested.contains(item.id));
   items.sort(compareUpcoming);
@@ -404,6 +449,16 @@ List<UpcomingItem> upcomingItems(
 /// only what is still to come (owner's decision, 2026-10-31).
 bool _isAhead(Released? released, DateTime today) =>
     released != null && !released.isReleasedOn(today);
+
+/// Whether [item] is a show named after a followed series that premiered
+/// within the last thirty days (owner's decision, 2026-11-29): the one row
+/// Coming soon lists although it is out, since a series is searched once a
+/// week and a premiere dated late would otherwise never be seen (Blade
+/// Runner 2099, found four days after it started).
+bool _justPremiered(UpcomingItem item, DateTime today) =>
+    item.type == MediaType.shows &&
+    (item.release?.isFranchise ?? false) &&
+    isRecentOrAhead(item.released, today);
 
 bool _samePart(UpcomingPart a, UpcomingPart b) =>
     a.type == b.type && a.seriesName == b.seriesName && a.partKey == b.partKey;
@@ -461,9 +516,15 @@ String volumeTitleKey(String title) => titleKey(
   title.replaceAll(RegExp(r'\b(vol(ume)?|v)\b\.?', caseSensitive: false), ' '),
 );
 
-/// "A new album by Alice in Chains, whom you follow (2 albums in your
-/// library)."
+/// "A new album by Alice in Chains, whom you follow."; for a credit other
+/// than directing or creating, "A new show from a director you follow:
+/// Ridley Scott · Executive producer."; for a title named after a followed
+/// series, "In the Blade Runner series you follow."
 String releaseReason(FoundRelease release) {
+  if (release.isFranchise) {
+    return 'In the ${seriesDisplayName(release.creatorName)} series you '
+        'follow.';
+  }
   final what = switch (release.match.type) {
     MediaType.movies => 'movie',
     MediaType.shows => 'show',

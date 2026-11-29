@@ -8,7 +8,12 @@ import 'tag_category.dart';
 /// the creator field of albums and songs.
 enum FollowKind {
   shows('shows', 'Shows and anime', 'New seasons', 'seasons'),
-  series('series', 'Series and collections', 'Next parts', 'parts'),
+  series(
+    'series',
+    'Series and collections',
+    'Next parts and related titles',
+    'parts',
+  ),
   authors('authors', 'Authors', 'New books', 'books'),
   artists('artists', 'Artists', 'New albums', 'albums'),
   directors(

@@ -128,12 +128,13 @@ void main() {
     await tester.pumpAndSettle();
     // The fixture's followed creators were asked about; the Alice in Chains
     // album, the FromSoftware game, the Eastwood movie and the Ghibli film
-    // were found.
+    // were found, and the franchise check's show named after The Lord of
+    // the Rings.
     expect(fake.calls.where((c) => c.startsWith('releases:')), isNotEmpty);
     expect(find.textContaining('Today '), findsOneWidget);
-    expect(find.textContaining('· 4 new'), findsOneWidget);
+    expect(find.textContaining('· 5 new'), findsOneWidget);
     final schedule = await container.read(upcomingScheduleStoreProvider).read();
-    expect(schedule.newCount, 4);
+    expect(schedule.newCount, 5);
     expect(find.text('Check now'), findsOneWidget);
   });
 

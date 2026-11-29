@@ -38,14 +38,18 @@ bool sameTitle(String a, String b) => titleKey(a) == titleKey(b);
 
 /// What [sameTitle] compares: the title lowercased, without punctuation,
 /// spaces or a leading "The". Two titles with the same key are the same.
-String titleKey(String title) {
+String titleKey(String title) => titleWords(title).join();
+
+/// The words of [titleKey], one by one: "Blade Runner 2099" is "blade",
+/// "runner", "2099".
+List<String> titleWords(String title) {
   var key = title
       .toLowerCase()
       .replaceAll(RegExp(r"['’]"), '')
       .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
       .trim();
   if (key.startsWith('the ')) key = key.substring(4);
-  return key.replaceAll(' ', '');
+  return key.isEmpty ? const [] : key.split(' ');
 }
 
 /// Edition notes a provider tacks on: "Dirt (2022 Remaster)", "Rooster -
@@ -218,4 +222,14 @@ final _letter = RegExp(r'\p{L}', unicode: true);
 bool otherScript(String a, String b) {
   final sa = scriptOf(a), sb = scriptOf(b);
   return sa != null && sb != null && sa != sb;
+}
+
+/// The series name as the library shows it: TMDB names its collections
+/// "The Lord of the Rings Collection"; the row says "The Lord of the Rings".
+String seriesDisplayName(String name) {
+  final match = RegExp(
+    r'^(.+?)\s+collection$',
+    caseSensitive: false,
+  ).firstMatch(name.trim());
+  return match?.group(1) ?? name.trim();
 }

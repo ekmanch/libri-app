@@ -64,6 +64,9 @@ bool isNewWork(Released first, DateTime today) {
 /// A release the creator check found (Library › Coming soon: Discover tab
 /// upcoming, as an Add row; the home lists only what the owner entered),
 /// kept on the device in `found_releases.json`, never in `library.json`.
+/// The franchise check's finds are kept the same way, with the kind
+/// [FollowKind.series] and the followed series where a creator would be
+/// ([isFranchise]).
 @immutable
 class FoundRelease {
   const FoundRelease({
@@ -90,6 +93,11 @@ class FoundRelease {
 
   /// The row's key, which Not interested hides it by.
   String get key => match.source;
+
+  /// Whether the franchise check found it: a title of another type named
+  /// after a followed series, [creatorId] and [creatorName] being the
+  /// series' follow id and name.
+  bool get isFranchise => kind == FollowKind.series;
 
   factory FoundRelease.fromJson(Map<String, Object?> json) {
     final released = json['released'] as String?;

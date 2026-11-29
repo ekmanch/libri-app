@@ -45,6 +45,7 @@ import '../net/network_kind.dart';
 import '../upcoming/creator_check.dart';
 import '../upcoming/creator_lookup.dart';
 import '../upcoming/creator_status.dart';
+import '../upcoming/franchise_check.dart';
 import '../upcoming/upcoming_scheduler.dart';
 
 /// The one client for the iTunes Search API: Apple allows about twenty
@@ -199,7 +200,30 @@ CreatorCheck fileCreatorCheck(Ref ref) => CreatorCheck(
   movieDates: ref.watch(movieDateStoreProvider),
 );
 
-/// The scheduler that runs the four checks on their days (DESIGN.md 10c),
+/// The check of followed series across types (DESIGN.md 10c), which shares
+/// the series check's stored lists and the creator check's record of found
+/// releases; null while either is off.
+final franchiseCheckProvider = Provider<FranchiseCheck?>((ref) {
+  final series = ref.watch(seriesCheckProvider);
+  final creators = ref.watch(creatorCheckProvider);
+  if (series == null || creators == null) return null;
+  return FranchiseCheck(
+    series: series.series,
+    releases: creators.releases,
+    store: ref.watch(franchiseCheckDayProvider),
+  );
+});
+
+/// The day the franchise check last ran; in memory unless `main` gives it
+/// the file.
+final franchiseCheckDayProvider = Provider<CheckDayStore>(
+  (ref) => MemoryCheckDayStore(),
+);
+
+CheckDayStore fileFranchiseCheckDay(Ref ref) =>
+    FileCheckDayStore(_cacheFile(ref, 'franchise_check.json'));
+
+/// The scheduler that runs the five checks on their days (DESIGN.md 10c),
 /// built from whichever checks this scope has. Its progress is what
 /// Settings › Upcoming releases shows while Check now runs.
 final upcomingSchedulerProvider = Provider<UpcomingScheduler>((ref) {
@@ -207,6 +231,7 @@ final upcomingSchedulerProvider = Provider<UpcomingScheduler>((ref) {
     seasons: ref.watch(seasonCheckProvider),
     releases: ref.watch(releaseCheckProvider),
     series: ref.watch(seriesCheckProvider),
+    franchises: ref.watch(franchiseCheckProvider),
     creators: ref.watch(creatorCheckProvider),
     store: ref.watch(upcomingScheduleStoreProvider),
     network: ref.watch(networkKindProvider),

@@ -16,6 +16,7 @@ import '../storage/json_file.dart';
 import 'check_control.dart';
 import 'creator_check.dart';
 import 'follows.dart';
+import 'franchise_check.dart';
 
 /// What the scheduler remembers on the device (`check_schedule.json` under
 /// the cache folder): the last day a run completed, when the checks last
@@ -141,13 +142,15 @@ typedef UpcomingRunResult = ({
 ///
 /// The season check asks daily about shows with a season still to come,
 /// the release date check about entries set Want or dated, the series check
-/// about series with a dated part recorded; everything else, and every
-/// creator, takes its turn by a stable share of its id.
+/// about series with a dated part recorded, the franchise check about
+/// series with a dated title of another type recorded; everything else,
+/// and every creator, takes its turn by a stable share of its id.
 class UpcomingScheduler {
   UpcomingScheduler({
     this.seasons,
     this.releases,
     this.series,
+    this.franchises,
     this.creators,
     required this.store,
     this.network = const FixedNetworkKind(),
@@ -157,6 +160,7 @@ class UpcomingScheduler {
   final SeasonCheck? seasons;
   final ReleaseCheck? releases;
   final SeriesCheck? series;
+  final FranchiseCheck? franchises;
   final CreatorCheck? creators;
   final UpcomingScheduleStore store;
   final NetworkKind network;
@@ -285,6 +289,17 @@ class UpcomingScheduler {
       bool seriesDue(String key, List<Entry> parts) =>
           datedSeries.contains(key) || inShare(key);
       bool creatorDue(Follow f) => inShare(f.key);
+      // Daily: a series with a dated title of another type recorded.
+      final recordedReleases = await franchises?.releases.read() ?? const [];
+      final datedFranchises = {
+        for (final r in recordedReleases)
+          if (r.isFranchise &&
+              (r.match.released?.day != null ||
+                  r.match.released?.month != null))
+            r.creatorId,
+      };
+      bool franchiseDue(Follow f) =>
+          datedFranchises.contains(f.id) || inShare(f.key);
 
       final total =
           library.entries.where(SeasonCheck.isAsked).where(showDue).length +
@@ -293,6 +308,13 @@ class UpcomingScheduler {
               .where((e) => SeriesCheck.isFollowed(e.value))
               .where((e) => seriesDue(e.key, e.value))
               .length +
+          (franchises == null
+              ? 0
+              : follows
+                    .of(FollowKind.series)
+                    .where(FranchiseCheck.isAsked)
+                    .where(franchiseDue)
+                    .length) +
           [
             for (final kind in FollowKind.values)
               if (kind.isCreator) ...follows.of(kind),
@@ -346,6 +368,20 @@ class UpcomingScheduler {
         );
       }
       var found = 0;
+      if (franchises case final check?) {
+        final result = await check.run(
+          library,
+          follows,
+          now,
+          force: everything,
+          include: franchiseDue,
+          notInterested: settings.notInterested,
+          languages: languages,
+          control: control,
+        );
+        releasesChanged = result.wrote;
+        found = result.found;
+      }
       if (creators case final check?) {
         final result = await check.run(
           follows,
@@ -355,8 +391,8 @@ class UpcomingScheduler {
           languages: languages,
           control: control,
         );
-        releasesChanged = result.wrote;
-        found = result.found;
+        releasesChanged = releasesChanged || result.wrote;
+        found += result.found;
       }
       final complete = !_stop && await _allRanOn(today);
       await store.write(
@@ -382,6 +418,7 @@ class UpcomingScheduler {
   List<CheckDayStore> get _dayStores => [
     ?releases?.store,
     ?series?.store,
+    ?franchises?.store,
     ?creators?.store,
   ];
 

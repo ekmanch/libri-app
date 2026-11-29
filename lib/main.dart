@@ -112,6 +112,7 @@ Future<Widget> bootstrap(
       movieDateStoreProvider.overrideWith(fileMovieDateStore),
       seriesCheckProvider.overrideWith(fileSeriesCheck),
       creatorCheckProvider.overrideWith(fileCreatorCheck),
+      franchiseCheckDayProvider.overrideWith(fileFranchiseCheckDay),
       upcomingScheduleStoreProvider.overrideWith(fileUpcomingScheduleStore),
       networkKindProvider.overrideWithValue(const InterfaceNetworkKind()),
       if (longListsEnabled)
