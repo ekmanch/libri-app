@@ -57,6 +57,10 @@ import 'package:library_app/features/library/library_filter_provider.dart';
 import 'package:library_app/features/library/library_sort.dart';
 import 'package:library_app/features/plans/plan_entry_sheet.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
+import 'package:library_app/data/models/app_settings.dart';
+import 'package:library_app/data/models/just_released.dart';
+import 'package:library_app/features/library/just_released_card.dart';
+import 'package:library_app/features/upcoming/just_released_state.dart';
 import 'package:library_app/features/shell/floating_nav_bar.dart';
 import 'package:library_app/data/sync/sync_status.dart';
 import 'package:library_app/features/sync/sync_state.dart';
@@ -3849,6 +3853,122 @@ void main() {
         tester,
         scale == 1.0 ? 'a1c-home-nothing' : 'large-text-a1c-home-nothing',
       );
+    }
+  });
+
+  testWidgets('just released', (tester) async {
+    // Library › Home: just released and Home: just released, opened, in
+    // dark and light and at a larger text size; then Settings › Upcoming
+    // releases with the When something comes out group.
+    final fixture = decodeLibrary(
+      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    );
+    Entry wanted(String id, String title, MediaType type, String released) =>
+        Entry(
+          id: id,
+          type: type,
+          title: title,
+          released: Released.parse(released),
+          status: EntryStatus.want,
+          added: DateTime(2026, 9, 1),
+        );
+    final library = fixture.copyWith(
+      entries: [
+        ...fixture.entries,
+        wanted(
+          'books/berserk-43',
+          'Berserk Vol. 43',
+          MediaType.books,
+          '2026-10-01',
+        ),
+        wanted(
+          'movies/cliff-booth',
+          'The Further Mis-Adventures of Cliff Booth',
+          MediaType.movies,
+          '2026-10-01',
+        ),
+        wanted(
+          'games/rayman-retold',
+          'Rayman Legends Retold',
+          MediaType.games,
+          '2026-10-10',
+        ),
+        wanted(
+          'games/hollow',
+          'Hollow Knight: Silksong II',
+          MediaType.games,
+          '2026-10-05',
+        ),
+      ],
+    );
+    final settings = AppSettings(
+      lastOpened: homeDay,
+      justReleased: [
+        JustReleasedItem(id: 'books/berserk-43', shown: homeDay),
+        JustReleasedItem(id: 'movies/cliff-booth', shown: homeDay),
+        JustReleasedItem(id: 'games/rayman-retold', shown: homeDay),
+        JustReleasedItem(id: 'games/hollow', shown: homeDay),
+      ],
+    );
+    seasonClock = () => homeDay;
+    justReleasedClock = () => homeDay;
+    addTearDown(() {
+      seasonClock = DateTime.now;
+      justReleasedClock = DateTime.now;
+    });
+    for (final (scale, light) in [(1.0, false), (1.0, true), (1.3, false)]) {
+      final prefix =
+          '${scale == 1.0 ? '' : 'large-text-'}${light ? 'light-' : ''}';
+      await tester.pumpWidget(
+        ProviderScope(
+          key: ValueKey(prefix),
+          overrides: [
+            ...fakeLookupOverrides(),
+            libraryRepositoryProvider.overrideWithValue(
+              FixtureLibraryRepository(
+                loadJson: () async => encodeLibrary(library),
+                settings: settings,
+              ),
+            ),
+          ],
+          child: RepaintBoundary(
+            key: _root,
+            child: MediaQuery(
+              data: MediaQueryData.fromView(tester.view)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: const LibraryApp(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(LibraryApp)),
+      );
+      container
+          .read(displayPreferencesProvider.notifier)
+          .setThemeMode(light ? ThemeMode.light : ThemeMode.dark);
+      await tester.pumpAndSettle();
+      await capture(tester, '${prefix}a1d-home-just-released');
+      await tester.tap(find.byType(JustReleasedCardFace));
+      await tester.pumpAndSettle();
+      await capture(tester, '${prefix}a1e-home-just-released-opened');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      if (light) continue;
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Check for new releases'), 300);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check for new releases'));
+      await tester.pumpAndSettle();
+      await capture(tester, '${prefix}s9-upcoming-releases-comes-out');
+      // Back to Home for the next pass: the app under the capture boundary
+      // keeps its screens from one pump to the next.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
     }
   });
 

@@ -24,12 +24,14 @@ import '../plans/plan_screen.dart';
 import '../settings/display_preferences.dart';
 import '../settings/entry_view.dart';
 import '../shell/app_shell.dart';
+import '../upcoming/just_released_state.dart';
 import '../shell/floating_nav_bar.dart';
 import 'active_plan_card.dart';
 import 'coming_soon_screen.dart';
 import 'entry_list_body.dart';
 import 'entry_list_views.dart';
 import 'home_sections.dart';
+import 'just_released_card.dart';
 import 'larger_cover.dart';
 import 'home_type_provider.dart';
 import 'library_filter.dart';
@@ -194,6 +196,16 @@ class HomeSectionsPage extends ConsumerWidget {
                     ? onOpenPlan!(plan)
                     : openPlanScreen(context, plan.id, tab: ShellTab.library),
               ),
+            ),
+          ),
+        // What came out since Libri was last opened (Library › Home: just
+        // released): below the active plan, above Coming soon.
+        if (visible.isNotEmpty &&
+            ref.watch(justReleasedRowsProvider).isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              child: JustReleasedCard(onOpenEntry: onOpenEntry),
             ),
           ),
         if (visible.isEmpty)

@@ -25,6 +25,8 @@ import '../sync/sync_scheduler.dart';
 import '../sync/sync_state.dart';
 import '../sync/token_expiry.dart';
 import '../sync/token_expiry_dialog.dart';
+import '../upcoming/just_released_state.dart';
+import '../upcoming/release_notifications.dart';
 import '../upcoming/upcoming_checks.dart';
 import '../../data/covers/artist_photo_providers.dart';
 import '../../data/images/anime_cover_default.dart';
@@ -77,6 +79,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   late final SyncScheduler _scheduler;
   AppLifecycleListener? _lifecycle;
+  StreamSubscription<ReleaseTap>? _taps;
 
   /// Whether the Library › Token expires soon dialog is being shown, so a
   /// resume meanwhile adds no second.
@@ -173,15 +176,72 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.listenManual(libraryProvider.select((l) => l.hasValue), (_, loaded) {
       if (loaded) unawaited(_runDailyChecks());
     }, fireImmediately: true);
+    // Just released (DESIGN.md section 4 and 8): the open is recorded when
+    // the library first loads and on each return, and a title started,
+    // dropped or added to a plan leaves the list whatever screen did it.
+    ref.listenManual(libraryProvider.select((l) => l.hasValue), (_, loaded) {
+      if (loaded) unawaited(_recordOpen());
+    }, fireImmediately: true);
+    ref.listenManual(libraryProvider, (previous, next) {
+      final library = next.value;
+      if (library == null) return;
+      unawaited(
+        ref
+            .read(justReleasedKeeperProvider)
+            .libraryChanged(previous?.value, library),
+      );
+    });
+    // A tap on a release notification, or on one of its buttons.
+    ref.listenManual(releaseNotificationsProvider, (_, _) {});
+    _taps = ref
+        .read(releaseNotificationsProvider)
+        .taps
+        .listen((tap) => unawaited(_onNotificationTap(tap)));
     ref.listenManual(droppedSeasonsProvider, (_, dropped) {
       if (dropped.isNotEmpty) unawaited(_askAboutDroppedSeasons());
     });
     _lifecycle = AppLifecycleListener(
       onResume: () {
         unawaited(_warnAboutToken());
+        unawaited(_recordOpen());
         unawaited(_runDailyChecks());
       },
     );
+  }
+
+  /// Records the open for Just released, then sets up the notifications:
+  /// the daily job, and the permission the first time one could come.
+  Future<void> _recordOpen() async {
+    await ref.read(justReleasedKeeperProvider).opened();
+    if (!mounted) return;
+    await ref.read(releaseNotificationsProvider).appOpened();
+  }
+
+  /// Opens what a release notification was about: the title's details, with
+  /// the status set first when a button asked for it, or Home with the
+  /// popover down for several titles.
+  Future<void> _onNotificationTap(ReleaseTap tap) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    setState(() => _tab = ShellTab.library);
+    _keys[ShellTab.library]!.currentState?.popUntil((r) => r.isFirst);
+    final id = tap.entryId;
+    if (id == null) {
+      ref.read(homeTypeProvider.notifier).set(null);
+      ref.read(justReleasedOpenRequestProvider.notifier).request();
+      return;
+    }
+    // The library may still be loading when the tap started the app.
+    final library = await ref.read(libraryProvider.future);
+    final entry = library.entryById(id);
+    if (entry == null || !mounted) return;
+    if (tap.start) {
+      await ref
+          .read(libraryRepositoryProvider)
+          .apply(releaseActionOperation(entry, season: tap.season));
+    }
+    if (!mounted) return;
+    await showEntryDetailsSheet(context, id);
   }
 
   /// Runs the checks for new releases that are due (DESIGN.md 10c; the
@@ -227,6 +287,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   void dispose() {
+    _taps?.cancel();
     _lifecycle?.dispose();
     _scheduler.dispose();
     super.dispose();

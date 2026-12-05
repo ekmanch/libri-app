@@ -16,6 +16,7 @@ import '../../widgets/page_header.dart';
 import '../../widgets/section_heading.dart';
 import '../../widgets/setting_row.dart';
 import '../../widgets/switch_row.dart';
+import '../upcoming/release_notifications.dart';
 import '../upcoming/upcoming_checks.dart';
 import 'display_preferences.dart';
 import 'follow_list_screen.dart';
@@ -41,6 +42,10 @@ class UpcomingReleasesScreen extends ConsumerWidget {
       'Nothing is followed and nothing is fetched. Coming soon only shows '
       'what you add yourself.';
   static const wifiHelp = 'Skips the check on mobile data.';
+  static const showOnHomeHelp =
+      'A card on Home lists what came out since you last opened Libri.';
+  static const notifyHelp =
+      'A notification on the day something you want comes out.';
   static const followHelp =
       'Taken from your library: creators, tags and series. Add a book and its '
       'author is followed. Tap a kind to leave some out.';
@@ -105,6 +110,38 @@ class UpcomingReleasesScreen extends ConsumerWidget {
                       onCheckNow: () => unawaited(checks.run(everything: true)),
                       onStop: checks.stop,
                     ),
+                  ],
+                  // Just released (the canvas note of that name): both per
+                  // device, both on by default. They do not need the checks:
+                  // a title set Want with an exact date counts either way.
+                  const SectionHeading(
+                    'When something comes out',
+                    padding: EdgeInsets.fromLTRB(0, 18, 0, 2),
+                  ),
+                  SwitchRow(
+                    label: 'Show on Home',
+                    value: prefs.justReleasedOnHome,
+                    onChanged: ref
+                        .read(displayPreferencesProvider.notifier)
+                        .setJustReleasedOnHome,
+                    style: SwitchRowStyle.line,
+                    help: showOnHomeHelp,
+                  ),
+                  SwitchRow(
+                    label: 'Notify me',
+                    value: prefs.notifyReleases,
+                    onChanged: (on) {
+                      ref
+                          .read(displayPreferencesProvider.notifier)
+                          .setNotifyReleases(on);
+                      unawaited(
+                        ref.read(releaseNotificationsProvider).setEnabled(on),
+                      );
+                    },
+                    style: SwitchRowStyle.line,
+                    help: notifyHelp,
+                  ),
+                  if (settings.upcomingEnabled) ...[
                     const SectionHeading(
                       'Follow',
                       padding: EdgeInsets.fromLTRB(0, 18, 0, 2),

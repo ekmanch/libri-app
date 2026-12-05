@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 
 import '../lookup/iso_languages.dart';
 import '../models/app_settings.dart';
+import '../models/date_only_converter.dart';
 import '../models/follow_kind.dart';
+import '../models/just_released.dart';
 import '../models/release_dates.dart';
 
 /// One small change to `settings.json`, the counterpart of
@@ -327,6 +329,219 @@ class ForgetNotInterested extends SettingsOperation {
 
   @override
   Map<String, Object?> toJson() => {'keys': keys};
+}
+
+/// The day [json] holds under [key], or null.
+DateTime? _day(Map<String, Object?> json, String key) {
+  final text = json[key];
+  if (text is! String) return null;
+  try {
+    return const DateOnlyConverter().fromJson(text);
+  } on FormatException {
+    return null;
+  }
+}
+
+List<JustReleasedCandidate> _candidates(Object? json) => [
+  if (json is List)
+    for (final c in json) ?JustReleasedCandidate.tryParse(c),
+];
+
+/// "Dune: Part Three" for one title, "3 titles" for more.
+String _titles(Iterable<String> titles, int count) {
+  final named = titles.where((t) => t.isNotEmpty).toList();
+  return count == 1 && named.length == 1
+      ? named.single
+      : '$count ${count == 1 ? 'title' : 'titles'}';
+}
+
+/// Libri was opened on [today] (DESIGN.md section 8, Just released): one
+/// operation that takes out of `just_released` what has waited its seven
+/// days and what is [gone] (started, dropped or deleted since), adds the
+/// [candidates] that came out since `last_opened`, and moves `last_opened`
+/// to [today].
+///
+/// The candidates are every title whose exact release day is within the
+/// last month, whatever `last_opened` said when the operation was made:
+/// they are judged against the settings the operation lands on, so one
+/// re-applied over GitHub's copy never brings back a title the other app
+/// already showed and removed. A title counts when
+/// `last_opened < released <= today`; the first open ever, with no
+/// `last_opened`, only records the day.
+@immutable
+class OpenLibri extends SettingsOperation {
+  const OpenLibri(
+    this.today, {
+    this.candidates = const [],
+    this.gone = const [],
+  });
+
+  final DateTime today;
+  final List<JustReleasedCandidate> candidates;
+
+  /// The keys ([JustReleasedItem.key]) of the items to take out.
+  final List<String> gone;
+
+  factory OpenLibri.fromJson(Map<String, Object?> json) => OpenLibri(
+    _day(json, 'today') ?? DateTime(1970),
+    candidates: _candidates(json['candidates']),
+    gone: [
+      for (final k in json['gone'] as List<Object?>? ?? const [])
+        if (k is String) k,
+    ],
+  );
+
+  /// The first day a release still counts on [today]: a month back.
+  static DateTime monthBefore(DateTime today) =>
+      DateTime(today.year, today.month - 1, today.day);
+
+  @override
+  AppSettings apply(AppSettings settings) {
+    final last = settings.lastOpened;
+    final items = [
+      for (final item in settings.justReleased)
+        if (!item.expiredOn(today) && !gone.contains(item.key)) item,
+    ];
+    if (last != null) {
+      final from = monthBefore(today);
+      for (final c in candidates) {
+        if (!c.released.isAfter(last) ||
+            c.released.isAfter(today) ||
+            c.released.isBefore(from) ||
+            gone.contains(c.key) ||
+            items.any((i) => i.key == c.key)) {
+          continue;
+        }
+        items.add(JustReleasedItem(id: c.id, season: c.season, shown: today));
+      }
+    }
+    return settings.copyWith(
+      lastOpened: last == null || today.isAfter(last) ? today : last,
+      justReleased: items,
+    );
+  }
+
+  @override
+  String summary(AppSettings before) {
+    final had = {for (final i in before.justReleased) i.key};
+    final added = [
+      for (final i in apply(before).justReleased)
+        if (!had.contains(i.key)) i.key,
+    ];
+    if (added.isEmpty) {
+      return 'Open Libri on ${DateOnlyConverter.formatDate(today)}';
+    }
+    final titles = [
+      for (final c in candidates)
+        if (added.contains(c.key)) c.title,
+    ];
+    return 'List ${_titles(titles, added.length)} as just released';
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+    'today': DateOnlyConverter.formatDate(today),
+    'candidates': [for (final c in candidates) c.toJson()],
+    'gone': gone,
+  };
+}
+
+/// Titles whose exact release day was only found after it had passed (a
+/// daily check gave "2026-12" its day, or moved a date back): they count
+/// from the day they are found, [today], while that day is within a month
+/// of the release, whatever `last_opened` says.
+@immutable
+class AddJustReleased extends SettingsOperation {
+  const AddJustReleased(this.today, this.candidates);
+
+  final DateTime today;
+  final List<JustReleasedCandidate> candidates;
+
+  factory AddJustReleased.fromJson(Map<String, Object?> json) =>
+      AddJustReleased(
+        _day(json, 'today') ?? DateTime(1970),
+        _candidates(json['candidates']),
+      );
+
+  List<JustReleasedCandidate> _added(AppSettings settings) {
+    final from = OpenLibri.monthBefore(today);
+    final have = {for (final i in settings.justReleased) i.key};
+    return [
+      for (final c in candidates)
+        if (!c.released.isAfter(today) &&
+            !c.released.isBefore(from) &&
+            have.add(c.key))
+          c,
+    ];
+  }
+
+  @override
+  AppSettings apply(AppSettings settings) {
+    final added = _added(settings);
+    if (added.isEmpty) return settings;
+    return settings.copyWith(
+      justReleased: [
+        ...settings.justReleased,
+        for (final c in added)
+          JustReleasedItem(id: c.id, season: c.season, shown: today),
+      ],
+    );
+  }
+
+  @override
+  String summary(AppSettings before) {
+    final added = _added(before);
+    return 'List ${_titles(added.map((c) => c.title), added.length)} '
+        'as just released';
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+    'today': DateOnlyConverter.formatDate(today),
+    'candidates': [for (final c in candidates) c.toJson()],
+  };
+}
+
+/// Takes titles out of `just_released`, by [JustReleasedItem.key]: Dismiss
+/// and Dismiss all on Home's Just released card, and a title that was
+/// started or added to a plan. [title] is for the summary of one.
+@immutable
+class RemoveJustReleased extends SettingsOperation {
+  const RemoveJustReleased(this.keys, {this.title = ''});
+
+  final List<String> keys;
+  final String title;
+
+  factory RemoveJustReleased.fromJson(Map<String, Object?> json) =>
+      RemoveJustReleased([
+        for (final k in json['keys'] as List<Object?>? ?? const [])
+          if (k is String) k,
+      ], title: json['title'] as String? ?? '');
+
+  @override
+  AppSettings apply(AppSettings settings) {
+    if (!settings.justReleased.any((i) => keys.contains(i.key))) {
+      return settings;
+    }
+    return settings.copyWith(
+      justReleased: [
+        for (final i in settings.justReleased)
+          if (!keys.contains(i.key)) i,
+      ],
+    );
+  }
+
+  @override
+  String summary(AppSettings before) {
+    final n = before.justReleased.where((i) => keys.contains(i.key)).length;
+    return 'Take ${_titles([title], n)} off just released';
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+    'keys': keys,
+    if (title.isNotEmpty) 'title': title,
+  };
 }
 
 /// The commit message for several settings operations saved together.

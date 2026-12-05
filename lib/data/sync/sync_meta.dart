@@ -12,6 +12,7 @@ class FileBase {
     this.etag,
     required this.remoteSha,
     required this.canonicalSha,
+    this.text,
   });
 
   /// The ETag of the last download, for the next conditional request.
@@ -26,14 +27,22 @@ class FileBase {
   /// a file not on GitHub, that of the defaults.
   final String canonicalSha;
 
+  /// The file in the canonical form as it was at the base ([canonicalSha]
+  /// is its sha), so a sync can tell whether the phone's copy differs from
+  /// it by the queued operations alone (section 10b). Null in a record
+  /// from before it was kept, until the two copies are next seen to match.
+  final String? text;
+
   FileBase copyWith({
     Object? etag = _unset,
     Object? remoteSha = _unset,
     String? canonicalSha,
+    String? text,
   }) => FileBase(
     etag: etag == _unset ? this.etag : etag as String?,
     remoteSha: remoteSha == _unset ? this.remoteSha : remoteSha as String?,
     canonicalSha: canonicalSha ?? this.canonicalSha,
+    text: text ?? (canonicalSha == null ? this.text : null),
   );
 
   static const _unset = Object();
@@ -42,6 +51,7 @@ class FileBase {
     'etag': etag,
     'remoteSha': remoteSha,
     'canonicalSha': canonicalSha,
+    'text': ?text,
   };
 
   static FileBase? fromJson(Object? json) {
@@ -52,12 +62,14 @@ class FileBase {
       etag: json['etag'] as String?,
       remoteSha: json['remoteSha'] as String?,
       canonicalSha: canonicalSha,
+      text: json['text'] as String?,
     );
   }
 
   @override
   bool operator ==(Object other) =>
       other is FileBase &&
+      other.text == text &&
       other.etag == etag &&
       other.remoteSha == remoteSha &&
       other.canonicalSha == canonicalSha;

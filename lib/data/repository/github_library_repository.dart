@@ -182,6 +182,15 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
     await _ensureLoaded();
     final latest = await _settings.load();
     if (operation.apply(latest) == latest) return latest;
+    // A base from before its text was kept learns it now, while the phone's
+    // copy still is the base, so this change can be told from an edit made
+    // without the queue.
+    final base = _meta?.settings;
+    if (base != null &&
+        base.text == null &&
+        _settingsShaOf(latest) == base.canonicalSha) {
+      await _saveSettingsBase(base.copyWith(text: encodeSettings(latest)));
+    }
     await _pending.add(operation, operation.summary(latest));
     _setStatus(_status.copyWith(pendingCount: _pending.length));
     final result = await _settings.update(operation.apply);
@@ -345,6 +354,7 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
           etag: raw.etag,
           remoteSha: raw.blobSha,
           canonicalSha: _settingsShaOf(remote),
+          text: encodeSettings(remote),
         ),
         unchanged: false,
       );
@@ -355,6 +365,7 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
         base: FileBase(
           remoteSha: null,
           canonicalSha: _settingsShaOf(AppSettings.defaults),
+          text: emptySettingsText,
         ),
         unchanged: false,
       );
@@ -563,12 +574,25 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
         !remote.unchanged && remote.base.remoteSha != base.remoteSha;
     final localChanged = _localSettingsSha != base.canonicalSha;
     if (!remoteChanged) {
-      if (remote.base.etag != base.etag) {
-        await _saveSettingsBase(base.copyWith(etag: remote.base.etag));
+      if (remote.base.etag != base.etag ||
+          (base.text == null && !localChanged)) {
+        await _saveSettingsBase(
+          base.copyWith(
+            etag: remote.base.etag,
+            text: localChanged ? null : encodeSettings(_settings.current!),
+          ),
+        );
       }
       return false;
     }
     if (!localChanged) {
+      await _takeRemoteSettings(remote);
+      return false;
+    }
+    if (_onlyQueuedSettings(base)) {
+      // Both changed, and every change here is a queued operation: GitHub's
+      // copy with the queue on top, and no question asked (section 10b).
+      _log('The settings changed on GitHub; re-applying the queued changes.');
       await _takeRemoteSettings(remote);
       return false;
     }
@@ -578,6 +602,25 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
     );
     await _noteRemoteChange(settingsPath);
     return true;
+  }
+
+  /// Whether the phone's settings differ from [base] by the queued
+  /// operations alone: the base with the queue applied is the phone's
+  /// copy. False with nothing queued, or for a base whose text was never
+  /// kept (then the question is asked, as before).
+  bool _onlyQueuedSettings(FileBase base) {
+    final text = base.text;
+    final operations = _pending.settingsOperations;
+    if (text == null || operations.isEmpty) return false;
+    try {
+      var settings = decodeSettings(text);
+      for (final pending in operations) {
+        settings = pending.settings!.apply(settings);
+      }
+      return _settingsShaOf(settings) == _localSettingsSha;
+    } on FormatException {
+      return false;
+    }
   }
 
   /// When GitHub's copy of [file] last changed, for Library › Conflict: keep
@@ -776,6 +819,7 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
           etag: '"${result.blobSha}"',
           remoteSha: result.blobSha,
           canonicalSha: result.blobSha,
+          text: utf8.decode(bytes),
         ),
       );
       await _pending.remove(ids);
@@ -896,6 +940,7 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
         etag: '"${result.blobSha}"',
         remoteSha: result.blobSha,
         canonicalSha: result.blobSha,
+        text: utf8.decode(bytes),
       ),
     );
     await _pending.remove(ids);

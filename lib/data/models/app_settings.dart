@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
+import 'date_only_converter.dart';
 import 'follow_kind.dart';
+import 'just_released.dart';
 import 'release_dates.dart';
 
 /// `settings.json`, version 1 (DESIGN.md section 8): the settings that are
@@ -11,6 +15,10 @@ import 'release_dates.dart';
 ///
 /// Theme, accent, views, sorts, Only on Wi-Fi and everything fetched stay
 /// on the device (`DisplayPreferences`).
+/// A top-level key of `settings.json` this build does not know, with its
+/// value as read and the known key it followed (null at the start).
+typedef SettingsExtra = ({String? after, String key, Object? value});
+
 @immutable
 class AppSettings {
   const AppSettings({
@@ -23,6 +31,10 @@ class AppSettings {
     this.unfollowed = const {},
     this.followed = const {},
     this.notInterested = const {},
+    this.lastOpened,
+    this.justReleased = const [],
+    this.extra = const [],
+    this.groupExtra = const {},
   });
 
   static const version = 1;
@@ -76,6 +88,31 @@ class AppSettings {
   /// marked Not interested, by the row's key: an entry's id, `<show id>#<season>`
   /// for a season, a lookup id for a found release or a series part.
   final Set<String> notInterested;
+
+  /// The day Libri was last opened on either app (`last_opened`), which
+  /// Just released counts from; null until the first open that records it.
+  final DateTime? lastOpened;
+
+  /// The titles waiting on Home's Just released card (`just_released`), by
+  /// id then season.
+  final List<JustReleasedItem> justReleased;
+
+  /// The top-level keys this build does not know, each with its value as
+  /// read and the known key it followed (null at the start of the file),
+  /// so a save writes them back where they were.
+  final List<SettingsExtra> extra;
+
+  /// The keys this build does not know inside `games`, `books`, `movies`
+  /// and `upcoming`, by group, and the kinds of follow it does not know
+  /// under `upcoming.unfollowed` and `upcoming.followed`; written back
+  /// after the group's known keys.
+  final Map<String, Map<String, Object?>> groupExtra;
+
+  /// The items of [justReleased] this build can list.
+  List<JustReleasedItem> get justReleasedKnown => [
+    for (final item in justReleased)
+      if (item.isKnown) item,
+  ];
 
   Set<String> unfollowedOf(FollowKind kind) => unfollowed[kind] ?? const {};
 
@@ -134,6 +171,8 @@ class AppSettings {
     Map<FollowKind, Set<String>>? unfollowed,
     Map<FollowKind, Set<String>>? followed,
     Set<String>? notInterested,
+    DateTime? lastOpened,
+    List<JustReleasedItem>? justReleased,
   }) => AppSettings(
     timelineDefault: timelineDefault ?? this.timelineDefault,
     seasonalThemeDefault: seasonalThemeDefault ?? this.seasonalThemeDefault,
@@ -146,37 +185,72 @@ class AppSettings {
     unfollowed: unfollowed ?? this.unfollowed,
     followed: followed ?? this.followed,
     notInterested: notInterested ?? this.notInterested,
+    lastOpened: lastOpened ?? this.lastOpened,
+    justReleased: justReleased == null
+        ? this.justReleased
+        : ([...justReleased]..sort(JustReleasedItem.compare)),
+    extra: extra,
+    groupExtra: groupExtra,
   );
 
   /// Sentinel for [copyWith], so a null [defaultPlatform] can be set.
   static const _keep = Object();
 
+  /// The top-level keys this build knows, in the order they are written.
+  static const knownKeys = [
+    'version',
+    'timeline_default',
+    'seasonal_theme_default',
+    'games',
+    'books',
+    'movies',
+    'upcoming',
+    'last_opened',
+    'just_released',
+  ];
+
+  static const _groupKeys = {
+    'games': {'default_platform'},
+    'books': {'languages'},
+    'movies': {'release_dates'},
+    'upcoming': {'enabled', 'unfollowed', 'followed', 'not_interested'},
+  };
+
   /// The canonical form: keys in this order, only the keys that differ from
   /// the defaults (`"default_platform": null` is such a key: None differs
-  /// from PC), lists sorted. `version` is always written.
+  /// from PC), lists sorted. `version` is always written. A key this build
+  /// does not know keeps its value and its place after the known key it
+  /// followed; one inside a group goes after the group's known keys.
   Map<String, Object?> toJson() {
     const d = defaults;
     final games = <String, Object?>{
       if (defaultPlatform != d.defaultPlatform)
         'default_platform': defaultPlatform,
+      ...?groupExtra['games'],
     };
     final books = <String, Object?>{
       if (languages case final languages?)
         'languages': [...languages.map((c) => c.toLowerCase()).toSet()]..sort(),
+      ...?groupExtra['books'],
     };
     final movies = <String, Object?>{
       if (releaseDates != d.releaseDates) 'release_dates': releaseDates.key,
+      ...?groupExtra['movies'],
     };
     final upcoming = <String, Object?>{
       if (upcomingEnabled != d.upcomingEnabled) 'enabled': upcomingEnabled,
-      if (unfollowed.values.any((s) => s.isNotEmpty))
-        'unfollowed': _idsJson(unfollowed),
-      if (followed.values.any((s) => s.isNotEmpty))
-        'followed': _idsJson(followed),
+      for (final (key, ids) in [
+        ('unfollowed', unfollowed),
+        ('followed', followed),
+      ])
+        if (ids.values.any((s) => s.isNotEmpty) ||
+            groupExtra.containsKey('upcoming.$key'))
+          key: {..._idsJson(ids), ...?groupExtra['upcoming.$key']},
       if (notInterested.isNotEmpty)
         'not_interested': [...notInterested]..sort(),
+      ...?groupExtra['upcoming'],
     };
-    return {
+    final known = <String, Object?>{
       'version': version,
       if (timelineDefault != d.timelineDefault)
         'timeline_default': timelineDefault,
@@ -186,7 +260,27 @@ class AppSettings {
       if (books.isNotEmpty) 'books': books,
       if (movies.isNotEmpty) 'movies': movies,
       if (upcoming.isNotEmpty) 'upcoming': upcoming,
+      if (lastOpened case final day?)
+        'last_opened': DateOnlyConverter.formatDate(day),
+      if (justReleased.isNotEmpty)
+        'just_released': [
+          for (final item in [...justReleased]..sort(JustReleasedItem.compare))
+            item.toJson(),
+        ],
     };
+    final json = <String, Object?>{};
+    void extras(String? after) {
+      for (final e in extra) {
+        if (e.after == after) json[e.key] = e.value;
+      }
+    }
+
+    extras(null);
+    for (final key in knownKeys) {
+      if (known.containsKey(key)) json[key] = known[key];
+      extras(key);
+    }
+    return json;
   }
 
   static Map<String, List<String>> _idsJson(Map<FollowKind, Set<String>> ids) =>
@@ -204,9 +298,10 @@ class AppSettings {
           kind: {...value.whereType<String>()},
   };
 
-  /// Reads [toJson]'s form. Anything missing or unknown, such as a key from a
-  /// newer build, falls back to its default; unknown keys are dropped on the
-  /// next save.
+  /// Reads [toJson]'s form. Anything missing or unreadable falls back to
+  /// its default; a key this build does not know, such as one from a newer
+  /// build or the desktop, is kept as read ([extra], [groupExtra]) and
+  /// written back on the next save.
   factory AppSettings.fromJson(Map<String, Object?> json) {
     const d = defaults;
     final games = json['games'];
@@ -226,7 +321,53 @@ class AppSettings {
         ? upcoming
         : const <String, Object?>{};
     final platform = gamesMap['default_platform'];
+    final extra = <SettingsExtra>[];
+    String? after;
+    for (final MapEntry(:key, :value) in json.entries) {
+      if (knownKeys.contains(key)) {
+        after = key;
+      } else {
+        extra.add((after: after, key: key, value: value));
+      }
+    }
+    final groupExtra = <String, Map<String, Object?>>{};
+    for (final MapEntry(key: group, value: keys) in _groupKeys.entries) {
+      final map = json[group];
+      if (map is! Map<String, Object?>) continue;
+      final unknown = {
+        for (final e in map.entries)
+          if (!keys.contains(e.key)) e.key: e.value,
+      };
+      if (unknown.isNotEmpty) groupExtra[group] = unknown;
+    }
+    // A kind of follow this build does not know keeps its ids.
+    for (final key in const ['unfollowed', 'followed']) {
+      final kinds = upcomingMap[key];
+      if (kinds is! Map<String, Object?>) continue;
+      final unknown = {
+        for (final e in kinds.entries)
+          if (FollowKind.byKey(e.key) == null) e.key: e.value,
+      };
+      if (unknown.isNotEmpty) groupExtra['upcoming.$key'] = unknown;
+    }
+    DateTime? lastOpened;
+    if (json['last_opened'] case final String day) {
+      try {
+        lastOpened = const DateOnlyConverter().fromJson(day);
+      } on FormatException {
+        // Not a day: as if it had never been written.
+      }
+    }
     return AppSettings(
+      lastOpened: lastOpened,
+      justReleased: switch (json['just_released']) {
+        final List<Object?> items => [
+          for (final item in items) ?JustReleasedItem.tryParse(item),
+        ]..sort(JustReleasedItem.compare),
+        _ => const [],
+      },
+      extra: extra,
+      groupExtra: groupExtra,
       timelineDefault: switch (json['timeline_default']) {
         final bool on => on,
         _ => d.timelineDefault,
@@ -277,7 +418,18 @@ class AppSettings {
       other.upcomingEnabled == upcomingEnabled &&
       _sameIds(other.unfollowed, unfollowed) &&
       _sameIds(other.followed, followed) &&
-      setEquals(other.notInterested, notInterested);
+      setEquals(other.notInterested, notInterested) &&
+      other.lastOpened == lastOpened &&
+      listEquals(other.justReleased, justReleased) &&
+      jsonEncode(other._extraJson) == jsonEncode(_extraJson);
+
+  /// The unknown keys in one comparable value.
+  Object get _extraJson => [
+    [
+      for (final e in extra) [e.after, e.key, e.value],
+    ],
+    groupExtra,
+  ];
 
   static bool _sameIds(
     Map<FollowKind, Set<String>> a,

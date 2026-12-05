@@ -265,6 +265,17 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     required this.coverMark,
     required this.coverMarkShadow,
     required this.coverMarkInk,
+    required this.popover,
+    required this.popoverBorder,
+    required this.popoverDivider,
+    required this.popoverScrim,
+    this.popoverShadow = const [
+      BoxShadow(
+        color: Color(0x73000000),
+        blurRadius: 32,
+        offset: Offset(0, 12),
+      ),
+    ],
   });
 
   /// Raised fill: tag chips, the floating navigation pill, sheet buttons.
@@ -398,6 +409,17 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   final List<BoxShadow> coverMarkShadow;
   final Color? coverMarkInk;
 
+  /// A popover that drops from a card over the page (Library › Home: just
+  /// released, opened): its fill, a step above the surface on dark; the
+  /// hairline around it and around the card it drops from; the lines
+  /// between its rows; and the dim over the page behind, lighter than a
+  /// dialog's [scrim] since the page stays readable.
+  final Color popover;
+  final Color popoverBorder;
+  final Color popoverDivider;
+  final Color popoverScrim;
+  final List<BoxShadow> popoverShadow;
+
   /// The shadow for a cover [width] dp wide: the small one for the covers
   /// in lists, the large one for tiles, headers and grids.
   List<BoxShadow> coverShadowFor(double width) =>
@@ -465,6 +487,10 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     coverMark: Color(0xD9131416),
     coverMarkShadow: [],
     coverMarkInk: null,
+    popover: Color(0xFF24272B),
+    popoverBorder: Color(0xFF3A3E44),
+    popoverDivider: Color(0xFF33373C),
+    popoverScrim: Color(0x8C08090A),
   );
 
   // Values from the Library "Type colors" and "Light theme, the rule" notes
@@ -541,6 +567,10 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
       BoxShadow(color: Color(0x4014161C), blurRadius: 3, offset: Offset(0, 1)),
     ],
     coverMarkInk: Color(0xFF2F343B),
+    popover: Color(0xFFFFFFFF),
+    popoverBorder: Color(0xFFE1E4E8),
+    popoverDivider: Color(0xFFE1E4E8),
+    popoverScrim: Color(0x8C08090A),
   );
 
   static const _coverPlaceholders = [

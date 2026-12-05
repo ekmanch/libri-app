@@ -34,6 +34,9 @@ class DisplayPreferences {
     this.shownSeriesParts = const {},
     this.hiddenUpcoming = const {},
     this.upcomingWifiOnly = false,
+    this.justReleasedOnHome = true,
+    this.notifyReleases = true,
+    this.notificationsAsked = false,
     this.legacy = const LegacySettings(),
   });
 
@@ -104,6 +107,18 @@ class DisplayPreferences {
   /// skip a day on mobile data. About this phone, so kept here.
   final bool upcomingWifiOnly;
 
+  /// Show on Home (Settings › Upcoming releases › When something comes
+  /// out): the Just released card on Home. Per device, on by default.
+  final bool justReleasedOnHome;
+
+  /// Notify me, in the same group: a notification on the day something
+  /// wanted comes out. Per device, on by default.
+  final bool notifyReleases;
+
+  /// Whether Android's notification permission has been asked for: it is
+  /// asked once, the first time a notification could come.
+  final bool notificationsAsked;
+
   /// Values read from a `preferences.json` written before `settings.json`
   /// existed, to be carried over into the synced settings once
   /// (`carryOverLegacySettings`); never written back.
@@ -152,6 +167,9 @@ class DisplayPreferences {
     Map<String, Set<String>>? shownSeriesParts,
     Set<String>? hiddenUpcoming,
     bool? upcomingWifiOnly,
+    bool? justReleasedOnHome,
+    bool? notifyReleases,
+    bool? notificationsAsked,
     LegacySettings? legacy,
   }) => DisplayPreferences(
     themeMode: themeMode ?? this.themeMode,
@@ -170,6 +188,9 @@ class DisplayPreferences {
     shownSeriesParts: shownSeriesParts ?? this.shownSeriesParts,
     hiddenUpcoming: hiddenUpcoming ?? this.hiddenUpcoming,
     upcomingWifiOnly: upcomingWifiOnly ?? this.upcomingWifiOnly,
+    justReleasedOnHome: justReleasedOnHome ?? this.justReleasedOnHome,
+    notifyReleases: notifyReleases ?? this.notifyReleases,
+    notificationsAsked: notificationsAsked ?? this.notificationsAsked,
     legacy: legacy ?? this.legacy,
   );
 
@@ -197,6 +218,9 @@ class DisplayPreferences {
     'shown_series_parts': _partsJson(shownSeriesParts),
     'hidden_upcoming': [...hiddenUpcoming]..sort(),
     'upcoming_wifi_only': upcomingWifiOnly,
+    'just_released_on_home': justReleasedOnHome,
+    'notify_releases': notifyReleases,
+    'notifications_asked': notificationsAsked,
     // The legacy values are read from an older file and never written: once
     // carried over they are gone.
   };
@@ -279,6 +303,9 @@ class DisplayPreferences {
         _ => const {},
       },
       upcomingWifiOnly: json['upcoming_wifi_only'] == true,
+      justReleasedOnHome: json['just_released_on_home'] != false,
+      notifyReleases: json['notify_releases'] != false,
+      notificationsAsked: json['notifications_asked'] == true,
       legacy: LegacySettings.fromJson(json),
     );
   }
@@ -302,6 +329,9 @@ class DisplayPreferences {
       _sameParts(other.shownSeriesParts, shownSeriesParts) &&
       setEquals(other.hiddenUpcoming, hiddenUpcoming) &&
       other.upcomingWifiOnly == upcomingWifiOnly &&
+      other.justReleasedOnHome == justReleasedOnHome &&
+      other.notifyReleases == notifyReleases &&
+      other.notificationsAsked == notificationsAsked &&
       other.legacy == legacy;
 
   static bool _sameParts(
@@ -333,6 +363,9 @@ class DisplayPreferences {
     _partsHash(shownSeriesParts),
     Object.hashAllUnordered(hiddenUpcoming),
     upcomingWifiOnly,
+    justReleasedOnHome,
+    notifyReleases,
+    notificationsAsked,
     legacy,
   );
 
@@ -440,6 +473,14 @@ class DisplayPreferencesNotifier extends Notifier<DisplayPreferences> {
 
   void setUpcomingWifiOnly(bool on) =>
       state = state.copyWith(upcomingWifiOnly: on);
+
+  void setJustReleasedOnHome(bool on) =>
+      state = state.copyWith(justReleasedOnHome: on);
+
+  void setNotifyReleases(bool on) => state = state.copyWith(notifyReleases: on);
+
+  void markNotificationsAsked() =>
+      state = state.copyWith(notificationsAsked: true);
 
   /// The legacy values were carried over into `settings.json`: forget them,
   /// which saves the file without them.

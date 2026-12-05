@@ -764,47 +764,125 @@ void main() {
       repo.dispose();
     });
 
-    test(
-      'changed on both sides is a conflict; keep GitHub\'s drops the tick',
-      () async {
-        github.setFile('settings.json', emptySettingsText);
-        final repo = repository();
-        await repo.load();
-        await repo.flush();
-        github.failure = GitHubFailure.offline;
-        await repo.applySettings(unfollowRowling);
-        await settle(repo);
-        expect(repo.status.phase, SyncPhase.offline);
-        github.failure = null;
-        github.setFile(
-          'settings.json',
-          encodeSettings(const AppSettings(timelineDefault: true)),
-        );
-        await repo.syncNow();
-        expect(repo.status.phase, SyncPhase.conflict);
-        expect(github.putCount, 0);
-
-        await repo.resolveConflict(keepMine: false);
-        await repo.flush();
-        expect(repo.status.phase, SyncPhase.idle);
-        final settings = await repo.loadSettings();
-        expect(settings.timelineDefault, isTrue);
-        expect(settings.unfollowed, isEmpty, reason: 'the queued tick is gone');
-        expect(repo.status.pendingCount, 0);
-        expect(github.putCount, 0);
-        repo.dispose();
-      },
-    );
-
-    test('keep mine puts the phone\'s settings over GitHub\'s', () async {
+    test('changed on both sides, the queued changes go on top of GitHub\'s '
+        'copy with no question', () async {
       github.setFile('settings.json', emptySettingsText);
       final repo = repository();
       await repo.load();
       await repo.flush();
       github.failure = GitHubFailure.offline;
       await repo.applySettings(unfollowRowling);
+      await repo.applySettings(OpenLibri(DateTime(2026, 12, 5)));
+      await settle(repo);
+      expect(repo.status.phase, SyncPhase.offline);
+      github.failure = null;
+      // The desktop meanwhile: a setting, its own open, a key from a newer
+      // build.
+      github.setFile(
+        'settings.json',
+        '{"version": 1, "timeline_default": true, '
+            '"last_opened": "2026-12-04", "newer": [1]}\n',
+      );
+      await repo.syncNow();
+      await repo.flush();
+      expect(repo.status.phase, SyncPhase.idle);
+      expect(repo.status.pendingCount, 0);
+      expect(logged, contains(contains('re-applying the queued changes')));
+
+      final settings = await repo.loadSettings();
+      expect(settings.timelineDefault, isTrue, reason: "GitHub's change");
+      expect(settings.unfollowedOf(FollowKind.authors), {'j-k-rowling'});
+      expect(settings.lastOpened, DateTime(2026, 12, 5));
+      // One save, of both sides' changes, the unknown key still there.
+      expect(github.putCount, 1);
+      expect(
+        github.text('settings.json'),
+        '{\n'
+        '  "version": 1,\n'
+        '  "timeline_default": true,\n'
+        '  "upcoming": {\n'
+        '    "unfollowed": {\n'
+        '      "authors": [\n'
+        '        "j-k-rowling"\n'
+        '      ]\n'
+        '    }\n'
+        '  },\n'
+        '  "last_opened": "2026-12-05",\n'
+        '  "newer": [\n'
+        '    1\n'
+        '  ]\n'
+        '}\n',
+      );
+      repo.dispose();
+    });
+
+    test('settings edited without the queue and changed on GitHub are still '
+        'a conflict', () async {
+      github.setFile('settings.json', emptySettingsText);
+      var repo = repository();
+      await repo.load();
+      await repo.flush();
+      repo.dispose();
+      // Edited while the library was kept on the phone: no queue.
+      File('${dir.path}/settings.json').writeAsStringSync(rowlingUnfollowed);
+      github.setFile(
+        'settings.json',
+        encodeSettings(const AppSettings(timelineDefault: true)),
+      );
+      repo = repository();
+      await repo.load();
+      // A queued change on top does not make the unqueued one mergeable.
+      await repo.applySettings(const SetSeasonalThemeDefault(false));
+      await settle(repo);
+      expect(repo.status.phase, SyncPhase.conflict);
+      expect(github.putCount, 0);
+      repo.dispose();
+    });
+
+    test('a conflict on the library: keep GitHub\'s drops the queued tick '
+        'too', () async {
+      github.setFile('settings.json', emptySettingsText);
+      final repo = repository();
+      await repo.load();
+      await repo.flush();
+      github.failure = GitHubFailure.offline;
+      await repo.applySettings(unfollowRowling);
+      await repo.apply(SetStatus(mummy.id, EntryStatus.want));
+      await settle(repo);
+      expect(repo.status.phase, SyncPhase.offline);
+      github.failure = null;
+      github.setFile('library.json', ratedElsewhere);
+      github.setFile(
+        'settings.json',
+        encodeSettings(const AppSettings(timelineDefault: true)),
+      );
+      await repo.syncNow();
+      expect(repo.status.phase, SyncPhase.conflict);
+      expect(github.putCount, 0);
+
+      await repo.resolveConflict(keepMine: false);
+      await repo.flush();
+      expect(repo.status.phase, SyncPhase.idle);
+      final settings = await repo.loadSettings();
+      expect(settings.timelineDefault, isTrue);
+      expect(settings.unfollowed, isEmpty, reason: 'the queued tick is gone');
+      expect(repo.status.pendingCount, 0);
+      expect(github.putCount, 0);
+      repo.dispose();
+    });
+
+    test('a conflict on the library: keep mine puts the phone\'s settings '
+        'over GitHub\'s', () async {
+      github.setFile('settings.json', emptySettingsText);
+      final repo = repository();
+      await repo.load();
+      await repo.flush();
+      github.failure = GitHubFailure.offline;
+      await repo.applySettings(unfollowRowling);
+      await repo.apply(SetStatus(mummy.id, EntryStatus.want));
       await settle(repo);
       github.failure = null;
+      github.setFile('library.json', ratedElsewhere);
       github.setFile(
         'settings.json',
         encodeSettings(const AppSettings(timelineDefault: true)),
@@ -815,13 +893,15 @@ void main() {
       await repo.resolveConflict(keepMine: true);
       await repo.flush();
       expect(repo.status.phase, SyncPhase.idle);
-      expect(github.text('settings.json'), rowlingUnfollowed);
+      // The settings had taken GitHub's change with the tick on top.
+      final saved = decodeSettings(github.text('settings.json')!);
+      expect(saved.timelineDefault, isTrue);
+      expect(saved.unfollowedOf(FollowKind.authors), {'j-k-rowling'});
       expect(
         (await github.commits('settings.json', branch: 'main')).first.message,
         "Keep this phone's copy of the settings\n\n- Unfollow J. K. Rowling",
       );
-      // The library did not differ, so it was not written.
-      expect(github.putCount, 1);
+      expect(github.putCount, 2);
       expect(repo.status.pendingCount, 0);
       repo.dispose();
     });

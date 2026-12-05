@@ -63,6 +63,9 @@ Map<String, Object?> encodeOperation(Object operation) {
       'settings.forgetNotInterested',
       operation.toJson(),
     ),
+    OpenLibri() => ('settings.openLibri', operation.toJson()),
+    AddJustReleased() => ('settings.addJustReleased', operation.toJson()),
+    RemoveJustReleased() => ('settings.removeJustReleased', operation.toJson()),
     _ => throw ArgumentError.value(
       operation,
       'operation',
@@ -121,6 +124,9 @@ Object decodeOperation(Map<String, Object?> json) {
     'settings.setFollows' => SetFollows.fromJson(json),
     'settings.setNotInterested' => SetNotInterested.fromJson(json),
     'settings.forgetNotInterested' => ForgetNotInterested.fromJson(json),
+    'settings.openLibri' => OpenLibri.fromJson(json),
+    'settings.addJustReleased' => AddJustReleased.fromJson(json),
+    'settings.removeJustReleased' => RemoveJustReleased.fromJson(json),
     final other => throw FormatException('Unknown operation: $other'),
   };
 }

@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The library lives on GitHub (phase 4). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The notification on the day a wanted title comes out (Just released).
+         flutter_local_notifications declares it too; named here so it is
+         plain what the app asks for. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Libri"
         android:name="${applicationName}"
@@ -29,6 +33,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- The buttons on a release notification (Open, Start reading…). -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"
+            android:exported="false" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

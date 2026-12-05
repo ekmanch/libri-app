@@ -1,10 +1,120 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/follow_kind.dart';
+import 'package:library_app/data/models/just_released.dart';
 import 'package:library_app/data/models/release_dates.dart';
 import 'package:library_app/data/settings_codec.dart';
 
 void main() {
+  test('a key this build does not know survives a save, where it was', () {
+    const text = '''
+{
+  "first": [1, 2],
+  "version": 1,
+  "timeline_default": true,
+  "later": {"b": 1, "a": null},
+  "games": {"default_platform": "Switch 2", "handheld": true},
+  "upcoming": {
+    "unfollowed": {"authors": ["x"], "dragons": ["smaug"]},
+    "followed": {"wizards": ["gandalf"]},
+    "snooze": 3
+  },
+  "just_released": [
+    {"id": "anime/frieren", "season": 3, "part": 2, "shown": "2026-12-01"}
+  ],
+  "tail": "end"
+}
+''';
+    final settings = decodeSettings(text);
+    expect(settings.timelineDefault, isTrue);
+    expect(settings.defaultPlatform, 'Switch 2');
+    // An item with a field this build does not know is kept, not listed.
+    expect(settings.justReleased, hasLength(1));
+    expect(settings.justReleasedKnown, isEmpty);
+
+    // Another setting changes; everything unknown is written back.
+    final saved = encodeSettings(
+      settings.copyWith(seasonalThemeDefault: false),
+    );
+    expect(saved, '''
+{
+  "first": [
+    1,
+    2
+  ],
+  "version": 1,
+  "timeline_default": true,
+  "later": {
+    "b": 1,
+    "a": null
+  },
+  "seasonal_theme_default": false,
+  "games": {
+    "default_platform": "Switch 2",
+    "handheld": true
+  },
+  "upcoming": {
+    "unfollowed": {
+      "authors": [
+        "x"
+      ],
+      "dragons": [
+        "smaug"
+      ]
+    },
+    "followed": {
+      "wizards": [
+        "gandalf"
+      ]
+    },
+    "snooze": 3
+  },
+  "just_released": [
+    {
+      "id": "anime/frieren",
+      "season": 3,
+      "shown": "2026-12-01",
+      "part": 2
+    }
+  ],
+  "tail": "end"
+}
+''');
+    expect(encodeSettings(decodeSettings(saved)), saved);
+    expect(decodeSettings(saved), isNot(AppSettings.defaults));
+  });
+
+  test('last_opened and just_released are written last, the list sorted', () {
+    final settings = AppSettings(
+      lastOpened: DateTime(2026, 12, 5),
+      justReleased: [
+        JustReleasedItem(
+          id: 'shows/dark',
+          season: 3,
+          shown: DateTime(2026, 12, 4),
+        ),
+        JustReleasedItem(
+          id: 'shows/dark',
+          season: 2,
+          shown: DateTime(2026, 12, 4),
+        ),
+        JustReleasedItem(id: 'games/rayman', shown: DateTime(2026, 12, 5)),
+      ],
+    );
+    final json = settings.toJson();
+    expect(json.keys.toList(), ['version', 'last_opened', 'just_released']);
+    expect(json['last_opened'], '2026-12-05');
+    expect(json['just_released'], [
+      {'id': 'games/rayman', 'shown': '2026-12-05'},
+      {'id': 'shows/dark', 'season': 2, 'shown': '2026-12-04'},
+      {'id': 'shows/dark', 'season': 3, 'shown': '2026-12-04'},
+    ]);
+    expect(
+      decodeSettings(encodeSettings(settings)),
+      settings.copyWith(justReleased: settings.justReleased),
+    );
+  });
+
   test('the defaults write only the version', () {
     expect(AppSettings.defaults.toJson(), {'version': 1});
     expect(emptySettingsText, '{\n  "version": 1\n}\n');
@@ -67,17 +177,18 @@ void main() {
     );
   });
 
-  test('missing and unknown keys mean the defaults', () {
+  test('missing and unreadable keys mean the defaults', () {
     final settings = AppSettings.fromJson({
       'version': 1,
       'games': {},
       'upcoming': {
-        'unfollowed': {
-          'dragons': ['x'],
-          'authors': [],
-        },
+        'unfollowed': {'authors': []},
       },
-      'later': true,
+      'last_opened': 'yesterday',
+      'just_released': [
+        {'id': 'movies/x'},
+        'nonsense',
+      ],
     });
     expect(settings, AppSettings.defaults);
     expect(settings.defaultPlatform, 'PC');

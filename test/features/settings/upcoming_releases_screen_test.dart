@@ -13,6 +13,7 @@ import 'package:library_app/features/settings/follow_list_screen.dart';
 import 'package:library_app/features/settings/settings_screen.dart';
 import 'package:library_app/features/settings/upcoming_releases_screen.dart';
 import 'package:library_app/widgets/setting_row.dart';
+import 'package:library_app/widgets/switch_row.dart';
 
 import '../../helpers/pump_app.dart';
 
@@ -102,6 +103,59 @@ void main() {
       expect(find.text('Authors'), findsNothing);
     },
   );
+
+  testWidgets('When something comes out: Show on Home and Notify me, both on '
+      'by default and kept on this device', (tester) async {
+    final container = await pumpApp(tester, const UpcomingReleasesScreen());
+    // On the first screen, with no scrolling.
+    expect(find.text('WHEN SOMETHING COMES OUT'), findsOneWidget);
+    expect(find.text(UpcomingReleasesScreen.showOnHomeHelp), findsOneWidget);
+    expect(find.text(UpcomingReleasesScreen.notifyHelp), findsOneWidget);
+    // After Last checked, before Follow.
+    expect(
+      tester.getTopLeft(find.text('WHEN SOMETHING COMES OUT')).dy,
+      greaterThan(tester.getTopLeft(find.text('Last checked')).dy),
+    );
+    Finder switchFinder(String label) => find.descendant(
+      of: find.ancestor(of: find.text(label), matching: find.byType(SwitchRow)),
+      matching: find.byType(Switch),
+    );
+    Switch switchOf(String label) => tester.widget<Switch>(switchFinder(label));
+    expect(switchOf('Show on Home').value, isTrue);
+    expect(switchOf('Notify me').value, isTrue);
+
+    await tester.tap(switchFinder('Show on Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(switchFinder('Notify me'));
+    await tester.pumpAndSettle();
+    final prefs = container.read(displayPreferencesProvider);
+    expect(prefs.justReleasedOnHome, isFalse);
+    expect(prefs.notifyReleases, isFalse);
+    expect(switchOf('Show on Home').value, isFalse);
+    expect(switchOf('Notify me').value, isFalse);
+    // Device preferences: nothing went into settings.json.
+    expect(
+      await container.read(libraryRepositoryProvider).loadSettings(),
+      AppSettings.defaults,
+    );
+    // And they survive a restart.
+    final restored = DisplayPreferences.fromJson(prefs.toJson());
+    expect(restored.justReleasedOnHome, isFalse);
+    expect(restored.notifyReleases, isFalse);
+    expect(DisplayPreferences.fromJson(const {}).justReleasedOnHome, isTrue);
+    expect(DisplayPreferences.fromJson(const {}).notifyReleases, isTrue);
+  });
+
+  testWidgets('the two switches stay with the checks off', (tester) async {
+    await pumpApp(
+      tester,
+      const UpcomingReleasesScreen(),
+      settings: const AppSettings(upcomingEnabled: false),
+    );
+    expect(find.text('Show on Home'), findsOneWidget);
+    expect(find.text('Notify me'), findsOneWidget);
+    expect(find.text('FOLLOW'), findsNothing);
+  });
 
   testWidgets('a kind row opens its list', (tester) async {
     await pumpApp(tester, const UpcomingReleasesScreen());

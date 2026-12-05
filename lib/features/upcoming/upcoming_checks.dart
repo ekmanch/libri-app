@@ -14,6 +14,7 @@ import '../../data/upcoming/check_control.dart';
 import '../../data/upcoming/upcoming_scheduler.dart';
 import '../library/upcoming.dart';
 import '../settings/display_preferences.dart';
+import 'just_released_state.dart';
 
 /// Runs the checks for new releases (DESIGN.md 10c) for the shell (on the
 /// first open of the day and each return to the foreground) and for Check
@@ -46,14 +47,23 @@ class UpcomingChecks {
       return null;
     }
     final scheduler = _ref.read(upcomingSchedulerProvider);
+    var after = library;
     final result = await scheduler.run(
       library: library,
       settings: settings,
       wifiOnly: _ref.read(displayPreferencesProvider).upcomingWifiOnly,
       everything: everything,
       languages: readingLanguages(settings, _ref.read(systemLanguagesProvider)),
-      apply: (operation) => repository.apply(operation),
+      apply: (operation) async {
+        after = operation.apply(after);
+        await repository.apply(operation);
+      },
     );
+    // A date found only after it had passed counts as just released from
+    // today (DESIGN.md section 4, Just released).
+    if (!identical(after, library)) {
+      await _ref.read(justReleasedKeeperProvider).found(library, after);
+    }
     if (result.outcome == UpcomingRunOutcome.ran) {
       if (result.partsChanged) _ref.invalidate(upcomingPartsProvider);
       _ref.invalidate(comingPartsProvider);
