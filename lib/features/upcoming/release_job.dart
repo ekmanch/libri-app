@@ -250,6 +250,7 @@ Future<void> _runOnDevice() async {
       appCacheDirectoryProvider.overrideWithValue(cache),
       httpClientProvider.overrideWithValue(client),
       seasonCheckProvider.overrideWith(fileSeasonCheck),
+      foundSplitStoreProvider.overrideWith(fileFoundSplitStore),
       releaseCheckProvider.overrideWith(fileReleaseCheck),
       movieDateStoreProvider.overrideWith(fileMovieDateStore),
     ],

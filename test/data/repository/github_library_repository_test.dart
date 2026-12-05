@@ -4,8 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/github/github_api.dart';
 import 'package:library_app/data/library_codec.dart';
 import 'package:library_app/data/models/app_settings.dart';
+import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/follow_kind.dart';
+import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/released.dart';
+import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/data/repository/github_library_repository.dart';
 import 'package:library_app/data/repository/local_library_repository.dart';
@@ -272,6 +276,53 @@ void main() {
     expect(github.putCount, 0);
     expect(await repo.load(), decodeLibrary(ratedElsewhere));
     expect(pendingFile(), isNot(contains('Mark The Mummy')));
+    repo.dispose();
+  });
+
+  test('a split found from the seasons\' shape is queued with the next '
+      'change to its entry, as a change of its own', () async {
+    final show = Entry(
+      id: 'shows/old',
+      type: MediaType.shows,
+      title: 'Old',
+      status: EntryStatus.done,
+      added: DateTime(2026, 1, 1),
+      source: 'tmdb:tv:1',
+      seasons: const [
+        Season(season: 1, released: Released(2022), status: EntryStatus.done),
+      ],
+    );
+    final library = sampleLibrary();
+    github = FakeGitHubApi(
+      files: {
+        'library.json': encodeLibrary(
+          library.copyWith(entries: [...library.entries, show]),
+        ),
+      },
+    );
+    final repo = repository()..findSplit = (entry) async => 'tmdb:seasons';
+    await repo.load();
+    await repo.flush();
+    github.failure = GitHubFailure.offline;
+    // Another entry's change writes nothing for the show.
+    await repo.apply(SetStatus(mummy.id, EntryStatus.want));
+    expect(repo.status.pendingCount, 1);
+    final after = await repo.apply(SetRating(show.id, 8));
+    expect(after.entryById(show.id)!.seasonsFrom, 'tmdb:seasons');
+    expect(repo.status.pendingCount, 3);
+    expect(pendingFile(), contains('"op": "saveSeasonSplit"'));
+    expect(
+      pendingFile(),
+      contains('Save the split of the seasons of Old (tmdb:seasons)'),
+    );
+    github.failure = null;
+    await repo.syncNow();
+    await settle(repo);
+    expect(repo.status.pendingCount, 0);
+    expect(
+      decodeLibrary(github.text('library.json')!).entryById(show.id),
+      show.copyWith(rating: 8, seasonsFrom: 'tmdb:seasons'),
+    );
     repo.dispose();
   });
 

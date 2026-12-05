@@ -44,7 +44,9 @@ import 'local_library_repository.dart';
 /// queue as a commit of its own (the Contents API commits one file at a
 /// time). A file missing on GitHub is no error: the settings are the
 /// defaults until a setting is saved, which creates it.
-class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
+class GitHubLibraryRepository
+    with SavesFoundSplits
+    implements LibraryRepository, LibrarySync {
   GitHubLibraryRepository({
     required Directory directory,
     required this._api,
@@ -162,7 +164,7 @@ class GitHubLibraryRepository implements LibraryRepository, LibrarySync {
     _setStatus(_status.copyWith(pendingCount: _pending.length));
     final result = await _cache.apply(operation);
     _restartDebounce();
-    return result;
+    return saveFoundSplits(latest, result);
   }
 
   @override

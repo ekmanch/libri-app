@@ -170,7 +170,8 @@ const _notArtists = {'various artists', 'unknown artist', ''};
 /// creators are no longer active:
 ///
 /// - Shows and anime: every show, and anime series, linked to a lookup
-///   whose status is not DNF (the season check's own rule).
+///   whose status is not DNF, a seasonal-only one too (the season check's
+///   own rule, [SeasonCheck.isAsked]).
 /// - Series and collections: every series with a part Done or In progress
 ///   (the series check's rule).
 /// - Authors, directors, studios, actors: the tags of that category, each
@@ -227,9 +228,7 @@ String _sortKey(String name) {
 
 Iterable<Follow> _shows(Library library) sync* {
   for (final entry in library.entries) {
-    if (!SeasonCheck.isAsked(entry) || entry.status == EntryStatus.dnf) {
-      continue;
-    }
+    if (!SeasonCheck.isAsked(entry)) continue;
     final seasons = entry.seasons?.length ?? 0;
     yield Follow(
       kind: FollowKind.shows,

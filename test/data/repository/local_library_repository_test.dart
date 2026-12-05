@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_codec.dart';
 import 'package:library_app/data/models/app_settings.dart';
+import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_status.dart';
+import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/released.dart';
+import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/data/repository/local_library_repository.dart';
 import 'package:library_app/data/settings_codec.dart';
@@ -63,6 +67,108 @@ void main() {
     final library = await repository().load();
     expect(library, sampleLibrary());
     expect(file.readAsStringSync(), seedText);
+  });
+
+  group('a split found from the seasons\' shape (decided 2026-12-05)', () {
+    Entry show(String slug, {bool manual = false, String? from}) => Entry(
+      id: 'shows/$slug',
+      type: MediaType.shows,
+      title: slug,
+      status: EntryStatus.done,
+      added: DateTime(2026, 1, 1),
+      source: 'tmdb:tv:$slug',
+      seasonsFrom: from,
+      seasons: [
+        Season(
+          season: 1,
+          released: const Released(2022),
+          status: EntryStatus.done,
+          manual: manual ? true : null,
+        ),
+        Season(
+          season: 2,
+          released: const Released(2025),
+          manual: manual ? true : null,
+        ),
+      ],
+    );
+
+    late List<String> asked;
+
+    Future<LocalLibraryRepository> withShows() async {
+      final library = sampleLibrary();
+      final text = encodeLibrary(
+        library.copyWith(
+          entries: [
+            ...library.entries,
+            show('old'),
+            show('other'),
+            show('by-hand', manual: true),
+            show('named', from: 'tmdb:group:1'),
+          ],
+        ),
+      );
+      asked = [];
+      final repo = LocalLibraryRepository(file, seed: () async => text)
+        ..findSplit = (entry) async {
+          asked.add(entry.id);
+          return 'tmdb:seasons';
+        };
+      await repo.load();
+      return repo;
+    }
+
+    test('is written with the next change saved to that entry, and not '
+        'before', () async {
+      final repo = await withShows();
+      // Nothing is changed just to write it, and a change to another
+      // entry does not write it.
+      expect((await repo.load()).entryById('shows/old')!.seasonsFrom, isNull);
+      await repo.apply(SetStatus(mummy.id, EntryStatus.want));
+      await repo.apply(
+        const SetSeasonStatus('shows/other', 2, EntryStatus.done),
+      );
+      expect(asked, ['shows/other']);
+      var library = await repo.load();
+      expect(library.entryById('shows/old')!.seasonsFrom, isNull);
+      expect(library.entryById('shows/other')!.seasonsFrom, 'tmdb:seasons');
+
+      final returned = await repo.apply(const SetRating('shows/old', 8));
+      expect(returned.entryById('shows/old')!.seasonsFrom, 'tmdb:seasons');
+      expect(returned.entryById('shows/old')!.rating, 8);
+      await repo.flush();
+      library = await repository().load();
+      expect(library.entryById('shows/old')!.seasonsFrom, 'tmdb:seasons');
+
+      // Once written it is not looked for again.
+      asked.clear();
+      await repo.apply(const SetRating('shows/old', 9));
+      expect(asked, isEmpty);
+    });
+
+    test('is never written for seasons all set by hand, nor over a split '
+        'the entry names', () async {
+      final repo = await withShows();
+      await repo.apply(const SetRating('shows/by-hand', 8));
+      final library = await repo.apply(const SetRating('shows/named', 8));
+      expect(asked, isEmpty);
+      expect(library.entryById('shows/by-hand')!.seasonsFrom, isNull);
+      expect(library.entryById('shows/by-hand')!.rating, 8);
+      expect(library.entryById('shows/named')!.seasonsFrom, 'tmdb:group:1');
+    });
+
+    test('a split not found yet, or a finder that fails, leaves the change '
+        'saved and the split for later', () async {
+      final repo = await withShows();
+      repo.findSplit = (entry) async => null;
+      var library = await repo.apply(const SetRating('shows/old', 8));
+      expect(library.entryById('shows/old')!.rating, 8);
+      expect(library.entryById('shows/old')!.seasonsFrom, isNull);
+      repo.findSplit = (entry) async => throw StateError('no cache');
+      library = await repo.apply(const SetRating('shows/old', 9));
+      expect(library.entryById('shows/old')!.rating, 9);
+      expect(library.entryById('shows/old')!.seasonsFrom, isNull);
+    });
   });
 
   test('changes survive a restart, written in the canonical form', () async {

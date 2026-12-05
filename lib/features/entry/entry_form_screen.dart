@@ -384,11 +384,8 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
 
   /// The split a lookup's own seasons are in: AniList's chain for an
   /// anime from AniList, the season list of a TMDB show.
-  static String? regularSplitOf(String source) {
-    if (source.startsWith('anilist:')) return SeasonSplit.anilistId;
-    if (source.startsWith('tmdb:tv:')) return SeasonSplit.tmdbSeasonsId;
-    return null;
-  }
+  static String? regularSplitOf(String source) =>
+      SeasonSplit.regularIdOf(source);
 
   /// The TMDB show field, once left: the typed id is the anime's TMDB
   /// show (empty for none), and the splits are read for it.

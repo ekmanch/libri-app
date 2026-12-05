@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:library_app/data/lookup/found_split.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_service.dart';
 import 'package:library_app/data/lookup/lookup_source.dart';
@@ -81,34 +82,46 @@ void main() {
 
   Library library(List<Entry> entries) => Library(entries: entries);
 
-  test('asks every linked show but DNF ones with seasons', () async {
-    setUpCheck();
-    await check.run(
-      library([
-        show('watching', EntryStatus.inProgress, seasons: two),
-        show('done', EntryStatus.done, seasons: two),
-        show('want', EntryStatus.want, seasons: two),
-        show('dnf', EntryStatus.dnf, seasons: two),
-        show('empty-dnf', EntryStatus.dnf),
-        Entry(
-          id: 'shows/no-source',
-          type: MediaType.shows,
-          title: 'No source',
-          status: EntryStatus.done,
-          added: DateTime(2026),
+  test(
+    'asks every linked show but the DNF ones, seasonal-only ones too; a '
+    'DNF show not even once for its first seasons (decided 2026-12-05)',
+    () async {
+      setUpCheck();
+      await check.run(
+        library([
+          show('watching', EntryStatus.inProgress, seasons: two),
+          show(
+            'done',
+            EntryStatus.done,
+            seasons: two,
+          ).copyWith(seasonalOnly: true),
+          show('want', EntryStatus.want, seasons: two),
+          show('dnf', EntryStatus.dnf, seasons: two),
+          show('empty-dnf', EntryStatus.dnf),
+          Entry(
+            id: 'shows/no-source',
+            type: MediaType.shows,
+            title: 'No source',
+            status: EntryStatus.done,
+            added: DateTime(2026),
+          ),
+        ]),
+        now,
+      );
+      expect(fake.calls, [
+        'seasons:tmdb:tv:watching',
+        'seasons:tmdb:tv:done',
+        'seasons:tmdb:tv:want',
+      ]);
+      expect(SeasonCheck.isAsked(show('empty-dnf', EntryStatus.dnf)), isFalse);
+      expect(
+        SeasonCheck.isAsked(
+          show('done', EntryStatus.done).copyWith(seasonalOnly: true),
         ),
-      ]),
-      now,
-    );
-    expect(fake.calls, [
-      'seasons:tmdb:tv:watching',
-      'seasons:tmdb:tv:done',
-      'seasons:tmdb:tv:want',
-      'seasons:tmdb:tv:empty-dnf',
-      // A show without seasons is asked for every split, to pick one.
-      'splits:tmdb:tv:empty-dnf',
-    ]);
-  });
+        isTrue,
+      );
+    },
+  );
 
   test('adds dated seasons above the highest as New, announced too', () async {
     setUpCheck();
@@ -130,21 +143,27 @@ void main() {
     () async {
       setUpCheck();
       final old = show(
-        'empty-dnf',
-        EntryStatus.dnf,
+        'watching',
+        EntryStatus.inProgress,
         released: const Released(2022),
       );
       final result = await check.run(library([old]), now);
+      expect(fake.calls, [
+        'seasons:tmdb:tv:watching',
+        // A show without seasons is asked for every split, to pick one.
+        'splits:tmdb:tv:watching',
+      ]);
       final added = result.operations.single as AddSeasons;
       expect([for (final s in added.seasons) s.fresh], [null, null, null]);
       final after = added.apply(library([old])).entries.single;
       expect(after.released, isNull);
-      // DNF goes to the latest season out, the earlier ones are Done.
+      // In progress goes to the latest season out, the earlier ones are
+      // Done.
       expect(
         [for (final s in after.seasons!) s.status],
-        [EntryStatus.done, EntryStatus.dnf, null],
+        [EntryStatus.done, EntryStatus.inProgress, null],
       );
-      expect(after.status, EntryStatus.dnf);
+      expect(after.status, EntryStatus.inProgress);
     },
   );
 
@@ -597,17 +616,155 @@ void main() {
         seasons: seasons,
       ).copyWith(seasonsFrom: from);
 
+      late MemoryComingPartsStore comingParts;
+      late MemoryFoundSplitStore foundSplits;
+      const part = (season: 2, part: 2, released: Released(2027, 1, 10));
+
       void setUpFrieren({
         List<SeasonSplit> splits = const [anilistSplit, tmdbSplit],
+        List<ComingPart> recorded = const [],
+        Map<String, String> found = const {},
       }) {
         fake = FakeLookupSource(
           seasonsBySource: {'anilist:frieren': chain},
           kindBySource: {'anilist:frieren': EntryKind.series},
           splitsBySource: {'anilist:frieren': splits},
+          partsBySource: {
+            'anilist:frieren': const [part],
+          },
         );
         store = MemorySeasonCheckStore();
-        check = SeasonCheck(lookups: LookupService([fake]), store: store);
+        comingParts = MemoryComingPartsStore(recorded);
+        foundSplits = MemoryFoundSplitStore(found);
+        check = SeasonCheck(
+          lookups: LookupService([fake]),
+          store: store,
+          parts: comingParts,
+          splits: foundSplits,
+        );
       }
+
+      // Frieren in AniList's two seasons, and in the TMDB show's one.
+      const inChain = [
+        Season(
+          season: 1,
+          released: Released(2023, 9, 29),
+          status: EntryStatus.done,
+        ),
+        Season(
+          season: 2,
+          released: Released(2026, 1, 16),
+          status: EntryStatus.done,
+        ),
+        Season(season: 3, released: Released(2027, 10)),
+      ];
+      const inTmdb = [
+        Season(
+          season: 1,
+          released: Released(2023, 9, 29),
+          status: EntryStatus.done,
+        ),
+      ];
+      const recordedPart = ComingPart(
+        entryId: 'anime/frieren',
+        season: 2,
+        part: 2,
+        released: Released(2027, 1, 10),
+      );
+
+      test('a split told by the seasons\' shape is kept for the next change '
+          'to write, and no change is made to write it (decided '
+          '2026-12-05)', () async {
+        setUpFrieren();
+        final result = await check.run(library([frieren(inChain)]), now);
+        expect(result.operations, isEmpty);
+        expect(await foundSplits.read(), {
+          'anime/frieren': SeasonSplit.anilistId,
+        });
+
+        // The TMDB show's one season: that split, not AniList's.
+        setUpFrieren();
+        await check.run(library([frieren(inTmdb)]), now);
+        expect(await foundSplits.read(), {
+          'anime/frieren': SeasonSplit.tmdbSeasonsId,
+        });
+      });
+
+      test('nothing is kept for an entry that names its split, for seasons '
+          'all set by hand, or for an entry that is gone', () async {
+        const before = {
+          'anime/frieren': SeasonSplit.anilistId,
+          'anime/gone': SeasonSplit.anilistId,
+        };
+        setUpFrieren(found: before);
+        await check.run(
+          library([frieren(inChain, from: SeasonSplit.anilistId)]),
+          now,
+        );
+        expect(await foundSplits.read(), isEmpty);
+
+        setUpFrieren(found: before);
+        await check.run(
+          library([
+            frieren([for (final s in inChain) s.copyWith(manual: true)]),
+          ]),
+          now,
+        );
+        expect(await foundSplits.read(), isEmpty);
+        expect(fake.calls, isEmpty);
+
+        // A show without seasons has its split written with them.
+        setUpFrieren(found: before);
+        final result = await check.run(library([frieren(null)]), now);
+        expect(
+          result.operations.whereType<AddSeasons>().single.from,
+          SeasonSplit.anilistId,
+        );
+        expect(await foundSplits.read(), isEmpty);
+      });
+
+      test('later parts are recorded in AniList\'s own split alone, named or '
+          'told by the seasons\' shape (decided 2026-12-05)', () async {
+        // Named.
+        setUpFrieren();
+        await check.run(
+          library([frieren(inChain, from: SeasonSplit.anilistId)]),
+          now,
+        );
+        expect(await comingParts.read(), const [recordedPart]);
+
+        // Told by the shape.
+        setUpFrieren();
+        await check.run(library([frieren(inChain)]), now);
+        expect(await comingParts.read(), const [recordedPart]);
+      });
+
+      test('no later part is recorded in a TMDB split, named or told by the '
+          'seasons\' shape, and those recorded before go', () async {
+        setUpFrieren(recorded: const [recordedPart]);
+        await check.run(
+          library([frieren(inTmdb, from: SeasonSplit.tmdbSeasonsId)]),
+          now,
+        );
+        expect(fake.calls.where((c) => c.startsWith('parts:')), isEmpty);
+        expect(await comingParts.read(), isEmpty);
+
+        setUpFrieren(recorded: const [recordedPart]);
+        await check.run(library([frieren(inTmdb)]), now);
+        expect(fake.calls.where((c) => c.startsWith('parts:')), isEmpty);
+        expect(await comingParts.read(), isEmpty);
+
+        setUpFrieren(
+          splits: const [anilistSplit, tmdbSplit, arcs],
+          recorded: const [recordedPart],
+        );
+        await check.run(
+          library([frieren(inTmdb, from: 'tmdb:group:arcs')]),
+          now,
+        );
+        expect(fake.calls.where((c) => c.startsWith('parts:')), isEmpty);
+        expect(await comingParts.read(), isEmpty);
+      });
 
       test(
         'seasons still split as the TMDB show\'s are left so: no re-split',
@@ -623,10 +780,10 @@ void main() {
           final result = await check.run(library([entry]), now);
           // AniList's season 2 would re-split it by stealth: nothing added.
           expect(result.operations, isEmpty);
+          // In the TMDB show's split, so no later parts are asked for.
           expect(fake.calls, [
             'seasons:anilist:frieren',
             'splits:anilist:frieren',
-            'parts:anilist:frieren',
           ]);
         },
       );

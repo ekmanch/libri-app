@@ -158,6 +158,17 @@ abstract class Entry with _$Entry {
       seasons!.isNotEmpty &&
       seasons!.every((s) => s.isManual);
 
+  /// Whether the seasons are in a split nobody wrote down yet: a show or
+  /// anime series with seasons, not all set by hand, and no
+  /// `seasons_from`. Their split is told by their shape, and written with
+  /// the next change to the entry once it is (DESIGN.md 10c).
+  bool get lacksSplit =>
+      usesSeasons &&
+      seasonsFrom == null &&
+      seasons != null &&
+      seasons!.isNotEmpty &&
+      !seasons!.every((s) => s.isManual);
+
   /// A season added by the daily check, out and with no status yet.
   bool hasNewSeasonOn(DateTime today) =>
       seasons?.any((s) => s.isNewOn(today)) ?? false;

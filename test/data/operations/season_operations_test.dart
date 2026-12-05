@@ -269,6 +269,64 @@ void main() {
       expect(showIn(back).status, EntryStatus.done);
     });
 
+    test('SaveSeasonSplit writes the split of a show that names none, and '
+        'nothing else', () {
+      final saved = SaveSeasonSplit(
+        wednesday.id,
+        'tmdb:seasons',
+      ).apply(withShow());
+      expect(showIn(saved), wednesday.copyWith(seasonsFrom: 'tmdb:seasons'));
+      expect(
+        SaveSeasonSplit(wednesday.id, 'tmdb:seasons').summary(withShow()),
+        'Save the split of the seasons of Wednesday (tmdb:seasons)',
+      );
+      // Written right before the seasons, as the form writes it.
+      expect(
+        encodeLibrary(saved),
+        contains('"seasons_from": "tmdb:seasons",\n      "seasons": ['),
+      );
+      // A split named already stays: re-applying changes nothing.
+      final named = withShow(wednesday.copyWith(seasonsFrom: 'tmdb:group:1'));
+      expect(
+        SaveSeasonSplit(wednesday.id, 'tmdb:seasons').apply(named),
+        same(named),
+      );
+    });
+
+    test('SaveSeasonSplit never writes a split for seasons all set by hand, '
+        'or for a show without seasons', () {
+      final byHand = withShow(
+        wednesday.copyWith(
+          seasons: [
+            for (final s in wednesday.seasons!) s.copyWith(manual: true),
+          ],
+        ),
+      );
+      expect(
+        SaveSeasonSplit(wednesday.id, 'tmdb:seasons').apply(byHand),
+        same(byHand),
+      );
+      final none = withShow(wednesday.copyWith(seasons: null));
+      expect(
+        SaveSeasonSplit(wednesday.id, 'tmdb:seasons').apply(none),
+        same(none),
+      );
+      // One season by hand among the lookup's: the split is the lookup's.
+      final mixed = withShow(
+        wednesday.copyWith(
+          seasons: [
+            wednesday.seasons!.first,
+            wednesday.seasons!.last.copyWith(manual: true),
+          ],
+        ),
+      );
+      expect(
+        showIn(SaveSeasonSplit(wednesday.id, 'tmdb:seasons').apply(mixed))
+            .seasonsFrom,
+        'tmdb:seasons',
+      );
+    });
+
     test('RemoveSeason drops one season; KeepSeason marks it manual', () {
       final removed = RemoveSeason(wednesday.id, 2).apply(withShow());
       expect([for (final s in showIn(removed).seasons!) s.season], [1]);
@@ -490,6 +548,7 @@ void main() {
       RemoveSeason(wednesday.id, 2),
       KeepSeason(wednesday.id, 2),
       RefreshShowStatus(wednesday.id),
+      SaveSeasonSplit(wednesday.id, 'tmdb:seasons'),
       const RefreshShowStatuses(),
       const MoveShowsToSeasons(),
       SetSeasonDates(wednesday.id, const [

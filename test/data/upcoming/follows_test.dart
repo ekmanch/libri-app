@@ -128,6 +128,24 @@ void main() {
           Season(season: 1, released: Released(2020), status: EntryStatus.dnf),
         ],
       ),
+      // DNF before it had seasons: not listed either.
+      entry(
+        'shows/dropped-early-2021',
+        MediaType.shows,
+        title: 'Dropped early',
+        status: EntryStatus.dnf,
+        source: 'tmdb:tv:3',
+      ),
+      // Seasonal-only: followed like any other show.
+      entry(
+        'shows/over-the-garden-wall-2014',
+        MediaType.shows,
+        title: 'Over the Garden Wall',
+        source: 'tmdb:tv:4',
+        seasons: const [
+          Season(season: 1, released: Released(2014), status: EntryStatus.done),
+        ],
+      ).copyWith(seasonalOnly: true),
       entry(
         'shows/by-hand-2020',
         MediaType.shows,
@@ -232,7 +250,11 @@ void main() {
     () {
       final follows = deriveFollows(library, AppSettings.defaults);
       final shows = follows.of(FollowKind.shows);
-      expect(shows.map((f) => f.name), ['Frieren', 'Wednesday']);
+      expect(shows.map((f) => f.name), [
+        'Frieren',
+        'Over the Garden Wall',
+        'Wednesday',
+      ]);
       expect(shows.last.detail, '2 seasons');
       expect(shows.first.detail, '1 season');
 

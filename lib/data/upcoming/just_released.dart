@@ -53,12 +53,13 @@ DateTime? exactDay(Released? released) =>
     ? null
     : DateTime(released.year, released.month!, released.day!);
 
-/// Whether Upcoming releases follows [show] for new seasons: linked to a
-/// lookup, not dropped, the checks on and the show not unticked.
+/// Whether Upcoming releases follows [show] for new seasons, which is
+/// whether the season check asks about it: linked to a lookup, not
+/// dropped ([SeasonCheck.isAsked]; a seasonal-only show counts), the
+/// checks on and the show not unticked.
 bool followsShow(Entry show, AppSettings settings) =>
     settings.upcomingEnabled &&
     SeasonCheck.isAsked(show) &&
-    show.status != EntryStatus.dnf &&
     settings.isFollowed(
       FollowKind.shows,
       show.id,

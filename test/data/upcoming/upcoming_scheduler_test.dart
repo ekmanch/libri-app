@@ -6,6 +6,7 @@ import 'package:library_app/data/lookup/season_check.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_status.dart';
+import 'package:library_app/data/models/follow_kind.dart';
 import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/released.dart';
@@ -123,8 +124,9 @@ void main() {
     AppSettings settings = AppSettings.defaults,
     bool wifiOnly = false,
     bool everything = false,
+    Library? of,
   }) => s.run(
-    library: library,
+    library: of ?? library,
     settings: settings,
     wifiOnly: wifiOnly,
     everything: everything,
@@ -186,6 +188,88 @@ void main() {
     expect(stored.lastRun, today);
     expect(stored.lastChecked, now);
     expect(s.progress.value, CheckProgress.idle);
+  });
+
+  test('the season check asks the followed shows: not one unticked, not a '
+      'DNF one with or without seasons, a seasonal-only one too (decided '
+      '2026-12-05)', () async {
+    const done = [
+      Season(season: 1, released: Released(2020), status: EntryStatus.done),
+    ];
+    final shows = Library(
+      entries: [
+        entry(
+          'shows/followed',
+          MediaType.shows,
+          source: 'tmdb:tv:1',
+          seasons: done,
+        ),
+        entry(
+          'shows/unticked',
+          MediaType.shows,
+          source: 'tmdb:tv:2',
+          seasons: done,
+        ),
+        entry(
+          'shows/seasonal',
+          MediaType.shows,
+          source: 'tmdb:tv:3',
+          seasons: done,
+        ).copyWith(seasonalOnly: true),
+        entry(
+          'shows/dropped',
+          MediaType.shows,
+          status: EntryStatus.dnf,
+          source: 'tmdb:tv:4',
+          seasons: const [
+            Season(
+              season: 1,
+              released: Released(2020),
+              status: EntryStatus.dnf,
+            ),
+          ],
+        ),
+        entry(
+          'shows/dropped-early',
+          MediaType.shows,
+          status: EntryStatus.dnf,
+          source: 'tmdb:tv:5',
+        ),
+        // Unticked with a season to come: not asked on its day either.
+        entry(
+          'shows/unticked-coming',
+          MediaType.shows,
+          source: 'tmdb:tv:6',
+          seasons: const [
+            ...done,
+            Season(season: 2, released: Released(2027)),
+          ],
+        ),
+      ],
+    );
+    final settings = AppSettings.defaults
+        .withFollow(
+          FollowKind.shows,
+          'shows/unticked',
+          on: false,
+          defaultOn: true,
+        )
+        .withFollow(
+          FollowKind.shows,
+          'shows/unticked-coming',
+          on: false,
+          defaultOn: true,
+        );
+    // A first run, and Check now: every share.
+    for (final everything in [false, true]) {
+      fake.calls.clear();
+      final s = scheduler();
+      final seen = <CheckProgress>[];
+      s.progress.addListener(() => seen.add(s.progress.value));
+      await run(s, settings: settings, of: shows, everything: everything);
+      expect(asked('seasons:'), ['seasons:tmdb:tv:1', 'seasons:tmdb:tv:3']);
+      expect(seen.first.total, 2, reason: 'the count leaves them out too');
+    }
   });
 
   test(

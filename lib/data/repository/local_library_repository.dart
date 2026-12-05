@@ -22,7 +22,9 @@ import 'local_cache.dart';
 /// bundled fixture until the GitHub connection exists). A file that cannot
 /// be read is never overwritten: it is renamed aside with an `.unreadable`
 /// suffix and the library starts again from [seed].
-class LocalLibraryRepository implements LibraryRepository {
+class LocalLibraryRepository
+    with SavesFoundSplits
+    implements LibraryRepository {
   LocalLibraryRepository(
     this.file, {
     required this.seed,
@@ -109,7 +111,7 @@ class LocalLibraryRepository implements LibraryRepository {
     _library = next;
     _changes.add(next);
     await _save(next);
-    return next;
+    return saveFoundSplits(current, next);
   }
 
   /// Swaps in a whole library, e.g. a fresh copy from GitHub, shows it at

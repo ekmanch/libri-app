@@ -67,6 +67,12 @@ Map<String, dynamic> _$SetSeasonsToJson(SetSeasons instance) =>
       'seasons': instance.seasons.map((e) => e.toJson()).toList(),
     };
 
+SaveSeasonSplit _$SaveSeasonSplitFromJson(Map<String, dynamic> json) =>
+    SaveSeasonSplit(json['entryId'] as String, json['from'] as String);
+
+Map<String, dynamic> _$SaveSeasonSplitToJson(SaveSeasonSplit instance) =>
+    <String, dynamic>{'entryId': instance.entryId, 'from': instance.from};
+
 RemoveSeason _$RemoveSeasonFromJson(Map<String, dynamic> json) =>
     RemoveSeason(json['entryId'] as String, (json['season'] as num).toInt());
 

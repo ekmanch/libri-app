@@ -19,6 +19,7 @@ import 'covers/cover_store.dart';
 import 'github/github_api.dart';
 import 'github/github_http_api.dart';
 import 'library_codec.dart';
+import 'lookup/found_split.dart';
 import 'lookup/iso_languages.dart';
 import 'models/app_settings.dart';
 import 'models/entry.dart';
@@ -89,6 +90,19 @@ final gitHubApiFactoryProvider = Provider<GitHubApiFactory>((ref) {
   );
 });
 
+/// Finds the split a show's seasons are in for a show that names none, so
+/// the repository can write it with the entry's next change (DESIGN.md
+/// 10c; [SavesFoundSplits]); null for none, which is the default, so
+/// tests and walks write nothing on their own. `main` turns it on with
+/// `knownFindSplit`.
+final findSplitProvider = Provider<FindSplit?>((ref) => null);
+
+/// [findSplitProvider], read when a change is saved and not when the
+/// repository is built: what finds a split is built from the lookups,
+/// which are built after the repository.
+FindSplit _findSplit(Ref ref) =>
+    (entry) async => ref.read(findSplitProvider)?.call(entry);
+
 /// The repository for this run of the app: the library on GitHub, built from
 /// the connection and the token, and rebuilt when either changes; or the
 /// `library.json` kept on the phone after a disconnect (Settings › Disconnect:
@@ -108,7 +122,7 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
         '${directory.path}${Platform.pathSeparator}settings.json',
       ),
       covers: _coverStore(ref),
-    );
+    )..findSplit = _findSplit(ref);
     ref.onDispose(repository.dispose);
     return repository;
   }
@@ -132,7 +146,7 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
         libraryFile: target.file,
       ),
     ),
-  );
+  )..findSplit = _findSplit(ref);
   ref.onDispose(repository.dispose);
   return repository;
 });

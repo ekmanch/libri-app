@@ -14,6 +14,7 @@ import 'check_day_store.dart';
 import 'deezer_source.dart';
 import 'episode_service.dart';
 import 'episode_store.dart';
+import 'found_split.dart';
 import 'google_books.dart';
 import 'igdb_source.dart';
 import 'igdb_token_store.dart';
@@ -124,6 +125,24 @@ SeasonCheck fileSeasonCheck(Ref ref) => SeasonCheck(
   lookups: ref.watch(lookupServiceProvider),
   store: FileSeasonCheckStore(ref.watch(appCacheDirectoryProvider)),
   parts: FileComingPartsStore(_cacheFile(ref, 'season_parts.json')),
+  splits: ref.watch(foundSplitStoreProvider),
+);
+
+/// Where the split the season check found a show's seasons to be in is
+/// kept until the show's next change writes it (DESIGN.md 10c): in memory
+/// unless `main` gives it the file.
+final foundSplitStoreProvider = Provider<FoundSplitStore>(
+  (ref) => MemoryFoundSplitStore(),
+);
+
+FoundSplitStore fileFoundSplitStore(Ref ref) =>
+    FileFoundSplitStore(_cacheFile(ref, 'found_splits.json'));
+
+/// What `main` gives [findSplitProvider]: the split the check recorded,
+/// else the one the entry's seasons fit among the splits kept for it.
+FindSplit knownFindSplit(Ref ref) => findSplitIn(
+  ref.watch(foundSplitStoreProvider),
+  ref.watch(seasonSplitServiceProvider),
 );
 
 /// The coming parts of seasons ("Season 3, Part 2") as the last season

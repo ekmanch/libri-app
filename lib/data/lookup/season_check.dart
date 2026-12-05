@@ -15,6 +15,7 @@ import '../operations/library_operation.dart';
 import '../operations/season_operations.dart';
 import '../storage/json_file.dart';
 import '../upcoming/check_control.dart';
+import 'found_split.dart';
 import 'lookup_failure.dart';
 import 'lookup_service.dart';
 import 'lookup_source.dart';
@@ -99,8 +100,10 @@ typedef SeasonCheckResult = ({
 
 /// The daily check (DESIGN.md 10c). Once a day it asks the lookup about
 /// every show linked to TMDB, and every anime linked to AniList (or, with
-/// no AniList id, to a TMDB show) that is not a movie, that is not DNF, and
-/// once about any such entry without seasons whatever its status:
+/// no AniList id, to a TMDB show) that is not a movie, that is not DNF (a
+/// seasonal-only one too; the scheduler leaves out the shows unticked
+/// under Settings › Upcoming releases, as the desktop does: decided
+/// 2026-12-05 for both apps):
 ///
 /// - An anime stored without a kind learns it from the lookup: a movie is
 ///   marked so and left alone from then on; a series is marked so and gets
@@ -112,6 +115,10 @@ typedef SeasonCheckResult = ({
 ///   never re-splits or merges. A show with no seasons yet gets the split
 ///   Libri picks on its own, written as its `seasons_from`. Seasons set by
 ///   hand (every season manual) are not asked about.
+/// - A split told by the seasons' shape (seasons and no `seasons_from`)
+///   is recorded in [splits] (`found_splits.json`), for the next change
+///   saved to the show to write as its `seasons_from`; the check makes no
+///   change just to write it.
 /// - Seasons numbered above the show's highest that have a date are added,
 ///   marked New on a show that had seasons; a show that had none gets them
 ///   quietly, its own date dropped and its status carried over.
@@ -121,10 +128,12 @@ typedef SeasonCheckResult = ({
 ///   it has no status, and asked about when it has one.
 /// - A show whose stored status differs from what its seasons give (a
 ///   season has come out) gets it written.
-/// - An anime series in AniList's own split has the parts of its seasons
-///   still to come recorded in [parts] (`season_parts.json`), for Coming
-///   soon's "Season 3, Part 2" rows; a show not asked keeps its parts, a
-///   show gone from the library loses them.
+/// - An anime series in AniList's own split (its `seasons_from`, or the
+///   split told by its seasons' shape) has the parts of its seasons still
+///   to come recorded in [parts] (`season_parts.json`), for Coming soon's
+///   "Season 3, Part 2" rows; in any other split (TMDB's, or set by hand)
+///   none are recorded and those it had go. A show not asked keeps its
+///   parts, a show gone from the library loses them.
 ///
 /// Seasons added in the form, kept when asked, or already out are never
 /// removed. The day is recorded only when no lookup was offline or rate
@@ -134,13 +143,19 @@ class SeasonCheck {
     required this.lookups,
     required this.store,
     ComingPartsStore? parts,
-  }) : parts = parts ?? MemoryComingPartsStore();
+    FoundSplitStore? splits,
+  }) : parts = parts ?? MemoryComingPartsStore(),
+       splits = splits ?? MemoryFoundSplitStore();
 
   final LookupService lookups;
   final SeasonCheckStore store;
 
   /// The coming parts of seasons as last recorded.
   final ComingPartsStore parts;
+
+  /// The split each show's seasons were found to be in from their shape,
+  /// for a show that names none, until its next change writes it.
+  final FoundSplitStore splits;
 
   bool _running = false;
 
@@ -151,7 +166,9 @@ class SeasonCheck {
 
   /// Whether the check asks the lookup about [entry]: a show linked to
   /// TMDB, or an anime linked to AniList or a TMDB show that is not a movie
-  /// (a series, or one whose kind is not known yet).
+  /// (a series, or one whose kind is not known yet), that is not DNF. A
+  /// DNF show is never asked, not even once for its first seasons; a
+  /// seasonal-only one is asked like any other.
   static bool isAsked(Entry entry) {
     final source = entry.source ?? '';
     final linked = switch (entry.type) {
@@ -161,8 +178,7 @@ class SeasonCheck {
             (source.startsWith('anilist:') || source.startsWith('tmdb:tv:')),
       _ => false,
     };
-    return linked &&
-        (entry.status != EntryStatus.dnf || (entry.seasons?.isEmpty ?? true));
+    return linked && entry.status != EntryStatus.dnf;
   }
 
   static String _key(String entryId, int season) => '$entryId#$season';
@@ -200,6 +216,8 @@ class SeasonCheck {
           if (ids.contains(p.entryId)) p,
       ];
       var partsChanged = coming.length != kept.length;
+      final foundBefore = await splits.read();
+      final found = {...foundBefore};
       var complete = true;
       for (final show in library.entries.where(isAsked)) {
         if (include != null && !include(show)) {
@@ -216,12 +234,13 @@ class SeasonCheck {
         // Seasons set by hand (Add / edit entry › Split into: Set by hand):
         // no source touches them.
         if (show.seasonsByHand) {
+          found.remove(show.id);
           ctl.tick();
           continue;
         }
         final anime = show.type == MediaType.anime;
         final ShowSeasons? fetched;
-        ({List<Season> seasons, String? from})? inSplit;
+        _InSplit? inSplit;
         try {
           fetched = await source.seasons(show.source!, anime: anime);
           if (fetched != null &&
@@ -267,9 +286,17 @@ class SeasonCheck {
           missing.addAll(previous.where((k) => k.startsWith('${show.id}#')));
           continue;
         }
+        // A split told by the seasons' shape is kept for the show's next
+        // change to write, so it is not guessed again.
+        if (inSplit.found case final from?) {
+          found[show.id] = from;
+        } else {
+          found.remove(show.id);
+        }
         // The coming parts of its seasons, in the lookup's own split only
-        // (a part is its own season elsewhere).
-        if (anime && source.isOwnSplit(show.seasonsFrom)) {
+        // (a part is its own season elsewhere): the split the seasons are
+        // in, not the one the entry happens to name or leave out.
+        if (anime && inSplit.own) {
           final found = await source.seasonParts(show.source!);
           final mine = [
             for (final p in found)
@@ -302,6 +329,10 @@ class SeasonCheck {
               ..addAll(mine);
             partsChanged = true;
           }
+        } else if (coming.any((p) => p.entryId == show.id)) {
+          // In another split: the parts recorded for it go.
+          coming.removeWhere((p) => p.entryId == show.id);
+          partsChanged = true;
         }
         final existing = show.seasons ?? const <Season>[];
         final highest = existing.isEmpty ? 0 : existing.last.season;
@@ -366,6 +397,11 @@ class SeasonCheck {
         await store.recordRun(today, missing);
       }
       if (partsChanged) await parts.write(coming);
+      // Only shows still without a split have one waiting to be written.
+      found.removeWhere(
+        (id, _) => !(library.entryById(id)?.lacksSplit ?? false),
+      );
+      if (!mapEquals(found, foundBefore)) await splits.write(found);
       return (operations: operations, dropped: dropped);
     } finally {
       _running = false;
@@ -373,8 +409,10 @@ class SeasonCheck {
   }
 
   /// The seasons of [show] as the split its seasons are in has them now,
-  /// and the split's id to write with a show's first seasons (section
-  /// 10c). [regular] is the provider's own list, read already.
+  /// the split's id to write with a show's first seasons (section 10c),
+  /// whether the split is the provider's own list, and the split's id when
+  /// it was told by the seasons' shape. [regular] is the provider's own
+  /// list, read already.
   ///
   /// - `seasons_from` names the split: that split's seasons, or null when
   ///   the provider no longer has it (nothing learned).
@@ -394,7 +432,7 @@ class SeasonCheck {
   ///
   /// Checks never re-split or merge: they update and add within the split
   /// found here.
-  Future<({List<Season> seasons, String? from})?> _inSplit(
+  Future<_InSplit?> _inSplit(
     LookupSource source,
     Entry show,
     ShowSeasons regular,
@@ -405,18 +443,22 @@ class SeasonCheck {
     bool isOwn(SeasonSplit s) => s.ids.any(source.isOwnSplit);
     List<Season> seasonsOf(SeasonSplit s) =>
         isOwn(s) ? regular.seasons : s.toSeasons();
+    _InSplit ownList({String? found}) =>
+        (seasons: regular.seasons, from: null, own: true, found: found);
+    // The own list, told by the seasons' shape.
+    final ownId = SeasonSplit.regularIdOf(show.source!);
+    _InSplit other(List<Season> seasons, {String? found}) =>
+        (seasons: seasons, from: null, own: false, found: found);
 
     if (show.seasonsFrom case final from?) {
-      if (source.isOwnSplit(from)) {
-        return (seasons: regular.seasons, from: null);
-      }
+      if (source.isOwnSplit(from)) return ownList();
       final split = await source.splitSeasons(
         show.source!,
         from,
         anime: anime,
         tmdb: show.tmdb,
       );
-      return split == null ? null : (seasons: split.seasons, from: null);
+      return split == null ? null : other(split.seasons);
     }
     Future<List<SeasonSplit>> splits() async {
       final found = await source.seasonSplits(show.source!, tmdb: show.tmdb);
@@ -425,8 +467,13 @@ class SeasonCheck {
 
     if (existing.isEmpty) {
       final auto = SeasonSplit.automatic(await splits());
-      if (auto == null) return (seasons: regular.seasons, from: null);
-      return (seasons: seasonsOf(auto), from: auto.id);
+      if (auto == null) return ownList();
+      return (
+        seasons: seasonsOf(auto),
+        from: auto.id,
+        own: isOwn(auto),
+        found: null,
+      );
     }
     // Only dated seasons count: an undated one is never added anyway.
     final own = SeasonSplit(
@@ -440,7 +487,7 @@ class SeasonCheck {
     // A show has one regular list, TMDB's: nothing else could fit it
     // exactly, so the groups are not read for it.
     if (fitsOwn && (!anime || own.beyond(existing) == 0)) {
-      return (seasons: regular.seasons, from: null);
+      return ownList(found: ownId);
     }
     final all = await splits();
     if (fitsOwn) {
@@ -449,12 +496,28 @@ class SeasonCheck {
             s.ids.any(SeasonSplit.isRegular) &&
             s.fits(existing, today) &&
             s.beyond(existing) == 0) {
-          return (seasons: s.toSeasons(), from: null);
+          return other(s.toSeasons(), found: s.id);
         }
       }
-      return (seasons: regular.seasons, from: null);
+      return ownList(found: ownId);
     }
     final fit = SeasonSplit.fitting(all, existing, today);
-    return fit == null ? null : (seasons: seasonsOf(fit), from: null);
+    if (fit == null) return null;
+    return isOwn(fit)
+        ? ownList(found: ownId ?? fit.id)
+        : other(fit.toSeasons(), found: fit.id);
   }
 }
+
+/// What [SeasonCheck._inSplit] tells of a show: its [seasons] in the split
+/// they are in; [from], that split's id when it is to be written with the
+/// show's first seasons; [own], whether it is the provider's own list, the
+/// only one the later parts of a season are numbered in; and [found], the
+/// split's id when it was worked out from the seasons' shape (seasons and
+/// no `seasons_from`), for the show's next change to write.
+typedef _InSplit = ({
+  List<Season> seasons,
+  String? from,
+  bool own,
+  String? found,
+});

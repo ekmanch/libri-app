@@ -17,6 +17,7 @@ import 'check_control.dart';
 import 'creator_check.dart';
 import 'follows.dart';
 import 'franchise_check.dart';
+import 'just_released.dart';
 
 /// What the scheduler remembers on the device (`check_schedule.json` under
 /// the cache folder): the last day a run completed, when the checks last
@@ -140,7 +141,10 @@ typedef UpcomingRunResult = ({
 /// once, with progress and Stop. Only on Wi-Fi skips the scheduled run on
 /// mobile data; the master switch off stops every check.
 ///
-/// The season check asks daily about shows with a season still to come,
+/// The season check asks about the shows that are followed (every show and
+/// anime series linked to a lookup but the DNF ones, less those unticked
+/// under Settings › Upcoming releases; [followsShow]): daily about those
+/// with a season still to come,
 /// the release date check about entries set Want or dated, the series check
 /// about series with a dated part recorded, the franchise check about
 /// series with a dated title of another type recorded; everything else,
@@ -276,8 +280,10 @@ class UpcomingScheduler {
             '${p.type.name}/${titleKey(p.seriesName)}',
       };
 
+      // A show unticked under Settings › Upcoming releases is not asked.
       bool showDue(Entry show) =>
-          hasComingSeason(show, today) || inShare(show.id);
+          followsShow(show, settings) &&
+          (hasComingSeason(show, today) || inShare(show.id));
       // Daily: what the owner wants and what is dated but not out; a movie
       // out already, asked for its digital date, waits for its share.
       bool entryDue(Entry entry) =>

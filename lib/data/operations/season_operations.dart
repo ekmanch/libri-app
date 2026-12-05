@@ -296,6 +296,39 @@ class SetSeasons extends LibraryOperation {
       'Set the seasons of ${_title(before, entryId)}';
 }
 
+/// Writes the split a show's seasons are in (`Entry.seasonsFrom`), once it
+/// was worked out from their shape, so no device has to guess it again
+/// (DESIGN.md 10c). Never produced on its own: it goes with the next
+/// change saved to the entry. Only for a show with seasons that names no
+/// split ([Entry.lacksSplit]), so never for seasons all set by hand, and
+/// re-applying after a sync conflict changes nothing twice.
+@JsonSerializable()
+class SaveSeasonSplit extends LibraryOperation {
+  const SaveSeasonSplit(this.entryId, this.from);
+
+  factory SaveSeasonSplit.fromJson(Map<String, Object?> json) =>
+      _$SaveSeasonSplitFromJson(json);
+
+  Map<String, Object?> toJson() => _$SaveSeasonSplitToJson(this);
+
+  final String entryId;
+  final String from;
+
+  @override
+  Library apply(Library library) {
+    final show = _show(library, entryId);
+    if (show == null || !show.lacksSplit) return library;
+    final index = library.entries.indexWhere((e) => e.id == show.id);
+    final entries = [...library.entries];
+    entries[index] = show.copyWith(seasonsFrom: from);
+    return library.copyWith(entries: entries);
+  }
+
+  @override
+  String summary(Library before) =>
+      'Save the split of the seasons of ${_title(before, entryId)} ($from)';
+}
+
 /// Removes one season: one the lookup no longer lists (Show & seasons ›
 /// Announced season dropped).
 @JsonSerializable()

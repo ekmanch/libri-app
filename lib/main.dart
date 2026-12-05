@@ -108,6 +108,8 @@ Future<Widget> bootstrap(
         (ref) => ref.watch(displayPreferencesProvider).upcomingWifiOnly,
       ),
       seasonCheckProvider.overrideWith(fileSeasonCheck),
+      foundSplitStoreProvider.overrideWith(fileFoundSplitStore),
+      findSplitProvider.overrideWith(knownFindSplit),
       releaseCheckProvider.overrideWith(fileReleaseCheck),
       movieDateStoreProvider.overrideWith(fileMovieDateStore),
       seriesCheckProvider.overrideWith(fileSeriesCheck),

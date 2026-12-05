@@ -61,6 +61,15 @@ abstract class SeasonSplit with _$SeasonSplit {
 
   static bool isRegular(String id) => id == anilistId || id == tmdbSeasonsId;
 
+  /// The id of the split a lookup's own seasons are in: AniList's chain
+  /// for an anime from AniList, the season list of a TMDB show; null for
+  /// any other [source].
+  static String? regularIdOf(String source) {
+    if (source.startsWith('anilist:')) return anilistId;
+    if (source.startsWith('tmdb:tv:')) return tmdbSeasonsId;
+    return null;
+  }
+
   String get id => ids.first;
 
   bool has(String from) => ids.contains(from);
