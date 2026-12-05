@@ -317,6 +317,50 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a later part of a season: its own row, with the date its item '
+      'carries; Dismiss takes the part alone', (tester) async {
+    final withPart = AppSettings(
+      lastOpened: today,
+      justReleased: [
+        JustReleasedItem(id: 'anime/frieren', season: 2, shown: today),
+        JustReleasedItem(
+          id: 'anime/frieren',
+          season: 2,
+          part: 2,
+          released: DateTime(2026, 12, 3),
+          shown: today,
+        ),
+      ],
+    );
+    final (repository, opened) = await pumpHome(tester, withSettings: withPart);
+    expect(find.text('2 just released'), findsOneWidget);
+    expect(find.text('Frieren · Season 2, Part 2 and 1 more'), findsOneWidget);
+    await tester.tap(find.byType(JustReleasedCardFace));
+    await tester.pumpAndSettle();
+    expect(find.text('Anime · new part · out Dec 3'), findsOneWidget);
+    expect(find.text('Anime · new season · out Nov 28'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('just-anime/frieren#2.2')),
+        matching: find.text('Dismiss'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      [for (final i in repository.currentSettings.justReleased) i.key],
+      ['anime/frieren#2'],
+    );
+    // The title opens the show.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('just-anime/frieren#2')),
+        matching: find.text('Frieren · Season 2'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(opened.single.id, 'anime/frieren');
+  });
+
   testWidgets('See them on the notification opens the popover', (tester) async {
     final repository = FixtureLibraryRepository(
       loadJson: () async => encodeLibrary(library),

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:library_app/data/lookup/season_parts.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_kind.dart';
@@ -12,6 +13,7 @@ import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/data/storage/json_file.dart';
+import 'package:library_app/data/upcoming/just_released.dart';
 import 'package:library_app/features/upcoming/just_released_state.dart';
 import 'package:library_app/features/upcoming/release_job.dart';
 import 'package:library_app/features/upcoming/release_notifications.dart';
@@ -87,6 +89,23 @@ void main() {
             .last
             .status,
         EntryStatus.inProgress,
+      );
+    });
+
+    test('a later part: its season and part, Start watching', () {
+      final notice = ReleaseNotice.of([
+        ReleasedTitle(frieren, season: 2, part: 2),
+      ]);
+      expect(notice.title, 'Frieren · Season 2, Part 2 is out');
+      expect(notice.body, 'Anime · new part · from your Coming soon list');
+      expect(notice.actions.last, ('start', 'Start watching'));
+      const tap = ReleaseTap(entryId: 'anime/frieren', season: 2, part: 2);
+      expect(notice.tap, tap);
+      expect(ReleaseTap.parse(tap.payload), tap);
+      // Not the season's notification.
+      expect(
+        notice.id,
+        isNot(ReleaseNotice.of([ReleasedTitle(frieren, season: 2)]).id),
       );
     });
 
@@ -185,6 +204,32 @@ void main() {
       expect(
         read.told(const [], DateTime(2027, 3, 1)).has('games/rayman'),
         isFalse,
+      );
+    });
+
+    test('a later part of a season, on its day', () {
+      const dates = DeviceDates(
+        parts: [
+          ComingPart(
+            entryId: 'anime/frieren',
+            season: 2,
+            part: 2,
+            released: Released(2026, 12, 5),
+          ),
+        ],
+      );
+      expect(
+        [
+          for (final t in titlesToNotify(
+            Library(entries: [frieren]),
+            AppSettings.defaults,
+            notified: NotifiedRecord({}),
+            today: today,
+            dates: dates,
+          ))
+            t.key,
+        ],
+        ['anime/frieren#2', 'anime/frieren#2.2'],
       );
     });
 
@@ -288,7 +333,9 @@ void main() {
       bool mobile = false,
       List<LibraryOperation> checks = const [],
       List<String>? calls,
+      Future<DeviceDates> Function()? readDates,
     }) => ReleaseJob(
+      readDates: readDates,
       readLocal: () async {
         calls?.add('local');
         return (library: local, settings: AppSettings.defaults);

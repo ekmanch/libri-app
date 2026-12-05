@@ -778,6 +778,57 @@ void main() {
         ]);
       });
 
+      test('a part that came out stays recorded for a month, for Just '
+          'released', () async {
+        fake = FakeLookupSource(
+          seasonsBySource: {'anilist:frieren': chain},
+          kindBySource: {'anilist:frieren': EntryKind.series},
+          splitsBySource: {
+            'anilist:frieren': const [anilistSplit, tmdbSplit],
+          },
+          // The lookup lists a part only until it is out: none now.
+          partsBySource: {'anilist:frieren': const []},
+        );
+        const out = ComingPart(
+          entryId: 'anime/frieren',
+          season: 2,
+          part: 2,
+          released: Released(2027, 1, 10),
+        );
+        const month = ComingPart(
+          entryId: 'anime/frieren',
+          season: 2,
+          part: 3,
+          released: Released(2026, 12),
+        );
+        final parts = MemoryComingPartsStore(const [out, month]);
+        final watching = frieren(const [
+          Season(
+            season: 1,
+            released: Released(2023, 9, 29),
+            status: EntryStatus.done,
+          ),
+          Season(
+            season: 2,
+            released: Released(2026, 1, 16),
+            status: EntryStatus.inProgress,
+          ),
+        ], from: SeasonSplit.anilistId);
+        Future<List<ComingPart>> runOn(DateTime day) async {
+          await SeasonCheck(
+            lookups: LookupService([fake]),
+            store: MemorySeasonCheckStore(),
+            parts: parts,
+          ).run(library([watching]), day);
+          return parts.read();
+        }
+
+        // Out since yesterday: kept; the part with a month alone is not.
+        expect(await runOn(DateTime(2027, 1, 11)), const [out]);
+        expect(await runOn(DateTime(2027, 2, 10)), const [out]);
+        expect(await runOn(DateTime(2027, 2, 11)), isEmpty);
+      });
+
       test('seasons set by hand are not asked about', () async {
         setUpFrieren();
         final entry = frieren(const [

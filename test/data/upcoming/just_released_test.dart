@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:library_app/data/lookup/season_parts.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_kind.dart';
@@ -416,5 +417,158 @@ void main() {
       operations[2].summary(operations[1].apply(settings)),
       'Take Y off just released',
     );
+  });
+
+  group('later parts of a season', () {
+    Entry frieren({
+      EntryStatus? third,
+      EntryStatus status = EntryStatus.inProgress,
+    }) => entry(
+      'anime/frieren',
+      type: MediaType.anime,
+      kind: EntryKind.series,
+      status: status,
+      source: 'anilist:1',
+      seasons: [
+        season(1, '2023-09-29', EntryStatus.done),
+        season(3, '2026-07-10', third),
+      ],
+    );
+    const part = ComingPart(
+      entryId: 'anime/frieren',
+      season: 3,
+      part: 2,
+      released: Released(2026, 12, 3),
+    );
+    const dates = DeviceDates(
+      parts: [
+        part,
+        // Not out yet, a month alone, a season the show has not, a show
+        // that is gone.
+        ComingPart(
+          entryId: 'anime/frieren',
+          season: 3,
+          part: 3,
+          released: Released(2026, 12, 20),
+        ),
+        ComingPart(
+          entryId: 'anime/frieren',
+          season: 3,
+          part: 4,
+          released: Released(2026, 11),
+        ),
+        ComingPart(
+          entryId: 'anime/frieren',
+          season: 9,
+          part: 2,
+          released: Released(2026, 12, 3),
+        ),
+        ComingPart(
+          entryId: 'anime/gone',
+          season: 1,
+          part: 2,
+          released: Released(2026, 12, 3),
+        ),
+      ],
+    );
+    final settings = AppSettings(lastOpened: DateTime(2026, 12, 1));
+
+    test('a part counts on its day, its season under way or not; the item '
+        'carries the part and its date', () {
+      for (final third in [null, EntryStatus.want, EntryStatus.inProgress]) {
+        final library = Library(entries: [frieren(third: third)]);
+        final candidates = justReleasedCandidates(
+          library,
+          settings,
+          today: today,
+          dates: dates,
+        );
+        expect(keys(candidates), ['anime/frieren#3.2'], reason: '$third');
+        final opened = OpenLibri(today, candidates: candidates).apply(settings);
+        expect(opened.justReleased.single.toJson(), {
+          'id': 'anime/frieren',
+          'season': 3,
+          'part': 2,
+          'released': '2026-12-03',
+          'shown': '2026-12-05',
+        });
+        expect(opened.justReleasedKnown, hasLength(1));
+      }
+    });
+
+    test('not for a season finished or dropped, a show dropped or one '
+        'Upcoming releases does not follow', () {
+      List<String> counted(Entry show, [AppSettings? s]) => keys(
+        justReleasedCandidates(
+          Library(entries: [show]),
+          s ?? settings,
+          today: today,
+          dates: dates,
+        ),
+      );
+      expect(counted(frieren(third: EntryStatus.done)), isEmpty);
+      expect(counted(frieren(third: EntryStatus.dnf)), isEmpty);
+      expect(counted(frieren(status: EntryStatus.dnf)), isEmpty);
+      expect(
+        counted(frieren(), const AppSettings(upcomingEnabled: false)),
+        isEmpty,
+      );
+    });
+
+    test('it leaves when its season is finished or dropped, not when the '
+        'season is started', () {
+      final item = JustReleasedItem(
+        id: 'anime/frieren',
+        season: 3,
+        part: 2,
+        released: DateTime(2026, 12, 3),
+        shown: today,
+      );
+      List<String> gone(Entry show) =>
+          noLongerWaiting([item], Library(entries: [show]));
+      expect(gone(frieren(third: EntryStatus.inProgress)), isEmpty);
+      expect(gone(frieren(third: EntryStatus.done)), ['anime/frieren#3.2']);
+      expect(gone(frieren(status: EntryStatus.dnf)), ['anime/frieren#3.2']);
+      // Dismiss takes the part, not the season beside it.
+      final both = AppSettings(
+        justReleased: [
+          item,
+          JustReleasedItem(id: 'anime/frieren', season: 3, shown: today),
+        ],
+      );
+      expect(
+        [
+          for (final i in const RemoveJustReleased([
+            'anime/frieren#3.2',
+          ]).apply(both).justReleased)
+            i.key,
+        ],
+        ['anime/frieren#3'],
+      );
+    });
+
+    test('a part recorded as out is not found late again', () {
+      final library = Library(entries: [frieren()]);
+      expect(
+        lateFound(library, library, settings, today: today, datesBefore: dates),
+        isEmpty,
+      );
+    });
+
+    test('the operations keep the part through the queue', () {
+      final operation = AddJustReleased(today, [
+        JustReleasedCandidate(
+          id: 'anime/frieren',
+          season: 3,
+          part: 2,
+          released: DateTime(2026, 12, 3),
+        ),
+      ]);
+      final read = decodeOperation(encodeOperation(operation));
+      expect(
+        (read as SettingsOperation).apply(settings).justReleased.single.key,
+        'anime/frieren#3.2',
+      );
+    });
   });
 }

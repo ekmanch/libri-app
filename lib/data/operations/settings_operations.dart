@@ -412,7 +412,7 @@ class OpenLibri extends SettingsOperation {
             items.any((i) => i.key == c.key)) {
           continue;
         }
-        items.add(JustReleasedItem(id: c.id, season: c.season, shown: today));
+        items.add(JustReleasedItem.of(c, today));
       }
     }
     return settings.copyWith(
@@ -482,8 +482,7 @@ class AddJustReleased extends SettingsOperation {
     return settings.copyWith(
       justReleased: [
         ...settings.justReleased,
-        for (final c in added)
-          JustReleasedItem(id: c.id, season: c.season, shown: today),
+        for (final c in added) JustReleasedItem.of(c, today),
       ],
     );
   }

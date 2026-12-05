@@ -48,6 +48,8 @@ class UpcomingChecks {
     }
     final scheduler = _ref.read(upcomingSchedulerProvider);
     var after = library;
+    final keeper = _ref.read(justReleasedKeeperProvider);
+    final datesBefore = await keeper.deviceDates();
     final result = await scheduler.run(
       library: library,
       settings: settings,
@@ -62,7 +64,7 @@ class UpcomingChecks {
     // A date found only after it had passed counts as just released from
     // today (DESIGN.md section 4, Just released).
     if (!identical(after, library)) {
-      await _ref.read(justReleasedKeeperProvider).found(library, after);
+      await keeper.found(library, after, datesBefore: datesBefore);
     }
     if (result.outcome == UpcomingRunOutcome.ran) {
       if (result.partsChanged) _ref.invalidate(upcomingPartsProvider);

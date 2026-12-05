@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
+
 import '../lookup/season_check.dart';
+import '../lookup/season_parts.dart';
 import '../models/app_settings.dart';
 import '../models/entry.dart';
 import '../models/entry_status.dart';
@@ -12,6 +15,18 @@ import '../operations/settings_operations.dart';
 /// The counting rules of Just released (DESIGN.md section 4 and 8; the
 /// canvas note of that name on Library). Pure: the operations
 /// (`OpenLibri`, `AddJustReleased`, `RemoveJustReleased`) do the writing.
+
+/// The dates only this device holds, which Just released counts by as
+/// well: the later parts of seasons the season check recorded ([parts];
+/// `season_parts.json`).
+@immutable
+class DeviceDates {
+  const DeviceDates({this.parts = const []});
+
+  static const none = DeviceDates();
+
+  final List<ComingPart> parts;
+}
 
 /// The exact day of [released], or null for a year or a month alone: only
 /// an exact date counts.
@@ -42,15 +57,28 @@ bool _seasonWaits(Entry show, Season season, AppSettings settings) =>
         show.status == EntryStatus.want ||
         season.status == EntryStatus.want);
 
+/// Whether a later part of [season] of [show] can be a just released
+/// title: the show followed or set Want and not dropped, the season
+/// neither finished nor dropped. Its earlier part may well be under way.
+bool _partWaits(Entry show, Season season, AppSettings settings) =>
+    show.status != EntryStatus.dnf &&
+    season.status != EntryStatus.done &&
+    season.status != EntryStatus.dnf &&
+    (followsShow(show, settings) ||
+        show.status == EntryStatus.want ||
+        season.status == EntryStatus.want);
+
 /// Every title of [library] that came out with an exact date in the month
-/// up to [today]: an entry set Want, and a season not started yet of a
-/// show or anime series that Upcoming releases follows (or that is set
-/// Want). Whether one came out since Libri was last opened is the
-/// operation's to judge (`OpenLibri.apply`).
+/// up to [today]: an entry set Want, a season not started yet of a show or
+/// anime series that Upcoming releases follows (or that is set Want), and
+/// a later part of such a show's season ([dates]). Whether one came out
+/// since Libri was last opened is the operation's to judge
+/// (`OpenLibri.apply`).
 List<JustReleasedCandidate> justReleasedCandidates(
   Library library,
   AppSettings settings, {
   required DateTime today,
+  DeviceDates dates = DeviceDates.none,
 }) {
   final day = DateTime(today.year, today.month, today.day);
   final from = OpenLibri.monthBefore(day);
@@ -85,49 +113,84 @@ List<JustReleasedCandidate> justReleasedCandidates(
       ),
     );
   }
+  for (final part in dates.parts) {
+    final released = exactDay(part.released);
+    if (!counts(released)) continue;
+    final show = library.entryById(part.entryId);
+    if (show == null || !show.usesSeasons) continue;
+    final season = show.seasons
+        ?.where((s) => s.season == part.season)
+        .firstOrNull;
+    if (season == null || !_partWaits(show, season, settings)) continue;
+    result.add(
+      JustReleasedCandidate(
+        id: show.id,
+        season: part.season,
+        part: part.part,
+        released: released!,
+        title: '${show.title} season ${part.season} part ${part.part}',
+      ),
+    );
+  }
   return result;
 }
 
-/// The keys of everything in [library] whose exact release day has come by
-/// [today], whatever its status.
-Set<String> _exactOut(Library library, DateTime today) {
-  final keys = <String>{};
-  bool out(Released? released) {
+/// Everything in [library] whose exact release day has come by [today],
+/// whatever its status: its key and that day.
+Map<String, DateTime> _exactOut(
+  Library library,
+  DeviceDates dates,
+  DateTime today,
+) {
+  final days = <String, DateTime>{};
+  void note(String key, Released? released) {
     final day = exactDay(released);
-    return day != null && !day.isAfter(today);
+    if (day != null && !day.isAfter(today)) days[key] = day;
   }
 
   for (final entry in library.entries) {
     if (entry.usesSeasons) {
       for (final season in entry.seasons ?? const <Season>[]) {
-        if (out(season.released)) {
-          keys.add(JustReleasedItem.keyOf(entry.id, season.season));
-        }
+        note(JustReleasedItem.keyOf(entry.id, season.season), season.released);
       }
-    } else if (out(entry.released)) {
-      keys.add(entry.id);
+    } else {
+      note(entry.id, entry.released);
     }
   }
-  return keys;
+  for (final part in dates.parts) {
+    note(
+      JustReleasedItem.keyOf(part.entryId, part.season, part.part),
+      part.released,
+    );
+  }
+  return days;
 }
 
 /// The titles a daily check found late: candidates of [after] (the library
 /// once the check has written its dates) that had no exact date already
 /// out in [before] (the library the check started from). "2026-12" that
 /// got a day already past, a date moved back, a season added with its day
-/// behind it. They count from [today], the day they are found
-/// (`AddJustReleased`).
+/// behind it ([datesBefore] and [datesAfter], the device's dates around
+/// the check). They count
+/// from [today], the day they are found (`AddJustReleased`).
 List<JustReleasedCandidate> lateFound(
   Library before,
   Library after,
   AppSettings settings, {
   required DateTime today,
+  DeviceDates datesBefore = DeviceDates.none,
+  DeviceDates? datesAfter,
 }) {
   final day = DateTime(today.year, today.month, today.day);
-  final known = _exactOut(before, day);
+  final known = _exactOut(before, datesBefore, day);
   return [
-    for (final c in justReleasedCandidates(after, settings, today: day))
-      if (!known.contains(c.key)) c,
+    for (final c in justReleasedCandidates(
+      after,
+      settings,
+      today: day,
+      dates: datesAfter ?? datesBefore,
+    ))
+      if (!known.containsKey(c.key)) c,
   ];
 }
 
@@ -162,7 +225,12 @@ List<String> noLongerWaiting(
       waits =
           season != null &&
           entry.status != EntryStatus.dnf &&
-          (season.status == null || season.status == EntryStatus.want);
+          (item.part == null
+              ? season.status == null || season.status == EntryStatus.want
+              // A part's season is often under way already: only finishing
+              // or dropping it takes the part off.
+              : season.status != EntryStatus.done &&
+                    season.status != EntryStatus.dnf);
     } else {
       waits = entry.status == EntryStatus.want;
     }

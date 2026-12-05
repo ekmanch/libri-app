@@ -20,7 +20,7 @@ void main() {
     "snooze": 3
   },
   "just_released": [
-    {"id": "anime/frieren", "season": 3, "part": 2, "shown": "2026-12-01"}
+    {"id": "anime/frieren", "season": 3, "shown": "2026-12-01", "cut": "tv"}
   ],
   "tail": "end"
 }
@@ -74,7 +74,7 @@ void main() {
       "id": "anime/frieren",
       "season": 3,
       "shown": "2026-12-01",
-      "part": 2
+      "cut": "tv"
     }
   ],
   "tail": "end"
@@ -113,6 +113,54 @@ void main() {
       decodeSettings(encodeSettings(settings)),
       settings.copyWith(justReleased: settings.justReleased),
     );
+  });
+
+  test('a later part of a season: part and released beside season', () {
+    const text = '''
+{
+  "version": 1,
+  "just_released": [
+    {
+      "id": "anime/frieren",
+      "season": 3,
+      "shown": "2026-12-04"
+    },
+    {
+      "id": "anime/frieren",
+      "season": 3,
+      "part": 2,
+      "released": "2026-12-03",
+      "shown": "2026-12-05"
+    },
+    {
+      "id": "anime/frieren",
+      "season": 3,
+      "part": 3,
+      "shown": "2026-12-05"
+    },
+    {
+      "id": "anime/frieren",
+      "season": 4,
+      "shown": "2026-12-05",
+      "part": "two",
+      "released": "soon"
+    }
+  ]
+}
+''';
+    final settings = decodeSettings(text);
+    final part = settings.justReleased[1];
+    expect(part.key, 'anime/frieren#3.2');
+    expect(part.part, 2);
+    expect(part.released, DateTime(2026, 12, 3));
+    expect(part.shown, DateTime(2026, 12, 5));
+    // A part with no date, or with fields that cannot be read, is kept as
+    // it is and not listed.
+    expect(
+      [for (final i in settings.justReleasedKnown) i.key],
+      ['anime/frieren#3', 'anime/frieren#3.2'],
+    );
+    expect(encodeSettings(settings), text);
   });
 
   test('the defaults write only the version', () {

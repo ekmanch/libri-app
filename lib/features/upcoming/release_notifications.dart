@@ -28,14 +28,16 @@ import 'release_job.dart';
 /// Home with the popover down when there is no entry (See them).
 @immutable
 class ReleaseTap {
-  const ReleaseTap({this.entryId, this.season, this.start = false});
+  const ReleaseTap({this.entryId, this.season, this.part, this.start = false});
 
   final String? entryId;
   final int? season;
+  final int? part;
   final bool start;
 
   /// The notification's payload.
-  String get payload => jsonEncode({'entry': ?entryId, 'season': ?season});
+  String get payload =>
+      jsonEncode({'entry': ?entryId, 'season': ?season, 'part': ?part});
 
   /// Reads [payload]; [actionId] is the button pressed, if one was.
   static ReleaseTap? parse(String? payload, {String? actionId}) {
@@ -46,6 +48,7 @@ class ReleaseTap {
       return ReleaseTap(
         entryId: json['entry'] as String?,
         season: json['season'] as int?,
+        part: json['part'] as int?,
         start: actionId == ReleaseNotice.startAction,
       );
     } on Object {
@@ -58,28 +61,31 @@ class ReleaseTap {
       other is ReleaseTap &&
       other.entryId == entryId &&
       other.season == season &&
+      other.part == part &&
       other.start == start;
 
   @override
-  int get hashCode => Object.hash(entryId, season, start);
+  int get hashCode => Object.hash(entryId, season, part, start);
 
   @override
-  String toString() => 'ReleaseTap($entryId, season: $season, start: $start)';
+  String toString() =>
+      'ReleaseTap($entryId, season: $season, part: $part, start: $start)';
 }
 
 /// A title that comes out today, for the notification.
 @immutable
 class ReleasedTitle {
-  const ReleasedTitle(this.entry, {this.season});
+  const ReleasedTitle(this.entry, {this.season, this.part});
 
   final Entry entry;
   final int? season;
+  final int? part;
 
-  String get key => JustReleasedItem.keyOf(entry.id, season);
+  String get key => JustReleasedItem.keyOf(entry.id, season, part);
 
-  /// "Frieren · Season 2" for a season.
-  String get title =>
-      season == null ? entry.title : '${entry.title} · Season $season';
+  /// "Frieren · Season 2" for a season, "Frieren · Season 3, Part 2" for a
+  /// later part.
+  String get title => releasedTitle(entry, season: season, part: part);
 }
 
 /// What one notification says: "Rayman Legends Retold is out", "Game · from
@@ -121,7 +127,7 @@ class ReleaseNotice {
       final t = titles.single;
       final type = t.season == null
           ? typeWordOf(t.entry)
-          : '${typeWordOf(t.entry)} · new season';
+          : '${typeWordOf(t.entry)} · new ${t.part == null ? 'season' : 'part'}';
       return ReleaseNotice(
         // Never the group's id, and stable for the title.
         id: 2 + (t.key.hashCode & 0x3fffffff),
@@ -131,7 +137,7 @@ class ReleaseNotice {
           (openAction, 'Open'),
           (startAction, releaseAction(t.entry, season: t.season).label),
         ],
-        tap: ReleaseTap(entryId: t.entry.id, season: t.season),
+        tap: ReleaseTap(entryId: t.entry.id, season: t.season, part: t.part),
       );
     }
     final names = [for (final t in titles) t.title];
@@ -195,29 +201,42 @@ class NotifiedRecord {
 /// release day is today, that were not told before ([notified]) and that
 /// the owner has not already handled today: with Libri opened today, a
 /// title no longer in `just_released` was dismissed, started or planned.
+/// [dates] has what only the phone holds: the later parts of seasons.
 List<ReleasedTitle> titlesToNotify(
   Library library,
   AppSettings settings, {
   required NotifiedRecord notified,
   required DateTime today,
+  DeviceDates dates = DeviceDates.none,
 }) {
   final day = DateTime(today.year, today.month, today.day);
   final waiting = {for (final i in settings.justReleased) i.key};
   final openedToday = settings.lastOpened == day;
   final titles = <ReleasedTitle>[];
-  for (final c in justReleasedCandidates(library, settings, today: day)) {
+  for (final c in justReleasedCandidates(
+    library,
+    settings,
+    today: day,
+    dates: dates,
+  )) {
     if (c.released != day || notified.has(c.key)) continue;
     if (openedToday && !waiting.contains(c.key)) continue;
     final entry = library.entryById(c.id);
     if (entry == null) continue;
-    titles.add(ReleasedTitle(entry, season: c.season));
+    titles.add(ReleasedTitle(entry, season: c.season, part: c.part));
   }
   return titles..sort((a, b) => a.title.compareTo(b.title));
 }
 
 /// Whether a notification could come for [library]: something wanted has
-/// an exact date today or ahead. The permission is asked for then, once.
-bool couldNotify(Library library, AppSettings settings, DateTime today) {
+/// an exact date today or ahead ([dates] has the later parts of seasons).
+/// The permission is asked for then, once.
+bool couldNotify(
+  Library library,
+  AppSettings settings,
+  DateTime today, [
+  DeviceDates dates = DeviceDates.none,
+]) {
   final day = DateTime(today.year, today.month, today.day);
   bool ahead(DateTime? released) => released != null && !released.isBefore(day);
   for (final entry in library.entries) {
@@ -234,6 +253,15 @@ bool couldNotify(Library library, AppSettings settings, DateTime today) {
       }
     } else if (entry.status == EntryStatus.want &&
         ahead(exactDay(entry.released))) {
+      return true;
+    }
+  }
+  for (final part in dates.parts) {
+    final show = library.entryById(part.entryId);
+    if (show != null &&
+        show.status != EntryStatus.dnf &&
+        (followsShow(show, settings) || show.status == EntryStatus.want) &&
+        ahead(exactDay(part.released))) {
       return true;
     }
   }
@@ -367,7 +395,14 @@ class AndroidReleaseNotifications implements ReleaseNotifications {
       final library = _ref.read(libraryProvider).value;
       final settings = _ref.read(appSettingsProvider).value;
       if (library == null || settings == null) return;
-      if (!couldNotify(library, settings, justReleasedClock())) return;
+      if (!couldNotify(
+        library,
+        settings,
+        justReleasedClock(),
+        await _ref.read(justReleasedKeeperProvider).deviceDates(),
+      )) {
+        return;
+      }
       _ref.read(displayPreferencesProvider.notifier).markNotificationsAsked();
       await _android?.requestNotificationsPermission();
     } on Object catch (e) {

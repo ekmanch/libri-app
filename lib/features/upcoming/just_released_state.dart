@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/library_providers.dart';
+import '../../data/lookup/lookup_providers.dart';
 import '../../data/models/app_settings.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_kind.dart';
@@ -21,35 +22,48 @@ import '../../widgets/labels.dart';
 import '../settings/display_preferences.dart';
 
 /// One title on Home's Just released card (Library › Home: just released,
-/// opened): the entry, and the season when the title is a new season.
+/// opened): the entry, the season when the title is a new season, and the
+/// date it counts by ([released]: a part's from its item).
 @immutable
 class JustReleasedRow {
-  const JustReleasedRow({required this.item, required this.entry, this.season});
+  const JustReleasedRow({
+    required this.item,
+    required this.entry,
+    this.season,
+    this.released,
+  });
 
   final JustReleasedItem item;
   final Entry entry;
   final Season? season;
+  final Released? released;
 
   String get key => item.key;
 
-  /// "Frieren · Season 2" for a season, the entry's title otherwise.
-  String get title => season == null
-      ? entry.title
-      : '${entry.title} · Season ${season!.season}';
+  /// "Frieren · Season 2" for a season, "Frieren · Season 3, Part 2" for a
+  /// later part, the entry's title otherwise.
+  String get title =>
+      releasedTitle(entry, season: item.season, part: item.part);
 
   /// "Movie", "Album", "Anime": the type in one word.
   String get typeWord => typeWordOf(entry);
 
-  Released? get released => season == null ? entry.released : season!.released;
-
-  /// "Game · out Dec 3", "Anime · new season · out Nov 28".
+  /// "Game · out Dec 3", "Anime · new season · out Nov 28", "Anime · new
+  /// part · out Dec 3".
   String subtitle({required DateTime today}) => [
     typeWord,
-    if (season != null) 'new season',
+    if (item.part != null) 'new part' else if (season != null) 'new season',
     if (released case final released?)
       'out ${comingSoonLabel(released, today: today)}',
   ].join(' · ');
 }
+
+/// "Frieren · Season 2", "Frieren · Season 3, Part 2", or the title alone.
+String releasedTitle(Entry entry, {int? season, int? part}) => season == null
+    ? entry.title
+    : part == null
+    ? '${entry.title} · Season $season'
+    : '${entry.title} · Season $season, Part $part';
 
 /// "Movie", "Show", "Book", "Game", "Anime"; "Album" or "Song" for music.
 String typeWordOf(Entry entry) => entry.type == MediaType.music
@@ -98,7 +112,23 @@ List<JustReleasedRow> justReleasedRows(Library library, AppSettings settings) {
       season = entry.seasons?.where((s) => s.season == number).firstOrNull;
       if (season == null) continue;
     }
-    rows.add(JustReleasedRow(item: item, entry: entry, season: season));
+    final Released? released;
+    if (item.part != null) {
+      final day = item.released!;
+      released = Released(day.year, day.month, day.day);
+    } else if (season != null) {
+      released = season.released;
+    } else {
+      released = entry.released;
+    }
+    rows.add(
+      JustReleasedRow(
+        item: item,
+        entry: entry,
+        season: season,
+        released: released,
+      ),
+    );
   }
   DateTime day(JustReleasedRow r) => exactDay(r.released) ?? r.item.shown;
   rows.sort((a, b) {
@@ -177,6 +207,17 @@ class JustReleasedKeeper {
     return DateTime(now.year, now.month, now.day);
   }
 
+  /// The dates only this device holds, as recorded now.
+  Future<DeviceDates> deviceDates() async {
+    try {
+      return DeviceDates(
+        parts: await _ref.read(seasonCheckProvider)?.parts.read() ?? const [],
+      );
+    } on Object {
+      return DeviceDates.none;
+    }
+  }
+
   /// One at a time, so two opens in a row read each other's result.
   Future<void> _serial(Future<void> Function() task) {
     final run = _last.then((_) => task());
@@ -201,7 +242,12 @@ class JustReleasedKeeper {
     await repository.applySettings(
       OpenLibri(
         today,
-        candidates: justReleasedCandidates(library, settings, today: today),
+        candidates: justReleasedCandidates(
+          library,
+          settings,
+          today: today,
+          dates: await deviceDates(),
+        ),
         gone: noLongerWaiting(settings.justReleased, library),
       ),
     );
@@ -239,9 +285,14 @@ class JustReleasedKeeper {
     return (next.entryById(id) ?? previous?.entryById(id))?.title ?? '';
   }
 
-  /// A daily check ran and turned [before] into [after]: the titles whose
+  /// A daily check ran and turned [before] into [after], and the device's
+  /// dates from [datesBefore] into what they are now: the titles whose
   /// exact date it found already past count from today.
-  Future<void> found(Library before, Library after) => _serial(() async {
+  Future<void> found(
+    Library before,
+    Library after, {
+    DeviceDates datesBefore = DeviceDates.none,
+  }) => _serial(() async {
     final repository = _ref.read(libraryRepositoryProvider);
     final AppSettings settings;
     try {
@@ -250,7 +301,14 @@ class JustReleasedKeeper {
       return;
     }
     final today = _today;
-    final late = lateFound(before, after, settings, today: today);
+    final late = lateFound(
+      before,
+      after,
+      settings,
+      today: today,
+      datesBefore: datesBefore,
+      datesAfter: await deviceDates(),
+    );
     if (late.isEmpty) return;
     await repository.applySettings(AddJustReleased(today, late));
   });

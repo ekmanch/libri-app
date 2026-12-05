@@ -51,6 +51,7 @@ class ReleaseJob {
     required this.onMobileData,
     required this.wifiOnly,
     required this.runChecks,
+    this.readDates,
     required this.foundFile,
     required this.notifiedFile,
     required this.show,
@@ -75,6 +76,11 @@ class ReleaseJob {
     AppSettings settings,
   )
   runChecks;
+
+  /// The dates only the phone holds (the later parts of seasons), as
+  /// recorded when it is called: before the checks
+  /// and after them.
+  final Future<DeviceDates> Function()? readDates;
 
   final JsonFile foundFile;
   final JsonFile notifiedFile;
@@ -116,6 +122,8 @@ class ReleaseJob {
     }
 
     final found = <Object>[];
+    final datesBefore = await _dates();
+    var dates = datesBefore;
     if (online) {
       final before = library;
       try {
@@ -129,7 +137,15 @@ class ReleaseJob {
       } on Object catch (e) {
         debugPrint('Release job: the check stopped: $e');
       }
-      final late = lateFound(before, library, settings, today: today);
+      dates = await _dates();
+      final late = lateFound(
+        before,
+        library,
+        settings,
+        today: today,
+        datesBefore: datesBefore,
+        datesAfter: dates,
+      );
       if (late.isNotEmpty) {
         final add = AddJustReleased(today, late);
         settings = add.apply(settings);
@@ -148,6 +164,7 @@ class ReleaseJob {
       settings,
       notified: notified,
       today: today,
+      dates: dates,
     );
     if (titles.isEmpty) return const [];
     await show(ReleaseNotice.of(titles));
@@ -155,6 +172,14 @@ class ReleaseJob {
       notified.told([for (final t in titles) t.key], today).toJson(),
     );
     return titles;
+  }
+
+  Future<DeviceDates> _dates() async {
+    try {
+      return await readDates?.call() ?? DeviceDates.none;
+    } on Object {
+      return DeviceDates.none;
+    }
   }
 
   Future<List<Map<String, Object?>>> _kept() async {
@@ -296,6 +321,10 @@ Future<void> _runOnDevice() async {
       onMobileData: const InterfaceNetworkKind().isOnMobileData,
       wifiOnly: prefs.upcomingWifiOnly,
       runChecks: runChecks,
+      readDates: () async => DeviceDates(
+        parts:
+            await container.read(seasonCheckProvider)?.parts.read() ?? const [],
+      ),
       foundFile: JsonFile(_in(data, backgroundFoundName)),
       notifiedFile: JsonFile(_in(data, 'notified.json')),
       show: (notice) => showReleaseNotice(plugin, notice),

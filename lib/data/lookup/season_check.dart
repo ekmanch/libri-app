@@ -284,6 +284,18 @@ class SeasonCheck {
             for (final p in coming)
               if (p.entryId == show.id) p,
           ];
+          // The lookup lists a part only until it is out. One that came
+          // out in the last month stays recorded, for Just released
+          // (DESIGN.md 10c); Coming soon lists only what is still ahead.
+          final oldest = DateTime(today.year, today.month - 1, today.day);
+          mine.insertAll(0, [
+            for (final p in before)
+              if (p.released.day != null &&
+                  p.released.isReleasedOn(today) &&
+                  !p.released.availableFrom.isBefore(oldest) &&
+                  !mine.any((m) => m.season == p.season && m.part == p.part))
+                p,
+          ]);
           if (!listEquals(before, mine)) {
             coming
               ..removeWhere((p) => p.entryId == show.id)

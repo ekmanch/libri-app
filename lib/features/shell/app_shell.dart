@@ -15,6 +15,7 @@ import '../library/recent_changes.dart';
 import '../music/artist_photo_sheet.dart';
 import '../settings/display_preferences.dart';
 import '../../theme/app_theme.dart';
+import '../../data/models/just_released.dart';
 import '../../data/models/plan.dart';
 import '../../data/models/season.dart';
 import '../plans/plan_screen.dart';
@@ -236,9 +237,17 @@ class _AppShellState extends ConsumerState<AppShell> {
     final entry = library.entryById(id);
     if (entry == null || !mounted) return;
     if (tap.start) {
-      await ref
-          .read(libraryRepositoryProvider)
-          .apply(releaseActionOperation(entry, season: tap.season));
+      final repository = ref.read(libraryRepositoryProvider);
+      await repository.apply(releaseActionOperation(entry, season: tap.season));
+      // A later part's season is often In progress already, so the status
+      // does not change and nothing else would take the part off the card.
+      if (tap.part != null) {
+        await repository.applySettings(
+          RemoveJustReleased([
+            JustReleasedItem.keyOf(id, tap.season, tap.part),
+          ], title: releasedTitle(entry, season: tap.season, part: tap.part)),
+        );
+      }
     }
     if (!mounted) return;
     await showEntryDetailsSheet(context, id);
