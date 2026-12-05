@@ -5,6 +5,7 @@ import '../../data/models/entry.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_icons.dart';
 import '../../widgets/cover_image.dart';
+import '../../widgets/lifted_card.dart';
 import '../upcoming/just_released_state.dart';
 
 /// The slim card at the top of Home for what came out since Libri was last
@@ -103,97 +104,89 @@ class JustReleasedCardFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
-    final surface = theme.colorScheme.surface;
-    final radius = BorderRadius.circular(18);
+    final card = colors.liftedCard;
     final stack = rows.take(3).toList();
     return Semantics(
       button: true,
       expanded: open,
-      child: Material(
-        color: surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: colors.popoverBorder),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 72),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  ExcludeSemantics(
-                    child: SizedBox(
-                      width: coverWidth + (stack.length - 1) * 22.0,
-                      height: 51,
-                      child: Stack(
-                        children: [
-                          // Each cover over the one before it, as the canvas stacks them.
-                          for (var i = 0; i < stack.length; i++)
-                            Positioned(
-                              left: i * 22.0,
-                              top: 0,
-                              // A ring in the card's color sets each cover
-                              // off from the one under it.
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(6),
-                                  boxShadow: [
-                                    BoxShadow(color: surface, spreadRadius: 2),
-                                  ],
-                                ),
-                                child: CoverImage(
-                                  entry: stack[i].entry,
-                                  width: coverWidth,
-                                  radius: 6,
-                                ),
+      child: LiftedCard(
+        radius: 18,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 72),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                ExcludeSemantics(
+                  child: SizedBox(
+                    width: coverWidth + (stack.length - 1) * 22.0,
+                    height: 51,
+                    child: Stack(
+                      children: [
+                        // Each cover over the one before it, as the canvas stacks them.
+                        for (var i = 0; i < stack.length; i++)
+                          Positioned(
+                            left: i * 22.0,
+                            top: 0,
+                            // A ring in the card's color sets each cover
+                            // off from the one under it.
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                boxShadow: [
+                                  BoxShadow(color: card, spreadRadius: 2),
+                                ],
+                              ),
+                              child: CoverImage(
+                                entry: stack[i].entry,
+                                width: coverWidth,
+                                radius: 6,
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          title(rows.length),
-                          style: theme.textTheme.titleMedium!.copyWith(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle(rows),
-                          style: theme.textTheme.bodySmall!.copyWith(
-                            fontSize: 13,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  AnimatedRotation(
-                    turns: open ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: StrokeIcon(
-                      AppIcons.chevronDown,
-                      size: 20,
-                      color: colors.muted,
-                    ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        title(rows.length),
+                        style: theme.textTheme.titleMedium!.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle(rows),
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          fontSize: 13,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 8),
+                AnimatedRotation(
+                  turns: open ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: StrokeIcon(
+                    AppIcons.chevronDown,
+                    size: 20,
+                    color: colors.muted,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

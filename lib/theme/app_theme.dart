@@ -242,6 +242,9 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     required this.music,
     required this.anime,
     required this.cardShadow,
+    required this.liftedCard,
+    required this.liftedCardEdge,
+    required this.liftedCardShadow,
     required this.navShadow,
     required this.coverPlaceholders,
     this.coverHighlight = const Color(0x29FFFFFF),
@@ -323,6 +326,15 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
 
   /// Empty on dark (cards use a fill); a soft shadow on light.
   final List<BoxShadow> cardShadow;
+
+  /// A card that sits on a page (the active plan on Home, the Just released
+  /// card; the canvas note "Lifted cards" on Library): no gray fill of its
+  /// own, but the page color (3 % toward white on dark), a hairline edge
+  /// and a shadow. The desktop's values (`lifted_card` in `libri-kde`'s
+  /// `src/theme.rs`); keep them identical. Drawn by `LiftedCard` only.
+  final Color liftedCard;
+  final Color liftedCardEdge;
+  final List<BoxShadow> liftedCardShadow;
 
   /// Shadow under the floating navigation and the "+" button.
   final List<BoxShadow> navShadow;
@@ -467,6 +479,11 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     music: Color(0xFFC4A7FF),
     anime: Color(0xFFFF8CC1),
     cardShadow: [],
+    liftedCard: Color(0xFF1A1B1D),
+    liftedCardEdge: Color(0x14FFFFFF),
+    liftedCardShadow: [
+      BoxShadow(color: Color(0x73000000), blurRadius: 18, offset: Offset(0, 6)),
+    ],
     navShadow: [
       BoxShadow(color: Color(0x80000000), blurRadius: 24, offset: Offset(0, 8)),
     ],
@@ -523,6 +540,11 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     cardShadow: [
       BoxShadow(color: Color(0x1A14161C), blurRadius: 2, offset: Offset(0, 1)),
       BoxShadow(color: Color(0x1A14161C), blurRadius: 18, offset: Offset(0, 6)),
+    ],
+    liftedCard: Color(0xFFFFFFFF),
+    liftedCardEdge: Color(0x1414161C),
+    liftedCardShadow: [
+      BoxShadow(color: Color(0x1A14161C), blurRadius: 14, offset: Offset(0, 4)),
     ],
     navShadow: [
       BoxShadow(color: Color(0x1F14161C), blurRadius: 6, offset: Offset(0, 2)),

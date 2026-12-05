@@ -40,6 +40,7 @@ import 'package:library_app/widgets/page_header.dart';
 import 'package:library_app/widgets/tag_group.dart';
 import 'package:library_app/widgets/entry_row.dart';
 import 'package:library_app/widgets/labels.dart';
+import 'package:library_app/widgets/lifted_card.dart';
 import 'package:library_app/widgets/sheet_frame.dart';
 
 import 'package:library_app/dev/long_lists.dart';
@@ -126,6 +127,19 @@ void main() {
       );
       expect(find.text('ACTIVE PLAN'), findsOneWidget);
       expect(find.text('Halloween 2026'), findsOneWidget);
+      // Lifted off the page, with room for its shadow on both sides.
+      final card = tester.getRect(
+        find.descendant(
+          of: find.byType(ActivePlanCard),
+          matching: find.byType(LiftedCard),
+        ),
+      );
+      final width = tester.getSize(find.byType(LibraryHomeScreen)).width;
+      expect(card.left, greaterThanOrEqualTo(LiftedCard.shadowReach.left));
+      expect(
+        width - card.right,
+        greaterThanOrEqualTo(LiftedCard.shadowReach.right),
+      );
       expect(find.text('Search titles and tags'), findsOneWidget);
       expect(find.byType(StatusChips), findsNothing);
       // No per-type headings or counts any more.

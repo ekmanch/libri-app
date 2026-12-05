@@ -18,6 +18,7 @@ import 'package:library_app/features/library/just_released_card.dart';
 import 'package:library_app/features/library/library_home_screen.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/upcoming/just_released_state.dart';
+import 'package:library_app/widgets/lifted_card.dart';
 
 import '../../helpers/pump_app.dart';
 
@@ -126,6 +127,27 @@ void main() {
     );
     // Closed: no rows yet.
     expect(find.text('Dismiss all'), findsNothing);
+  });
+
+  testWidgets('the card is lifted, with room for its shadow; the popover is '
+      'not', (tester) async {
+    await pumpHome(tester);
+    final width = tester.getSize(find.byType(LibraryHomeScreen)).width;
+    final cards = find.byType(LiftedCard);
+    expect(cards, findsOneWidget);
+    final rect = tester.getRect(find.byType(JustReleasedCardFace));
+    expect(tester.getRect(cards), rect);
+    expect(rect.left, greaterThanOrEqualTo(LiftedCard.shadowReach.left));
+    expect(
+      width - rect.right,
+      greaterThanOrEqualTo(LiftedCard.shadowReach.right),
+    );
+
+    // Opened: the card again above the dim, and a popover that floats.
+    await tester.tap(find.byType(JustReleasedCardFace));
+    await tester.pumpAndSettle();
+    expect(find.text('Dismiss all'), findsOneWidget);
+    expect(cards, findsNWidgets(2));
   });
 
   testWidgets('no card with nothing waiting', (tester) async {
