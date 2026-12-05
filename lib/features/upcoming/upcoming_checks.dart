@@ -63,7 +63,10 @@ class UpcomingChecks {
     );
     // A date found only after it had passed counts as just released from
     // today (DESIGN.md section 4, Just released).
-    if (!identical(after, library)) {
+    // The check also records dates on the device alone (a movie's
+    // digital date), so it is asked after every run that ran.
+    if (result.outcome == UpcomingRunOutcome.ran ||
+        !identical(after, library)) {
       await keeper.found(library, after, datesBefore: datesBefore);
     }
     if (result.outcome == UpcomingRunOutcome.ran) {

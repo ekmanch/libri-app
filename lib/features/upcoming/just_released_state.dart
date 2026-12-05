@@ -23,7 +23,8 @@ import '../settings/display_preferences.dart';
 
 /// One title on Home's Just released card (Library › Home: just released,
 /// opened): the entry, the season when the title is a new season, and the
-/// date it counts by ([released]: a part's from its item).
+/// date it counts by ([released]: a movie's as picked in Settings, a
+/// part's from its item).
 @immutable
 class JustReleasedRow {
   const JustReleasedRow({
@@ -101,8 +102,13 @@ LibraryOperation releaseActionOperation(Entry entry, {int? season}) {
 }
 
 /// The rows of [settings]' `just_released` that [library] can show, in the
-/// order they came out, the latest first, then by title.
-List<JustReleasedRow> justReleasedRows(Library library, AppSettings settings) {
+/// order they came out, the latest first, then by title. [dates] has the
+/// movies' dates by kind, for the date a movie shows.
+List<JustReleasedRow> justReleasedRows(
+  Library library,
+  AppSettings settings, {
+  DeviceDates dates = DeviceDates.none,
+}) {
   final rows = <JustReleasedRow>[];
   for (final item in settings.justReleasedKnown) {
     final entry = library.entryById(item.id);
@@ -119,7 +125,7 @@ List<JustReleasedRow> justReleasedRows(Library library, AppSettings settings) {
     } else if (season != null) {
       released = season.released;
     } else {
-      released = entry.released;
+      released = countedRelease(entry, settings, dates);
     }
     rows.add(
       JustReleasedRow(
@@ -151,7 +157,13 @@ final justReleasedRowsProvider = Provider.autoDispose<List<JustReleasedRow>>((
   final library = ref.watch(libraryProvider).value;
   final settings = ref.watch(appSettingsProvider).value;
   if (library == null || settings == null) return const [];
-  return justReleasedRows(library, settings);
+  return justReleasedRows(
+    library,
+    settings,
+    dates: DeviceDates(
+      movieDates: ref.watch(movieDatesProvider).value ?? const {},
+    ),
+  );
 });
 
 /// Asks Home to drop the Just released popover down: See them on the
@@ -211,6 +223,7 @@ class JustReleasedKeeper {
   Future<DeviceDates> deviceDates() async {
     try {
       return DeviceDates(
+        movieDates: await _ref.read(movieDateStoreProvider).read(),
         parts: await _ref.read(seasonCheckProvider)?.parts.read() ?? const [],
       );
     } on Object {

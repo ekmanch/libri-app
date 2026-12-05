@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:library_app/data/lookup/movie_dates.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_kind.dart';
@@ -7,10 +8,12 @@ import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/just_released.dart';
 import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/release_dates.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/data/library_codec.dart';
+import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/features/library/just_released_card.dart';
 import 'package:library_app/features/library/library_home_screen.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
@@ -316,6 +319,51 @@ void main() {
     await expectLater(tester, meetsGuideline(textContrastGuideline));
     handle.dispose();
   });
+
+  // In cinemas Oct 2, digital Dec 3; `released` holds the first.
+  for (final (pick, shown) in [
+    (ReleaseDates.cinema, 'Movie · out Oct 2'),
+    (ReleaseDates.digital, 'Movie · out Dec 3'),
+    (ReleaseDates.both, 'Movie · out Oct 2'),
+  ]) {
+    testWidgets('a movie shows the date picked in Settings: ${pick.key}', (
+      tester,
+    ) async {
+      final movie = _entry(
+        'movies/dune',
+        'Dune: Part Three',
+        MediaType.movies,
+        '2026-10-02',
+      ).copyWith(source: 'tmdb:movie:1');
+      final movies = Library(entries: [movie]);
+      final withMovie = AppSettings(
+        lastOpened: today,
+        releaseDates: pick,
+        justReleased: [JustReleasedItem(id: movie.id, shown: today)],
+      );
+      await pumpApp(
+        tester,
+        LibraryHomeScreen(onOpenEntry: (_) {}),
+        library: movies,
+        repository: FixtureLibraryRepository(
+          loadJson: () async => encodeLibrary(movies),
+          settings: withMovie,
+        ),
+        lookupOverrides: fakeLookupOverrides(
+          movieDates: MemoryMovieDateStore(const {
+            'tmdb:movie:1': MovieDates(
+              cinema: Released(2026, 10, 2),
+              digital: Released(2026, 12, 3),
+            ),
+          }),
+        ),
+      );
+      expect(find.text('1 just released'), findsOneWidget);
+      await tester.tap(find.byType(JustReleasedCardFace));
+      await tester.pumpAndSettle();
+      expect(find.text(shown), findsOneWidget);
+    });
+  }
 
   testWidgets('a later part of a season: its own row, with the date its item '
       'carries; Dismiss takes the part alone', (tester) async {

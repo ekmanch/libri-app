@@ -77,8 +77,8 @@ class ReleaseJob {
   )
   runChecks;
 
-  /// The dates only the phone holds (the later parts of seasons), as
-  /// recorded when it is called: before the checks
+  /// The dates only the phone holds (the movies' dates by kind, the later
+  /// parts of seasons), as recorded when it is called: before the checks
   /// and after them.
   final Future<DeviceDates> Function()? readDates;
 
@@ -322,6 +322,7 @@ Future<void> _runOnDevice() async {
       wifiOnly: prefs.upcomingWifiOnly,
       runChecks: runChecks,
       readDates: () async => DeviceDates(
+        movieDates: await container.read(movieDateStoreProvider).read(),
         parts:
             await container.read(seasonCheckProvider)?.parts.read() ?? const [],
       ),

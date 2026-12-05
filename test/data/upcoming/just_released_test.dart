@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:library_app/data/lookup/movie_dates.dart';
 import 'package:library_app/data/lookup/season_parts.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
@@ -10,6 +11,7 @@ import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/plan.dart';
 import 'package:library_app/data/models/plan_item.dart';
+import 'package:library_app/data/models/release_dates.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
@@ -417,6 +419,117 @@ void main() {
       operations[2].summary(operations[1].apply(settings)),
       'Take Y off just released',
     );
+  });
+
+  group('movies count by the date picked in Settings', () {
+    // In cinemas two months ago, digital since two days; `released` holds
+    // the first of the two.
+    final movie = entry(
+      'movies/dune',
+      type: MediaType.movies,
+      released: '2026-10-02',
+      source: 'tmdb:movie:1',
+    );
+    // A movie the phone has no dates by kind for: `released` it is.
+    final plain = entry(
+      'movies/plain',
+      type: MediaType.movies,
+      released: '2026-12-04',
+      source: 'tmdb:movie:2',
+    );
+    // A game never looks at the setting.
+    final game = entry('games/out', released: '2026-12-04');
+    final library = Library(entries: [movie, plain, game]);
+    const dates = DeviceDates(
+      movieDates: {
+        'tmdb:movie:1': MovieDates(
+          cinema: Released(2026, 10, 2),
+          digital: Released(2026, 12, 3),
+        ),
+      },
+    );
+    List<String> counted(ReleaseDates pick, {DeviceDates d = dates}) => keys(
+      justReleasedCandidates(
+        library,
+        AppSettings(releaseDates: pick),
+        today: today,
+        dates: d,
+      ),
+    );
+
+    test('cinema: the cinema date, long past here', () {
+      expect(counted(ReleaseDates.cinema), ['games/out', 'movies/plain']);
+    });
+
+    test('digital: the digital date where the phone has it, released '
+        'otherwise', () {
+      expect(counted(ReleaseDates.digital), [
+        'games/out',
+        'movies/dune',
+        'movies/plain',
+      ]);
+      final c = justReleasedCandidates(
+        library,
+        const AppSettings(releaseDates: ReleaseDates.digital),
+        today: today,
+        dates: dates,
+      ).firstWhere((c) => c.id == 'movies/dune');
+      expect(c.released, DateTime(2026, 12, 3));
+      // No dates on the phone: `released`, which is out of the month.
+      expect(counted(ReleaseDates.digital, d: DeviceDates.none), [
+        'games/out',
+        'movies/plain',
+      ]);
+    });
+
+    test('both, the default: the earlier of the two, which is released', () {
+      expect(counted(ReleaseDates.both), ['games/out', 'movies/plain']);
+      // Digital first, cinema later: the digital day counts.
+      final streamed = Library(
+        entries: [movie.copyWith(released: Released.parse('2026-12-03'))],
+      );
+      expect(
+        keys(
+          justReleasedCandidates(
+            streamed,
+            AppSettings.defaults,
+            today: today,
+            dates: const DeviceDates(
+              movieDates: {
+                'tmdb:movie:1': MovieDates(
+                  cinema: Released(2026, 12, 18),
+                  digital: Released(2026, 12, 3),
+                ),
+              },
+            ),
+          ),
+        ),
+        ['movies/dune'],
+      );
+    });
+
+    test('a digital date the check records already past counts from the day '
+        'it is found', () {
+      const settings = AppSettings(releaseDates: ReleaseDates.digital);
+      final late = lateFound(
+        library,
+        library,
+        settings,
+        today: today,
+        datesBefore: const DeviceDates(
+          movieDates: {
+            'tmdb:movie:1': MovieDates(cinema: Released(2026, 10, 2)),
+          },
+        ),
+        datesAfter: dates,
+      );
+      expect(keys(late), ['movies/dune']);
+      // Known before the check: nothing new.
+      expect(
+        lateFound(library, library, settings, today: today, datesBefore: dates),
+        isEmpty,
+      );
+    });
   });
 
   group('later parts of a season', () {

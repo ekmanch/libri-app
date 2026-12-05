@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../lookup/movie_dates.dart';
 import '../lookup/season_check.dart';
 import '../lookup/season_parts.dart';
 import '../models/app_settings.dart';
@@ -17,16 +18,33 @@ import '../operations/settings_operations.dart';
 /// (`OpenLibri`, `AddJustReleased`, `RemoveJustReleased`) do the writing.
 
 /// The dates only this device holds, which Just released counts by as
-/// well: the later parts of seasons the season check recorded ([parts];
-/// `season_parts.json`).
+/// well: a movie's dates by kind ([movieDates], by lookup id;
+/// `movie_dates.json`) and the later parts of seasons the season check
+/// recorded ([parts]; `season_parts.json`).
 @immutable
 class DeviceDates {
-  const DeviceDates({this.parts = const []});
+  const DeviceDates({this.movieDates = const {}, this.parts = const []});
 
   static const none = DeviceDates();
 
+  final Map<String, MovieDates> movieDates;
   final List<ComingPart> parts;
 }
+
+/// The date [entry] counts by: for a movie the one picked in Settings ›
+/// Movies › Release dates (`movies.release_dates`: the cinema date, the
+/// digital date, or with Both the earlier of the two, which is `released`),
+/// where this device has it, and `released` otherwise; `released` for
+/// everything else.
+Released? countedRelease(
+  Entry entry,
+  AppSettings settings, [
+  DeviceDates dates = DeviceDates.none,
+]) => shownRelease(
+  entry.released,
+  entry.source == null ? null : dates.movieDates[entry.source],
+  settings.releaseDates,
+);
 
 /// The exact day of [released], or null for a year or a month alone: only
 /// an exact date counts.
@@ -69,7 +87,8 @@ bool _partWaits(Entry show, Season season, AppSettings settings) =>
         season.status == EntryStatus.want);
 
 /// Every title of [library] that came out with an exact date in the month
-/// up to [today]: an entry set Want, a season not started yet of a show or
+/// up to [today]: an entry set Want (a movie by the date picked in
+/// Settings, [countedRelease]), a season not started yet of a show or
 /// anime series that Upcoming releases follows (or that is set Want), and
 /// a later part of such a show's season ([dates]). Whether one came out
 /// since Libri was last opened is the operation's to judge
@@ -103,7 +122,7 @@ List<JustReleasedCandidate> justReleasedCandidates(
       }
       continue;
     }
-    final released = exactDay(entry.released);
+    final released = exactDay(countedRelease(entry, settings, dates));
     if (entry.status != EntryStatus.want || !counts(released)) continue;
     result.add(
       JustReleasedCandidate(
@@ -139,6 +158,7 @@ List<JustReleasedCandidate> justReleasedCandidates(
 /// whatever its status: its key and that day.
 Map<String, DateTime> _exactOut(
   Library library,
+  AppSettings settings,
   DeviceDates dates,
   DateTime today,
 ) {
@@ -154,7 +174,7 @@ Map<String, DateTime> _exactOut(
         note(JustReleasedItem.keyOf(entry.id, season.season), season.released);
       }
     } else {
-      note(entry.id, entry.released);
+      note(entry.id, countedRelease(entry, settings, dates));
     }
   }
   for (final part in dates.parts) {
@@ -170,8 +190,9 @@ Map<String, DateTime> _exactOut(
 /// once the check has written its dates) that had no exact date already
 /// out in [before] (the library the check started from). "2026-12" that
 /// got a day already past, a date moved back, a season added with its day
-/// behind it ([datesBefore] and [datesAfter], the device's dates around
-/// the check). They count
+/// behind it, a movie's digital date recorded already past with only an
+/// old cinema date known before ([datesBefore] and [datesAfter], the
+/// device's dates around the check). They count
 /// from [today], the day they are found (`AddJustReleased`).
 List<JustReleasedCandidate> lateFound(
   Library before,
@@ -182,7 +203,8 @@ List<JustReleasedCandidate> lateFound(
   DeviceDates? datesAfter,
 }) {
   final day = DateTime(today.year, today.month, today.day);
-  final known = _exactOut(before, datesBefore, day);
+  final known = _exactOut(before, settings, datesBefore, day);
+  final from = OpenLibri.monthBefore(day);
   return [
     for (final c in justReleasedCandidates(
       after,
@@ -190,7 +212,13 @@ List<JustReleasedCandidate> lateFound(
       today: day,
       dates: datesAfter ?? datesBefore,
     ))
-      if (!known.containsKey(c.key)) c,
+      // Out within the month before the check: it had its turn. Out longer
+      // ago by the date known then (a movie's cinema date, before its
+      // digital date was recorded) is as good as not out.
+      if (known[c.key] case final was? when !was.isBefore(from))
+        ...const <JustReleasedCandidate>[]
+      else
+        c,
   ];
 }
 

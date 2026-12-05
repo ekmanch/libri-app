@@ -201,7 +201,9 @@ class NotifiedRecord {
 /// release day is today, that were not told before ([notified]) and that
 /// the owner has not already handled today: with Libri opened today, a
 /// title no longer in `just_released` was dismissed, started or planned.
-/// [dates] has what only the phone holds: the later parts of seasons.
+/// [dates] has what only the phone holds: the movies' dates by kind (a
+/// movie is told on the day picked in Settings › Movies › Release dates)
+/// and the later parts of seasons.
 List<ReleasedTitle> titlesToNotify(
   Library library,
   AppSettings settings, {
@@ -229,8 +231,8 @@ List<ReleasedTitle> titlesToNotify(
 }
 
 /// Whether a notification could come for [library]: something wanted has
-/// an exact date today or ahead ([dates] has the later parts of seasons).
-/// The permission is asked for then, once.
+/// an exact date today or ahead (a movie by the date picked in Settings,
+/// [dates]). The permission is asked for then, once.
 bool couldNotify(
   Library library,
   AppSettings settings,
@@ -252,7 +254,7 @@ bool couldNotify(
         }
       }
     } else if (entry.status == EntryStatus.want &&
-        ahead(exactDay(entry.released))) {
+        ahead(exactDay(countedRelease(entry, settings, dates)))) {
       return true;
     }
   }

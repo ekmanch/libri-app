@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:library_app/data/lookup/movie_dates.dart';
 import 'package:library_app/data/lookup/season_parts.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
@@ -9,6 +10,7 @@ import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/just_released.dart';
 import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/release_dates.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
@@ -207,6 +209,81 @@ void main() {
       );
     });
 
+    group('a movie, by the date picked in Settings', () {
+      // In cinemas today, digital on Dec 20; another the other way round.
+      final cinemaToday = _entry(
+        'movies/cinema',
+        'In Cinemas Today',
+        MediaType.movies,
+        released: '2026-12-05',
+        source: 'tmdb:movie:1',
+      );
+      final digitalToday = _entry(
+        'movies/digital',
+        'Digital Today',
+        MediaType.movies,
+        released: '2026-10-02',
+        source: 'tmdb:movie:2',
+      );
+      // No dates by kind on the phone: `released`.
+      final plain = _entry(
+        'movies/plain',
+        'Plain',
+        MediaType.movies,
+        released: '2026-12-05',
+        source: 'tmdb:movie:3',
+      );
+      const dates = DeviceDates(
+        movieDates: {
+          'tmdb:movie:1': MovieDates(
+            cinema: Released(2026, 12, 5),
+            digital: Released(2026, 12, 20),
+          ),
+          'tmdb:movie:2': MovieDates(
+            cinema: Released(2026, 10, 2),
+            digital: Released(2026, 12, 5),
+          ),
+        },
+      );
+      final movies = Library(entries: [cinemaToday, digitalToday, plain]);
+      List<String> told(ReleaseDates pick) => [
+        for (final t in titlesToNotify(
+          movies,
+          AppSettings(releaseDates: pick),
+          notified: NotifiedRecord({}),
+          today: today,
+          dates: dates,
+        ))
+          t.entry.id,
+      ];
+
+      test('cinema', () {
+        expect(told(ReleaseDates.cinema), ['movies/cinema', 'movies/plain']);
+      });
+
+      test('digital, falling back to released', () {
+        expect(told(ReleaseDates.digital), ['movies/digital', 'movies/plain']);
+      });
+
+      test('both: the earlier of the two', () {
+        expect(told(ReleaseDates.both), ['movies/cinema', 'movies/plain']);
+      });
+
+      test('the permission counts a digital date ahead', () {
+        final later = Library(entries: [digitalToday]);
+        expect(
+          couldNotify(
+            later,
+            const AppSettings(releaseDates: ReleaseDates.digital),
+            today,
+            dates,
+          ),
+          isTrue,
+        );
+        expect(couldNotify(later, AppSettings.defaults, today, dates), isFalse);
+      });
+    });
+
     test('a later part of a season, on its day', () {
       const dates = DeviceDates(
         parts: [
@@ -368,6 +445,47 @@ void main() {
       // The next run, the same day or later: not again.
       expect(await job().run(), isEmpty);
       expect(shown, hasLength(1));
+    });
+
+    test('a movie is told on its digital day with Digital picked, by the '
+        'dates the check has just recorded', () async {
+      final movie = _entry(
+        'movies/dune',
+        'Dune: Part Three',
+        MediaType.movies,
+        released: '2026-10-02',
+        source: 'tmdb:movie:1',
+      );
+      var checked = false;
+      final told = await ReleaseJob(
+        readLocal: () async => null,
+        readRemote: () async => (
+          library: Library(entries: [movie]),
+          settings: const AppSettings(releaseDates: ReleaseDates.digital),
+        ),
+        onMobileData: () async => false,
+        wifiOnly: false,
+        runChecks: (library, settings) async {
+          checked = true;
+          return const [];
+        },
+        // The digital date arrives with this run's check.
+        readDates: () async => DeviceDates(
+          movieDates: {
+            'tmdb:movie:1': MovieDates(
+              cinema: const Released(2026, 10, 2),
+              digital: checked ? const Released(2026, 12, 5) : null,
+            ),
+          },
+        ),
+        foundFile: found,
+        notifiedFile: notified,
+        show: (notice) async => shown.add(notice),
+        now: () => DateTime(2026, 12, 5, 9, 4),
+      ).run();
+      expect([for (final t in told) t.key], ['movies/dune']);
+      expect(shown.single.title, 'Dune: Part Three is out');
+      expect(shown.single.actions.last, ('start', 'Watched'));
     });
 
     test('GitHub out of reach: the copy on the phone', () async {
