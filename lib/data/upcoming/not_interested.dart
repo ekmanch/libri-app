@@ -1,3 +1,4 @@
+import '../lookup/season_parts.dart';
 import '../lookup/series_check.dart';
 import '../models/app_settings.dart';
 import '../models/library.dart';
@@ -6,7 +7,10 @@ import 'creator_lookup.dart';
 /// The Not interested keys of [settings] whose rows cannot come back, so
 /// they can be forgotten (`ForgetNotInterested`) and the list does not grow
 /// for ever: an entry's id when the entry is gone or its release is out, a
-/// season key when the show or the season is gone or the season is out, and
+/// season key when the show or the season is gone or the season is out, the
+/// key of a season's later part (`anime/frieren#3.2`) or of a show's "New
+/// episodes" row (`anime/one-punch-man#new`) when the show is gone or the
+/// season check no longer records it as still to come ([comingParts]), and
 /// a lookup id when the recorded part or release has come out or an entry
 /// with that id is in the library by now. A lookup id that nothing records
 /// (a release of a creator since unfollowed, a part of a series no longer
@@ -16,6 +20,7 @@ List<String> staleNotInterested(
   Library library, {
   required List<UpcomingPart> parts,
   required List<FoundRelease> releases,
+  List<ComingPart> comingParts = const [],
   required DateTime today,
 }) {
   final day = DateTime(today.year, today.month, today.day);
@@ -25,7 +30,18 @@ List<String> staleNotInterested(
   final stale = <String>[];
   for (final key in settings.notInterested) {
     final hash = key.indexOf('#');
-    if (hash > 0 && int.tryParse(key.substring(hash + 1)) != null) {
+    if (hash > 0 && int.tryParse(key.substring(hash + 1)) == null) {
+      // A part of a season, or new episodes: numbered in the show's
+      // split, and only the season check's record knows them.
+      final ahead = comingParts.any(
+        (p) => p.key == key && !p.released.isReleasedOn(day),
+      );
+      if (library.entryById(key.substring(0, hash)) == null || !ahead) {
+        stale.add(key);
+      }
+      continue;
+    }
+    if (hash > 0) {
       final show = library.entryById(key.substring(0, hash));
       final number = int.parse(key.substring(hash + 1));
       final season = show?.seasons

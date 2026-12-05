@@ -98,6 +98,7 @@ class UpcomingChecks {
       library,
       parts: await scheduler.series?.upcoming.read() ?? const [],
       releases: await scheduler.creators?.releases.read() ?? const [],
+      comingParts: await _ref.read(comingPartsProvider.future),
       today: DateTime.now(),
     );
     if (stale.isNotEmpty) {

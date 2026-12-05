@@ -251,14 +251,14 @@ abstract class SeasonSplit with _$SeasonSplit {
       if (s.isManual || !s.isReleasedOn(today)) continue;
       final span = byNumber[s.season];
       if (span == null) return false;
-      if (!_agree(s.released, span.released)) return false;
+      if (!agree(s.released, span.released)) return false;
     }
     return true;
   }
 
   /// Whether two dates agree as far as both go; an unknown date agrees
   /// with any.
-  static bool _agree(Released? a, Released? b) {
+  static bool agree(Released? a, Released? b) {
     if (a == null || b == null) return true;
     if (a.year != b.year) return false;
     if (a.month != null && b.month != null && a.month != b.month) return false;

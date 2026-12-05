@@ -400,6 +400,71 @@ void main() {
       released: Released(2027, 1, 10),
     );
 
+    test('episodes the show\'s split has no season for are "New episodes" '
+        'with their date, never a numbered season', () {
+      // Kept as two story arcs (a TMDB group), both watched; AniList
+      // dates a "Season 3 Part 2" the group has no season for.
+      final show = frieren.copyWith(
+        status: EntryStatus.done,
+        seasonsFrom: 'tmdb:group:arcs',
+        seasons: const [
+          Season(
+            season: 1,
+            released: Released(2023, 9, 29),
+            status: EntryStatus.done,
+          ),
+          Season(
+            season: 2,
+            released: Released(2024, 1, 5),
+            status: EntryStatus.done,
+          ),
+        ],
+      );
+      final episodes = ComingPart.newEpisodes(
+        entryId: 'frieren',
+        released: const Released(2027, 1, 10),
+      );
+      List<UpcomingItem> rows(Entry show, {AppSettings? settings}) =>
+          upcomingItems(
+            [show],
+            parts: const [],
+            comingParts: [episodes],
+            prefs: const DisplayPreferences(),
+            settings: settings ?? AppSettings.defaults,
+            today: today,
+          );
+      final row = rows(show).single;
+      expect(row.detail, 'New episodes');
+      expect(row.kind, UpcomingKind.season);
+      expect(row.isNewEpisodes, isTrue);
+      expect(row.season, isNull);
+      expect(row.id, 'frieren#new');
+      expect(row.released, const Released(2027, 1, 10));
+      expect(row.sheetTitle, 'Frieren, New episodes');
+      // Watched, so it is on the Library tab.
+      expect(row.wanted, isTrue);
+      // Not interested hides it by its key.
+      expect(
+        rows(show, settings: const AppSettings(notInterested: {'frieren#new'})),
+        isEmpty,
+      );
+      // A show never started: listed under Discover.
+      final unset = show.copyWith(
+        status: EntryStatus.want,
+        seasons: [for (final s in show.seasons!) s.copyWith(status: null)],
+      );
+      expect(rows(unset).single.wanted, isFalse);
+      // A season of the show's own coming on that date (the split got
+      // one since, or an older build wrote one): that row alone.
+      final placed = show.copyWith(
+        seasons: [
+          ...show.seasons!,
+          const Season(season: 3, released: Released(2027, 1, 9)),
+        ],
+      );
+      expect(rows(placed).map((i) => i.detail), ['Season 3']);
+    });
+
     test('its own row, "Season 2, Part 2", wanted when the season is '
         'watched; a part of a season not set is not', () {
       final items = upcomingItems(

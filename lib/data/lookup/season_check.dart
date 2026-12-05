@@ -7,6 +7,7 @@ import '../models/entry_kind.dart';
 import '../models/entry_status.dart';
 import '../models/library.dart';
 import '../models/media_type.dart';
+import '../models/released.dart';
 import '../models/season.dart';
 import '../models/season_span.dart';
 import '../models/season_split.dart';
@@ -132,8 +133,13 @@ typedef SeasonCheckResult = ({
 ///   split told by its seasons' shape) has the parts of its seasons still
 ///   to come recorded in [parts] (`season_parts.json`), for Coming soon's
 ///   "Season 3, Part 2" rows; in any other split (TMDB's, or set by hand)
-///   none are recorded and those it had go. A show not asked keeps its
-///   parts, a show gone from the library loses them.
+///   no numbered part is recorded and those it had go. A show not asked
+///   keeps its parts, a show gone from the library loses them.
+/// - A show in a split that is not its provider's own has the episodes
+///   the provider dates that the split has no season for recorded there
+///   too, without a number, for a "New episodes" row
+///   ([ComingPart.newEpisodes]): a season or a part is only ever numbered
+///   in the entry's split, and no season is added for these.
 ///
 /// Seasons added in the form, kept when asked, or already out are never
 /// removed. The day is recorded only when no lookup was offline or rate
@@ -329,10 +335,28 @@ class SeasonCheck {
               ..addAll(mine);
             partsChanged = true;
           }
-        } else if (coming.any((p) => p.entryId == show.id)) {
-          // In another split: the parts recorded for it go.
-          coming.removeWhere((p) => p.entryId == show.id);
-          partsChanged = true;
+        } else {
+          // In another split a source's "season 3, part 2" is not this
+          // show's season 3: no numbered part is recorded, and those it
+          // had go. Episodes the source dates that the split has no
+          // season for are recorded without a number ("New episodes").
+          final before = [
+            for (final p in coming)
+              if (p.entryId == show.id) p,
+          ];
+          List<ComingPart> mine;
+          try {
+            mine = [?await _newEpisodes(source, show, fetched, inSplit, today)];
+          } on LookupException {
+            // No answer about the parts: the show keeps what it had.
+            mine = before;
+          }
+          if (!listEquals(before, mine)) {
+            coming
+              ..removeWhere((p) => p.entryId == show.id)
+              ..addAll(mine);
+            partsChanged = true;
+          }
         }
         final existing = show.seasons ?? const <Season>[];
         final highest = existing.isEmpty ? 0 : existing.last.season;
@@ -406,6 +430,56 @@ class SeasonCheck {
     } finally {
       _running = false;
     }
+  }
+
+  /// The episodes on their way that [show]'s split has no season for, for
+  /// a show in a split that is not the provider's own (section 10c;
+  /// owner's decision, 2026-12-05): the earliest season of the provider's
+  /// own list ([regular]) or later part of one ([LookupSource.seasonParts])
+  /// that is dated, not out, and dated unlike every season still to come
+  /// of the split and of the show ([sameRelease]). A source's number never
+  /// leaves here: the row is "New episodes" with the date. Null when the
+  /// split places everything.
+  Future<ComingPart?> _newEpisodes(
+    LookupSource source,
+    Entry show,
+    ShowSeasons regular,
+    _InSplit inSplit,
+    DateTime today,
+  ) async {
+    final found = <Released>[
+      for (final s in Season.listable(regular.seasons))
+        if (!s.isReleasedOn(today)) ?s.released,
+      if (show.type == MediaType.anime)
+        for (final p in await source.seasonParts(show.source!))
+          if (!p.released.isReleasedOn(today)) p.released,
+    ];
+    final placed = [
+      for (final s in [...inSplit.seasons, ...?show.seasons])
+        if (!s.isReleasedOn(today)) s.released,
+    ];
+    Released? first;
+    for (final date in found) {
+      if (placed.any((p) => sameRelease(date, p))) continue;
+      if (first == null || date.availableFrom.isBefore(first.availableFrom)) {
+        first = date;
+      }
+    }
+    return first == null
+        ? null
+        : ComingPart.newEpisodes(entryId: show.id, released: first);
+  }
+
+  /// Whether two sources' dates are the same release: an unknown date is
+  /// any; two exact days within a week of each other (the sources differ
+  /// by a time zone, or by a premiere and its broadcast); else agreeing as
+  /// far as both go ([SeasonSplit.agree]).
+  static bool sameRelease(Released a, Released? b) {
+    if (b == null) return true;
+    if (a.day != null && b.day != null) {
+      return a.availableFrom.difference(b.availableFrom).inDays.abs() <= 7;
+    }
+    return SeasonSplit.agree(a, b);
   }
 
   /// The seasons of [show] as the split its seasons are in has them now,

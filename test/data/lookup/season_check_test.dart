@@ -739,31 +739,145 @@ void main() {
         expect(await comingParts.read(), const [recordedPart]);
       });
 
-      test('no later part is recorded in a TMDB split, named or told by the '
-          'seasons\' shape, and those recorded before go', () async {
+      // What a source dates that the entry's split has no season for:
+      // never a numbered part or season, only "New episodes" with the date
+      // (owner's decision, 2026-12-05, after One Punch Man in a TMDB group
+      // of two arcs got AniList's "season 5").
+      const newEpisodes = ComingPart(
+        entryId: 'anime/frieren',
+        season: 0,
+        part: 0,
+        released: Released(2027, 1, 10),
+      );
+
+      test('in a TMDB split no numbered part is recorded, named or told by '
+          'the seasons\' shape: what the split has no season for is "New '
+          'episodes", and a part recorded before the split changed '
+          'goes', () async {
         setUpFrieren(recorded: const [recordedPart]);
-        await check.run(
+        final named = await check.run(
           library([frieren(inTmdb, from: SeasonSplit.tmdbSeasonsId)]),
           now,
         );
-        expect(fake.calls.where((c) => c.startsWith('parts:')), isEmpty);
-        expect(await comingParts.read(), isEmpty);
+        expect(await comingParts.read(), const [newEpisodes]);
+        expect(newEpisodes.isUnplaced, isTrue);
+        expect(newEpisodes.key, 'anime/frieren#new');
+        // No season is added for them, in any numbering.
+        expect(named.operations, isEmpty);
 
         setUpFrieren(recorded: const [recordedPart]);
-        await check.run(library([frieren(inTmdb)]), now);
-        expect(fake.calls.where((c) => c.startsWith('parts:')), isEmpty);
-        expect(await comingParts.read(), isEmpty);
+        final shaped = await check.run(library([frieren(inTmdb)]), now);
+        expect(await comingParts.read(), const [newEpisodes]);
+        expect(shaped.operations, isEmpty);
 
         setUpFrieren(
           splits: const [anilistSplit, tmdbSplit, arcs],
           recorded: const [recordedPart],
         );
-        await check.run(
-          library([frieren(inTmdb, from: 'tmdb:group:arcs')]),
+        final inArcs = await check.run(
+          library([
+            frieren(const [
+              Season(
+                season: 1,
+                released: Released(2023, 9, 29),
+                status: EntryStatus.done,
+              ),
+              Season(
+                season: 2,
+                released: Released(2024, 1, 5),
+                status: EntryStatus.done,
+              ),
+            ], from: 'tmdb:group:arcs'),
+          ]),
           now,
         );
-        expect(fake.calls.where((c) => c.startsWith('parts:')), isEmpty);
+        expect(await comingParts.read(), const [newEpisodes]);
+        expect(inArcs.operations, isEmpty);
+      });
+
+      test('what the split has a season for is that season, not "New '
+          'episodes": a season still to come dated as the source dates '
+          'it, in the split or on the show', () async {
+        // The TMDB show lists the season AniList announced for October
+        // 2027 as its season 2, and a season 3 in January (AniList's part).
+        const tmdbAhead = SeasonSplit(
+          ids: [SeasonSplit.tmdbSeasonsId],
+          seasons: [
+            SeasonSpan(
+              season: 1,
+              episodes: 38,
+              released: Released(2023, 9, 29),
+            ),
+            SeasonSpan(season: 2, released: Released(2027, 1, 11)),
+            SeasonSpan(season: 3, released: Released(2027, 10, 2)),
+          ],
+        );
+        setUpFrieren(
+          splits: const [anilistSplit, tmdbAhead],
+          recorded: const [newEpisodes],
+        );
+        final result = await check.run(
+          library([frieren(inTmdb, from: SeasonSplit.tmdbSeasonsId)]),
+          now,
+        );
+        // The split's own seasons 2 and 3 are added, numbered as it
+        // numbers them; nothing is left over.
+        expect(
+          result.operations.whereType<AddSeasons>().single.seasons.map(
+            (s) => s.season,
+          ),
+          [2, 3],
+        );
         expect(await comingParts.read(), isEmpty);
+
+        // A season the show already has coming on that date (written by
+        // an older build in another numbering) is not listed twice.
+        setUpFrieren();
+        await check.run(
+          library([
+            frieren(const [
+              ...inTmdb,
+              Season(
+                season: 5,
+                released: Released(2027, 1, 10),
+                status: EntryStatus.want,
+              ),
+            ], from: SeasonSplit.tmdbSeasonsId),
+          ]),
+          now,
+        );
+        expect(await comingParts.read(), const [
+          ComingPart(
+            entryId: 'anime/frieren',
+            season: 0,
+            part: 0,
+            released: Released(2027, 10),
+          ),
+        ]);
+      });
+
+      test('two sources\' dates are one release within a week, or as far as '
+          'both go', () {
+        const jan10 = Released(2027, 1, 10);
+        expect(
+          SeasonCheck.sameRelease(jan10, const Released(2027, 1, 9)),
+          isTrue,
+        );
+        expect(
+          SeasonCheck.sameRelease(jan10, const Released(2027, 1, 17)),
+          isTrue,
+        );
+        expect(
+          SeasonCheck.sameRelease(jan10, const Released(2027, 1, 18)),
+          isFalse,
+        );
+        expect(SeasonCheck.sameRelease(jan10, const Released(2027, 1)), isTrue);
+        expect(SeasonCheck.sameRelease(jan10, const Released(2027)), isTrue);
+        expect(
+          SeasonCheck.sameRelease(jan10, const Released(2027, 2)),
+          isFalse,
+        );
+        expect(SeasonCheck.sameRelease(jan10, null), isTrue);
       });
 
       test(
@@ -780,11 +894,14 @@ void main() {
           final result = await check.run(library([entry]), now);
           // AniList's season 2 would re-split it by stealth: nothing added.
           expect(result.operations, isEmpty);
-          // In the TMDB show's split, so no later parts are asked for.
+          // In the TMDB show's split: the parts are asked for only to
+          // tell what the split has no season for.
           expect(fake.calls, [
             'seasons:anilist:frieren',
             'splits:anilist:frieren',
+            'parts:anilist:frieren',
           ]);
+          expect(await comingParts.read(), const [newEpisodes]);
         },
       );
 
@@ -827,6 +944,7 @@ void main() {
         expect(fake.calls, [
           'seasons:anilist:frieren',
           'split:anilist:frieren:tmdb:group:arcs',
+          'parts:anilist:frieren',
         ]);
         // The chosen split gone from the source: nothing learned.
         final gone = frieren(entry.seasons, from: 'tmdb:group:gone');
@@ -869,8 +987,8 @@ void main() {
         expect(added.seasons, chain);
       });
 
-      test('the coming parts of seasons are recorded, in the chain\'s split '
-          'only (owner\'s decision, 2026-11-04)', () async {
+      test('the coming parts of seasons are recorded, numbered in the chain\'s '
+          'split only (owner\'s decision, 2026-11-04)', () async {
         const part = (season: 2, part: 2, released: Released(2027, 1, 10));
         fake = FakeLookupSource(
           seasonsBySource: {'anilist:frieren': chain, 'anilist:other': chain},
@@ -920,16 +1038,24 @@ void main() {
           seasons: watching.seasons,
         ).copyWith(seasonsFrom: SeasonSplit.tmdbSeasonsId);
         await check.run(library([watching, other]), now);
-        // Asked for the show in AniList's split alone; the gone show's
-        // parts dropped.
+        // Numbered for the show in AniList's split alone: in the TMDB
+        // show's split the same part is "New episodes", with no number.
+        // The gone show's parts are dropped.
         expect(fake.calls.where((c) => c.startsWith('parts:')), [
           'parts:anilist:frieren',
+          'parts:anilist:other',
         ]);
         expect(await parts.read(), const [
           ComingPart(
             entryId: 'anime/frieren',
             season: 2,
             part: 2,
+            released: Released(2027, 1, 10),
+          ),
+          ComingPart(
+            entryId: 'anime/other',
+            season: 0,
+            part: 0,
             released: Released(2027, 1, 10),
           ),
         ]);

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
+import 'package:library_app/data/lookup/season_parts.dart';
 import 'package:library_app/data/lookup/series_check.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
@@ -60,6 +61,55 @@ void main() {
     ),
     foundOn: today,
   );
+
+  test('a part\'s key and a "New episodes" key stay while the season check '
+      'records them as still to come', () {
+    const settings = AppSettings(
+      notInterested: {
+        'shows/x#3.2', // recorded, ahead
+        'shows/x#2.2', // recorded, out
+        'shows/x#1.2', // no longer recorded
+        'shows/x#new', // recorded, ahead
+        'shows/gone#new', // no such show
+        'movies/ahead#new', // no longer recorded
+      },
+    );
+    final stale = staleNotInterested(
+      settings,
+      library,
+      parts: const [],
+      releases: const [],
+      comingParts: [
+        const ComingPart(
+          entryId: 'shows/x',
+          season: 3,
+          part: 2,
+          released: Released(2027, 4),
+        ),
+        const ComingPart(
+          entryId: 'shows/x',
+          season: 2,
+          part: 2,
+          released: Released(2026, 10, 25),
+        ),
+        ComingPart.newEpisodes(
+          entryId: 'shows/x',
+          released: const Released(2027, 1, 9),
+        ),
+        ComingPart.newEpisodes(
+          entryId: 'shows/gone',
+          released: const Released(2027, 1, 9),
+        ),
+      ],
+      today: today,
+    );
+    expect(stale.toSet(), {
+      'shows/x#2.2',
+      'shows/x#1.2',
+      'shows/gone#new',
+      'movies/ahead#new',
+    });
+  });
 
   test('keys whose rows are out or gone are stale; the rest stay', () {
     const settings = AppSettings(

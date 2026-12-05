@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../data/lookup/movie_dates.dart';
+import '../../data/lookup/season_check.dart';
 import '../../data/lookup/book_match.dart';
 import '../../data/lookup/lookup_match.dart';
 import '../../data/lookup/season_parts.dart';
@@ -130,6 +131,30 @@ class UpcomingItem {
     seasonPart: part,
   );
 
+  /// Episodes of [show] on their way that the split its seasons are in
+  /// has no season for ([ComingPart.newEpisodes]; owner's decision,
+  /// 2026-12-05): "New episodes" with their date, never a season numbered
+  /// as a source numbers it. Wanted when a season of the show is Want, In
+  /// progress or Done ([wantsNewEpisodes]).
+  factory UpcomingItem.newEpisodes(
+    Entry show,
+    ComingPart part, {
+    DateTime? today,
+  }) => UpcomingItem._(
+    kind: UpcomingKind.season,
+    id: part.key,
+    type: show.type,
+    title: show.title,
+    released: part.released,
+    detail: newEpisodesLabel,
+    creator: _creator(show),
+    description: show.description,
+    wanted: wantsNewEpisodes(show),
+    reason: seasonReason(show, today: today),
+    entry: show,
+    seasonPart: part,
+  );
+
   /// A part of a followed series not in the library; [owned] are the
   /// library's entries of that series. A [release] of a followed creator
   /// that is the same title ([sameUpcoming]) is folded in: one row, the
@@ -231,7 +256,8 @@ class UpcomingItem {
   final Entry? entry;
   final Season? season;
 
-  /// The part of [season] this row is, for a part row.
+  /// The part of [season] this row is, for a part row; for a "New
+  /// episodes" row the episodes themselves, with no [season].
   final ComingPart? seasonPart;
   final UpcomingPart? part;
   final FoundRelease? release;
@@ -261,14 +287,22 @@ class UpcomingItem {
   bool get emphasized => released != null;
 
   /// What the add sheet calls it: "Stranger Things, Season 5" for a
-  /// season ("Frieren, Season 3, Part 2" for a part of one), a part's full
-  /// title as the lookup lists it, else the title.
+  /// season ("Frieren, Season 3, Part 2" for a part of one, "One Punch
+  /// Man, New episodes" for episodes the split has no season for), a
+  /// part's full title as the lookup lists it, else the title.
   String get sheetTitle => switch ((season, part)) {
     (final season?, _) =>
       '$title, ${seasonPart == null ? 'Season ${season.season}' : detail}',
     (_, final part?) => part.title,
+    _ when isNewEpisodes => '$title, $newEpisodesLabel',
     _ => title,
   };
+
+  /// Whether this row is new episodes with no place in the show's split.
+  bool get isNewEpisodes => seasonPart?.isUnplaced ?? false;
+
+  /// The detail of a "New episodes" row.
+  static const newEpisodesLabel = 'New episodes';
 
   /// The key a season is hidden by.
   static String seasonKey(String entryId, int season) => '$entryId#$season';
@@ -285,23 +319,46 @@ bool wantsPart(Season season) => switch (season.status) {
   _ => false,
 };
 
+/// Whether new episodes of [show] with no place in its split are ones the
+/// owner asked for: the show is not dropped and one of its seasons is
+/// Want, In progress or Done, as a part's season must be ([wantsPart]). A
+/// show with no season set (never started) has them under Discover.
+bool wantsNewEpisodes(Entry show) =>
+    show.status != EntryStatus.dnf && (show.seasons ?? const []).any(wantsPart);
+
 /// The rows of the coming parts of seasons ([ComingPart], as the season
 /// check recorded them) among [entries]: each part whose show and season
-/// are still there and whose date is still ahead.
+/// are still there and whose date is still ahead, and the new episodes a
+/// show's split has no season for ("New episodes"), unless the show has a
+/// season of its own coming on that date by now.
 List<UpcomingItem> comingPartItems(
   List<Entry> entries,
   List<ComingPart> parts, {
   required DateTime today,
 }) {
   final byId = {for (final e in entries) e.id: e};
-  return [
-    for (final part in parts)
-      if (byId[part.entryId] case final show?)
-        if (show.seasons?.where((s) => s.season == part.season).firstOrNull
-            case final season?)
-          if (!part.released.isReleasedOn(today))
-            UpcomingItem.seasonPart(show, season, part, today: today),
-  ];
+  final items = <UpcomingItem>[];
+  for (final part in parts) {
+    final show = byId[part.entryId];
+    if (show == null || part.released.isReleasedOn(today)) continue;
+    final seasons = show.seasons ?? const <Season>[];
+    if (part.isUnplaced) {
+      final placed = seasons.any(
+        (s) =>
+            !s.isReleasedOn(today) &&
+            SeasonCheck.sameRelease(part.released, s.released),
+      );
+      if (!placed) {
+        items.add(UpcomingItem.newEpisodes(show, part, today: today));
+      }
+      continue;
+    }
+    final season = seasons.where((s) => s.season == part.season).firstOrNull;
+    if (season != null) {
+      items.add(UpcomingItem.seasonPart(show, season, part, today: today));
+    }
+  }
+  return items;
 }
 
 /// A month, a year or "Date not set" of the list, with its rows.

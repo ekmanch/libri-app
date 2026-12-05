@@ -277,7 +277,8 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
   /// prefilled from its lookup id with status Want (the match is known, so
   /// nothing is asked twice); a part without an id starts a new entry looked
   /// up for its title, as "+ Add" on the series page does; a season or an
-  /// entry is set Want.
+  /// entry is set Want; for "New episodes" the show's first season without
+  /// a status is.
   Future<void> _add(UpcomingItem item) async {
     final repository = ref.read(libraryRepositoryProvider);
     switch (item.kind) {
@@ -295,12 +296,15 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
           await openNewEntryForm(context, match: match);
         }
       case UpcomingKind.season:
+        // New episodes the split has no season for: no season is added
+        // for them. The show's first season without a status is set
+        // Want, which makes the show Want and the row a wanted one.
+        final season =
+            item.season ??
+            item.entry!.seasons?.where((s) => s.status == null).firstOrNull;
+        if (season == null) return;
         await repository.apply(
-          SetSeasonStatus(
-            item.entry!.id,
-            item.season!.season,
-            EntryStatus.want,
-          ),
+          SetSeasonStatus(item.entry!.id, season.season, EntryStatus.want),
         );
       case UpcomingKind.entry:
         await repository.apply(SetStatus(item.entry!.id, EntryStatus.want));

@@ -134,6 +134,9 @@ List<JustReleasedCandidate> justReleasedCandidates(
     );
   }
   for (final part in dates.parts) {
+    // New episodes with no place in the show's split have no season to
+    // wait on: Coming soon lists them, Just released does not.
+    if (part.isUnplaced) continue;
     final released = exactDay(part.released);
     if (!counts(released)) continue;
     final show = library.entryById(part.entryId);
@@ -179,6 +182,7 @@ Map<String, DateTime> _exactOut(
     }
   }
   for (final part in dates.parts) {
+    if (part.isUnplaced) continue;
     note(
       JustReleasedItem.keyOf(part.entryId, part.season, part.part),
       part.released,
