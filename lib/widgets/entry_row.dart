@@ -360,7 +360,7 @@ class OutlineBadge extends StatelessWidget {
   }
 }
 
-/// A check in the accent color (dark gray on light) for Done; a small pill
+/// A check in the accent color (its strong tint on light) for Done; a small pill
 /// with the status word otherwise. In progress is filled, Want and DNF are outlined. [type]
 /// words it: "Reading" for a book.
 class StatusMark extends StatelessWidget {
@@ -375,7 +375,7 @@ class StatusMark extends StatelessWidget {
       return StrokeIcon(
         AppIcons.check,
         size: 20,
-        color: AccentColors.of(context).link,
+        color: AccentColors.of(context).strongTint,
         semanticLabel: 'Done',
       );
     }

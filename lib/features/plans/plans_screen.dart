@@ -47,6 +47,7 @@ class PlansScreen extends ConsumerWidget {
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
+          color: AccentColors.of(context).strongTint,
           onRefresh: () async =>
               ref.read(librarySyncProvider)?.checkForChanges(),
           child: ListView(

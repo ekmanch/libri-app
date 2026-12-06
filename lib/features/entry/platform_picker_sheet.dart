@@ -260,7 +260,7 @@ class _PlatformRow extends StatelessWidget {
                 StrokeIcon(
                   AppIcons.check,
                   size: 20,
-                  color: AccentColors.of(context).link,
+                  color: AccentColors.of(context).strongTint,
                 ),
               ],
             ],

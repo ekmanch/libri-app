@@ -844,18 +844,18 @@ class _Rail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final accent = AccentColors.of(context).strongTint;
     final colors = LibraryColors.of(context);
     final fraction = group.todayFraction;
     final painter = CustomPaint(
       key: fraction == null ? null : const Key('timeline-today'),
       painter: _RailPainter(
         line: switch (group.state) {
-          TimelineState.past => scheme.primary,
+          TimelineState.past => accent,
           TimelineState.undated => Colors.transparent,
           _ => colors.rail,
         },
-        fill: scheme.primary,
+        fill: accent,
         fraction: fraction,
       ),
     );

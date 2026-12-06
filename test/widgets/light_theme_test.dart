@@ -8,6 +8,7 @@ import 'package:library_app/widgets/cached_image.dart';
 import 'package:library_app/widgets/check_box_mark.dart';
 import 'package:library_app/widgets/chips.dart';
 import 'package:library_app/widgets/entry_row.dart';
+import 'package:library_app/widgets/radio_mark.dart';
 import 'package:library_app/widgets/section_heading.dart';
 import 'package:library_app/widgets/type_kicker.dart';
 
@@ -102,9 +103,35 @@ void main() {
         brightness: brightness,
       );
       final expected = light ? darkGray : Accents.hotPink.fill;
+      final accent = AccentColors.of(tester.element(find.byType(StatusMark)));
       final check = tester.widget<StrokeIcon>(find.byType(StrokeIcon));
-      expect(check.color, expected);
+      // The check is the strong tint, never the saturated accent on light.
+      expect(check.color, accent.strongTint);
+      expect(check.color, light ? isNot(pink) : Accents.hotPink.fill);
       expect(textColor(tester, 'New season'), expected);
+    });
+
+    testWidgets('$name: a selected radio is the strong tint', (tester) async {
+      await pumpThemed(
+        tester,
+        const RadioMark(selected: true),
+        brightness: brightness,
+      );
+      final accent = AccentColors.of(tester.element(find.byType(RadioMark)));
+      final ring =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(
+                          of: find.byType(RadioMark),
+                          matching: find.byType(Container),
+                        )
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(ring.border!.top.color, accent.strongTint);
+      expect(accent.strongTint, light ? isNot(pink) : Accents.hotPink.fill);
     });
 
     testWidgets('$name: a type kicker and a type heading', (tester) async {

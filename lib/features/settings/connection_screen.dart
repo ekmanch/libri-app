@@ -144,7 +144,8 @@ class ConnectionScreen extends ConsumerWidget {
         ? colors.muted
         : switch (status.phase) {
             SyncPhase.idle => colors.success,
-            SyncPhase.checking || SyncPhase.saving => theme.colorScheme.primary,
+            SyncPhase.checking ||
+            SyncPhase.saving => AccentColors.of(context).strongTint,
             SyncPhase.offline => colors.muted,
             SyncPhase.failed ||
             SyncPhase.tokenProblem ||

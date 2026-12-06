@@ -10,7 +10,7 @@ class RadioMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final accent = AccentColors.of(context).strongTint;
     final colors = LibraryColors.of(context);
     return Container(
       width: 22,
@@ -18,7 +18,7 @@ class RadioMark extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(
-          color: selected ? scheme.primary : colors.placeholder,
+          color: selected ? accent : colors.placeholder,
           width: 2,
         ),
       ),
@@ -28,7 +28,7 @@ class RadioMark extends StatelessWidget {
                 width: 10,
                 height: 10,
                 decoration: BoxDecoration(
-                  color: scheme.primary,
+                  color: accent,
                   shape: BoxShape.circle,
                 ),
               ),

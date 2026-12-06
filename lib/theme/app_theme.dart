@@ -11,15 +11,18 @@
 // Dark: the accent is a fill, a text color and an icon color alike.
 //
 // Light (the Library "Light theme, the rule" note): colors are fills, text
-// is neutral. The light accent is used at three strengths, all worked out
-// from that one color in [AccentColors]: full for thin fills, half on white
-// for a ticked box, a fifth on white (the tint) for selections and main
-// buttons. Links and icons that wear the accent on dark are dark gray.
+// is neutral. The light accent is used at four strengths, all worked out
+// from that one color in [AccentColors]: full for focus outlines and
+// selection rings alone, the strong tint (55 % on white) for small marks
+// and thin fills, half on white for a ticked box, a fifth on white (the
+// tint) for selections, main buttons and a switch that is on. Links and
+// icons that wear the accent on dark are dark gray.
 // In Material terms:
 //   colorScheme.primary          = the accent at full strength
 //   colorScheme.primaryContainer = the accent on dark, its tint on light
 // Text and icons never read colorScheme.primary; they read
-// AccentColors.of(context).link.
+// AccentColors.of(context).link, and a bar, an underline, a radio, a check
+// mark or a status dot reads AccentColors.of(context).strongTint.
 //
 // One font is bundled: Figtree (Regular, Italic, Medium, SemiBold, Bold,
 // ExtraBold) in assets/fonts/, declared in pubspec.yaml. Titles are the
@@ -415,8 +418,8 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   /// The marks on a cover, the Done disc and the series badge (`CoverMark`
   /// in `lib/widgets/`): solid white with a ring and a small shadow on
   /// light, so they read on a white cover too. [coverMarkInk] is the color
-  /// of the check, the stack icon and the count; null where each keeps its
-  /// own.
+  /// of the series badge's stack icon and count; null where each keeps its
+  /// own. The Done check is [AccentColors.strongTint] in every theme.
   final Color coverMark;
   final List<BoxShadow> coverMarkShadow;
   final Color? coverMarkInk;
@@ -624,17 +627,21 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
 /// The accent at the strengths a theme uses it. Built per theme by
 /// [buildTheme], since every value follows the chosen accent.
 ///
-/// Dark: one color for everything. Light: [full] for thin fills (progress
-/// bars, switches that are on, the outline of a focused search box, the
-/// line under Home), [tick] (half on white) for a ticked box, [tint] (a
-/// fifth on white) under normal dark text for selections and main buttons,
-/// and no accent-colored text at all: [link] is dark gray. Inside a plan
+/// Dark: one color for everything. Light: [full] for focus outlines (a
+/// focused text field or search box) and selection rings (the picked cover
+/// or photo) alone, [strongTint] for small marks and thin fills (progress
+/// bars, the line under the selected tab, a selected radio, check marks,
+/// the "saving" dot), [tick] (half on white) for a ticked box, [tint] (a
+/// fifth on white) under normal dark text for selections, main buttons and
+/// a switch that is on, and no accent-colored text at all: [link] is dark
+/// gray. Inside a plan
 /// with a seasonal look every strength is the seasonal color, as before
 /// the light theme was reworked (its light look is not decided yet).
 @immutable
 class AccentColors extends ThemeExtension<AccentColors> {
   const AccentColors({
     required this.full,
+    required this.strongTint,
     required this.tint,
     required this.onTint,
     required this.selection,
@@ -646,8 +653,16 @@ class AccentColors extends ThemeExtension<AccentColors> {
     required this.link,
   });
 
-  /// Thin fills. The same as `colorScheme.primary`.
+  /// Focus outlines and selection rings. The same as
+  /// `colorScheme.primary`.
   final Color full;
+
+  /// Small marks and thin fills that must read stronger than [tint]:
+  /// progress bars and spinners, the line under the selected tab, a
+  /// selected radio, check marks, status dots. The accent itself on dark;
+  /// on light a tint of it ([strongTintWhite]), never the saturated
+  /// [full]. The design file's `accent/strong-tint`.
+  final Color strongTint;
 
   /// Main buttons, the "+" button, chosen chips, the picked rating. The
   /// same as `colorScheme.primaryContainer`.
@@ -685,6 +700,12 @@ class AccentColors extends ThemeExtension<AccentColors> {
   static const tintStrength = 0.2;
   static const tickStrength = 0.5;
 
+  /// How far [strongTint] is mixed toward white on light. The desktop's
+  /// value for its light progress bars (`bar_fill` in `libri-kde`'s
+  /// `src/theme.rs`, `mix_white(accent, 0.45)`); keep them identical.
+  /// Mauve #8839EF gives #BE92F6.
+  static const strongTintWhite = 0.45;
+
   /// One color at every strength: the dark themes, and a seasonal plan.
   factory AccentColors.solid(
     Color accent, {
@@ -692,6 +713,7 @@ class AccentColors extends ThemeExtension<AccentColors> {
     required LibraryColors colors,
   }) => AccentColors(
     full: accent,
+    strongTint: accent,
     tint: accent,
     onTint: onAccent,
     selection: colors.selectedFill,
@@ -708,6 +730,7 @@ class AccentColors extends ThemeExtension<AccentColors> {
     final tint = mix(accent, tintStrength);
     return AccentColors(
       full: accent,
+      strongTint: mix(accent, 1 - strongTintWhite),
       tint: tint,
       onTint: const Color(0xFF17181B),
       selection: tint,
@@ -918,7 +941,7 @@ ThemeData buildTheme({
       shape: const CircleBorder(),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: accents.full,
+      color: accents.strongTint,
       linearTrackColor: ext.track,
     ),
     popupMenuTheme: PopupMenuThemeData(
@@ -937,7 +960,7 @@ ThemeData buildTheme({
       ),
       trackColor: WidgetStateProperty.resolveWith(
         (states) =>
-            states.contains(WidgetState.selected) ? accents.full : ext.rail,
+            states.contains(WidgetState.selected) ? accents.tint : ext.rail,
       ),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       // An (empty) thumb icon keeps the thumb 24 px when off too, as in

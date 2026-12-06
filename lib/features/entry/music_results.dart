@@ -555,7 +555,7 @@ class MusicRow extends StatelessWidget {
                 height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: theme.colorScheme.primary,
+                  color: AccentColors.of(context).strongTint,
                 ),
               )
             else

@@ -29,7 +29,7 @@ class SyncBannerCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
     final dot = switch (banner) {
-      SyncBanner.saving => theme.colorScheme.primary,
+      SyncBanner.saving => AccentColors.of(context).strongTint,
       SyncBanner.offline => colors.muted,
       _ => colors.dangerText,
     };

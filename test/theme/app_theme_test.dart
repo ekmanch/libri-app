@@ -27,7 +27,7 @@ void main() {
     expect(accent.tickShadow, isEmpty);
   });
 
-  test('light works three strengths out of the light accent, text neutral', () {
+  test('light works its strengths out of the light accent, text neutral', () {
     final light = buildTheme(brightness: Brightness.light);
     final accent = light.extension<AccentColors>()!;
     // Hot pink's light value, #F74F9E.
@@ -44,6 +44,84 @@ void main() {
     expect(accent.link, const Color(0xFF2F343B));
     expect(accent.tickShadow, isNotEmpty);
     expect(accent.boxFill, const Color(0xFFFFFFFF));
+  });
+
+  test('the strong tint is the desktop\'s bar fill on light, the accent on '
+      'dark', () {
+    AccentColors of(Brightness brightness, String id, {Color? seasonal}) =>
+        buildTheme(
+          brightness: brightness,
+          accent: Accents.byId(id)!,
+          seasonal: seasonal,
+        ).extension<AccentColors>()!;
+    // libri-kde's `bar_fill`: the light accent 45 % toward white. Its own
+    // test expects #BE92F6 for Mauve (#8839EF on light).
+    expect(
+      of(Brightness.light, 'pastel/Mauve').strongTint.toARGB32(),
+      0xFFBE92F6,
+    );
+    expect(
+      of(Brightness.light, 'pastel/Green').strongTint.toARGB32(),
+      0xFF96CB8A,
+    );
+    for (final option in Accents.all) {
+      final light = of(Brightness.light, option.id);
+      int toWhite(double channel) =>
+          (channel * 255 + (255 - channel * 255) * 0.45).round();
+      final expected = Color.fromARGB(
+        255,
+        toWhite(option.light.r),
+        toWhite(option.light.g),
+        toWhite(option.light.b),
+      );
+      expect(
+        light.strongTint.toARGB32(),
+        expected.toARGB32(),
+        reason: option.id,
+      );
+      expect(light.strongTint, isNot(light.full), reason: option.id);
+      expect(light.strongTint, isNot(light.tint), reason: option.id);
+      // Dark is unchanged: one color.
+      expect(of(Brightness.dark, option.id).strongTint, option.fill);
+    }
+    // A seasonal plan keeps its one color on light too.
+    expect(
+      of(
+        Brightness.light,
+        'pastel/Green',
+        seasonal: SeasonalAccents.christmas,
+      ).strongTint,
+      SeasonalAccents.christmas,
+    );
+  });
+
+  test('progress bars take the strong tint; a switch that is on is the tint '
+      'with a dark thumb on light', () {
+    const on = {WidgetState.selected};
+    const off = <WidgetState>{};
+    final light = buildTheme(brightness: Brightness.light);
+    final accent = light.extension<AccentColors>()!;
+    expect(light.progressIndicatorTheme.color, accent.strongTint);
+    expect(light.switchTheme.trackColor!.resolve(on), accent.tint);
+    expect(light.switchTheme.thumbColor!.resolve(on), const Color(0xFF17181B));
+    expect(
+      light.switchTheme.trackColor!.resolve(off),
+      LibraryColors.light.rail,
+    );
+    expect(
+      light.switchTheme.thumbColor!.resolve(off),
+      LibraryColors.light.muted,
+    );
+    // The focus outline keeps the saturated accent.
+    expect(
+      light.inputDecorationTheme.focusedBorder!.borderSide.color,
+      accent.full,
+    );
+
+    final dark = buildTheme(brightness: Brightness.dark);
+    expect(dark.progressIndicatorTheme.color, Accents.hotPink.fill);
+    expect(dark.switchTheme.trackColor!.resolve(on), Accents.hotPink.fill);
+    expect(dark.switchTheme.thumbColor!.resolve(on), const Color(0xFF131416));
   });
 
   test('every accent has a light value, shown by the theme in light', () {

@@ -434,7 +434,7 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
                         child: LinearProgressIndicator(
                           minHeight: 2,
                           backgroundColor: Colors.transparent,
-                          color: theme.colorScheme.primary,
+                          color: AccentColors.of(context).strongTint,
                         ),
                       )
                     : null,
@@ -745,7 +745,7 @@ class _MatchRow extends StatelessWidget {
                 height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: theme.colorScheme.primary,
+                  color: AccentColors.of(context).strongTint,
                 ),
               )
             else
