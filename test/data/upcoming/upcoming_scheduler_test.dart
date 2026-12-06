@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/check_day_store.dart';
+import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_service.dart';
 import 'package:library_app/data/lookup/release_check.dart';
 import 'package:library_app/data/lookup/season_check.dart';
@@ -312,6 +313,107 @@ void main() {
       expect(asked('released:'), hasLength(2));
     },
   );
+
+  group('a show whose split just changed (2026-12-06)', () {
+    Future<UpcomingRunResult> again(
+      UpcomingScheduler s,
+      Set<String> ids, {
+      AppSettings settings = AppSettings.defaults,
+      bool wifiOnly = false,
+    }) => s.run(
+      library: library,
+      settings: settings,
+      wifiOnly: wifiOnly,
+      again: ids,
+      apply: (op) async => applied.add(op),
+    );
+
+    test('is asked again the same day, it alone, and the schedule is left '
+        'as it was', () async {
+      await run(scheduler());
+      final before = await schedule.read();
+      fake.calls.clear();
+      now = DateTime(2026, 10, 30, 15);
+      final s = scheduler();
+      final seen = <CheckProgress>[];
+      s.progress.addListener(() => seen.add(s.progress.value));
+      final result = await again(s, {settled.id});
+      expect(result.outcome, UpcomingRunOutcome.ran);
+      expect(result.askedAgain, isTrue);
+      expect(fake.calls, ['seasons:tmdb:tv:2']);
+      expect(seen.first.total, 1);
+      expect(await schedule.read(), before);
+      expect(await seasonDays.lastRun(), today);
+      // Nothing is asked twice without a show to ask again.
+      fake.calls.clear();
+      expect((await run(scheduler())).outcome, UpcomingRunOutcome.alreadyRan);
+      expect(fake.calls, isEmpty);
+    });
+
+    test('is asked with the day\'s run whatever its share', () async {
+      // Two days run, so the third has its own share alone, which is not
+      // the settled show's.
+      await run(scheduler());
+      now = DateTime(2026, 10, 31, 8);
+      await run(scheduler());
+      fake.calls.clear();
+      now = DateTime(2026, 11, 1, 8);
+      expect(
+        UpcomingScheduler.shareOf(settled.id),
+        isNot(UpcomingScheduler.shareOn(DateTime(2026, 11, 1))),
+        reason: 'the fixture: else the show is asked anyway',
+      );
+      final result = await again(scheduler(), {settled.id});
+      expect(result.askedAgain, isTrue);
+      expect(asked('seasons:'), ['seasons:tmdb:tv:1', 'seasons:tmdb:tv:2']);
+      expect((await schedule.read()).lastRun, DateTime(2026, 11, 1));
+    });
+
+    test('is asked on mobile data with Only on Wi-Fi on, alone, and the '
+        'day\'s run still waits for Wi-Fi', () async {
+      final mobile = scheduler(network: const FixedNetworkKind(mobile: true));
+      final result = await again(mobile, {settled.id}, wifiOnly: true);
+      expect(result.outcome, UpcomingRunOutcome.ran);
+      expect(result.askedAgain, isTrue);
+      expect(result.complete, isFalse);
+      expect(fake.calls, ['seasons:tmdb:tv:2']);
+      expect(await seasonDays.lastRun(), isNull);
+      expect((await schedule.read()).lastRun, isNull);
+      // On Wi-Fi the day's run goes as ever.
+      fake.calls.clear();
+      expect((await run(scheduler())).complete, isTrue);
+      expect(asked('seasons:'), ['seasons:tmdb:tv:1', 'seasons:tmdb:tv:2']);
+    });
+
+    test('is not asked with the checks off or the show unticked; offline it '
+        'waits', () async {
+      expect(
+        (await again(scheduler(), {
+          settled.id,
+        }, settings: const AppSettings(upcomingEnabled: false))).outcome,
+        UpcomingRunOutcome.disabled,
+      );
+      await run(scheduler());
+      fake.calls.clear();
+      final unticked = await again(
+        scheduler(),
+        {settled.id},
+        settings: AppSettings.defaults.withFollow(
+          FollowKind.shows,
+          settled.id,
+          on: false,
+          defaultOn: true,
+        ),
+      );
+      expect(fake.calls, isEmpty);
+      expect(unticked.askedAgain, isTrue, reason: 'nothing to wait for');
+
+      fake = FakeLookupSource(failure: LookupFailure.offline);
+      final offline = await again(scheduler(), {settled.id});
+      expect(offline.outcome, UpcomingRunOutcome.ran);
+      expect(offline.askedAgain, isFalse);
+    });
+  });
 
   test(
     'the master switch off and mobile data on Wi-Fi only stop the run',

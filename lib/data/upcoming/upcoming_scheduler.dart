@@ -131,6 +131,10 @@ typedef UpcomingRunResult = ({
   bool partsChanged,
   bool releasesChanged,
   bool complete,
+
+  /// Whether the shows to ask again (`again`) were all asked: the season
+  /// check went through. They are asked again later otherwise.
+  bool askedAgain,
 });
 
 /// Runs the checks for new releases on their schedule (DESIGN.md 10c): on
@@ -149,6 +153,10 @@ typedef UpcomingRunResult = ({
 /// about series with a dated part recorded, the franchise check about
 /// series with a dated title of another type recorded; everything else,
 /// and every creator, takes its turn by a stable share of its id.
+///
+/// A show whose split just changed is asked again at once (`again`),
+/// whatever its share and even when everything ran today; nothing else is
+/// asked twice.
 class UpcomingScheduler {
   UpcomingScheduler({
     this.seasons,
@@ -236,12 +244,21 @@ class UpcomingScheduler {
   /// the network). Operations the checks produce go to [apply] as they
   /// come, so the library shows them at once. [languages] are the ones the
   /// owner reads, for the books the checks find.
+  ///
+  /// The shows in [again] (entry ids: their split, TMDB show or lookup id
+  /// just changed, `SeasonCheck.splitChange`) are asked by the season
+  /// check in this run whatever their share. When nothing else is due
+  /// (everything ran today), or Only on Wi-Fi holds the scheduled run back
+  /// on mobile data, they alone are asked: the edit is the owner's own and
+  /// costs a few requests, as the lookups of the form it was made in did.
+  /// No other check runs then and the schedule is left as it was.
   Future<UpcomingRunResult> run({
     required Library library,
     required AppSettings settings,
     required bool wifiOnly,
     bool everything = false,
     Set<String> languages = const {},
+    Set<String> again = const {},
     required Future<void> Function(LibraryOperation operation) apply,
   }) async {
     const none = <DroppedSeason>[];
@@ -251,21 +268,64 @@ class UpcomingScheduler {
       partsChanged: false,
       releasesChanged: false,
       complete: false,
+      askedAgain: false,
     );
     if (_running) return outcome(UpcomingRunOutcome.alreadyRan);
     if (!settings.upcomingEnabled) return outcome(UpcomingRunOutcome.disabled);
     final now = _now();
     final today = DateTime(now.year, now.month, now.day);
     final schedule = await store.read();
+    var onlyAgain = false;
     if (!everything) {
-      if (!await _anyDue(today)) return outcome(UpcomingRunOutcome.alreadyRan);
-      if (wifiOnly && await network.isOnMobileData()) {
+      final due = await _anyDue(today);
+      if (!due && again.isEmpty) return outcome(UpcomingRunOutcome.alreadyRan);
+      final held = due && wifiOnly && await network.isOnMobileData();
+      if (held && again.isEmpty) {
         return outcome(UpcomingRunOutcome.onMobileData);
       }
+      onlyAgain = !due || held;
     }
     _running = true;
     _stop = false;
     try {
+      if (onlyAgain) {
+        bool asked(Entry show) =>
+            again.contains(show.id) && followsShow(show, settings);
+        final total = library.entries
+            .where(SeasonCheck.isAsked)
+            .where(asked)
+            .length;
+        _report(CheckProgress(running: true, done: 0, total: total));
+        var done = 0;
+        final result = await seasons?.run(
+          library,
+          now,
+          daily: false,
+          again: {
+            for (final show in library.entries)
+              if (asked(show)) show.id,
+          },
+          control: CheckControl(
+            onTick: () => _report(
+              CheckProgress(running: true, done: ++done, total: total),
+            ),
+            cancelled: () => _stop,
+          ),
+        );
+        for (final operation in result?.operations ?? const []) {
+          await apply(operation);
+        }
+        return (
+          outcome: UpcomingRunOutcome.ran,
+          dropped: result?.dropped ?? none,
+          partsChanged: false,
+          releasesChanged: false,
+          complete: false,
+          // With no shows left to ask (unticked, dropped) there is
+          // nothing to wait for either.
+          askedAgain: total == 0 || (result?.complete ?? true),
+        );
+      }
       final shares = everything
           ? const {0, 1, 2, 3, 4, 5, 6}
           : dueShares(schedule.lastRun, today);
@@ -283,7 +343,9 @@ class UpcomingScheduler {
       // A show unticked under Settings › Upcoming releases is not asked.
       bool showDue(Entry show) =>
           followsShow(show, settings) &&
-          (hasComingSeason(show, today) || inShare(show.id));
+          (hasComingSeason(show, today) ||
+              inShare(show.id) ||
+              again.contains(show.id));
       // Daily: what the owner wants and what is dated but not out; a movie
       // out already, asked for its digital date, waits for its share.
       bool entryDue(Entry entry) =>
@@ -336,18 +398,25 @@ class UpcomingScheduler {
       var dropped = none;
       var partsChanged = false;
       var releasesChanged = false;
+      var askedAgain = true;
       if (seasons case final check?) {
         final result = await check.run(
           library,
           now,
           force: everything,
           include: showDue,
+          again: {
+            for (final show in library.entries)
+              if (again.contains(show.id) && followsShow(show, settings))
+                show.id,
+          },
           control: control,
         );
         for (final operation in result.operations) {
           await apply(operation);
         }
         dropped = result.dropped;
+        askedAgain = result.complete;
       }
       if (releases case final check?) {
         final operations = await check.run(
@@ -414,6 +483,7 @@ class UpcomingScheduler {
         partsChanged: partsChanged,
         releasesChanged: releasesChanged,
         complete: complete,
+        askedAgain: askedAgain,
       );
     } finally {
       _running = false;

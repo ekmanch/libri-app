@@ -28,6 +28,7 @@ import 'features/settings/display_preferences.dart';
 import 'features/shell/app_shell.dart';
 import 'features/shell/shell_session.dart';
 import 'features/sync/sync_state.dart';
+import 'features/upcoming/upcoming_checks.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
@@ -110,6 +111,7 @@ Future<Widget> bootstrap(
       seasonCheckProvider.overrideWith(fileSeasonCheck),
       foundSplitStoreProvider.overrideWith(fileFoundSplitStore),
       findSplitProvider.overrideWith(knownFindSplit),
+      splitChangedProvider.overrideWith(askAgainAfterSplitChange),
       releaseCheckProvider.overrideWith(fileReleaseCheck),
       movieDateStoreProvider.overrideWith(fileMovieDateStore),
       seriesCheckProvider.overrideWith(fileSeriesCheck),

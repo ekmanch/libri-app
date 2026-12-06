@@ -93,10 +93,13 @@ class MemorySeasonCheckStore implements SeasonCheckStore {
 typedef DroppedSeason = ({String entryId, int season, EntryStatus status});
 
 /// What one daily check found: operations to apply at once, and seasons
-/// to ask about.
+/// to ask about; [complete] when every show it set out to ask answered
+/// (no lookup offline or rate limited, not stopped), false for a check
+/// that did not run.
 typedef SeasonCheckResult = ({
   List<LibraryOperation> operations,
   List<DroppedSeason> dropped,
+  bool complete,
 });
 
 /// The daily check (DESIGN.md 10c). Once a day it asks the lookup about
@@ -144,6 +147,10 @@ typedef SeasonCheckResult = ({
 /// Seasons added in the form, kept when asked, or already out are never
 /// removed. The day is recorded only when no lookup was offline or rate
 /// limited, so a check without a connection runs again on the next open.
+///
+/// A show whose split just changed is asked again at once ([run]'s
+/// `again`), so what is coming is recorded in the new split and not in
+/// the show's week ([splitChange]).
 class SeasonCheck {
   SeasonCheck({
     required this.lookups,
@@ -165,10 +172,29 @@ class SeasonCheck {
 
   bool _running = false;
 
-  static const _none = (
+  static const SeasonCheckResult _none = (
     operations: <LibraryOperation>[],
     dropped: <DroppedSeason>[],
+    complete: false,
   );
+
+  /// The show [operation] moves into another split, when it is an edit
+  /// ([UpdateEntry]) of a show or anime series in [before] that changes
+  /// its `seasons_from`, its TMDB show or its lookup id; null for anything
+  /// else. What is coming was recorded in the old split, so the show is
+  /// asked again at once ([run]'s `again`; the desktop's `App::resplit`).
+  static String? splitChange(LibraryOperation operation, Library before) {
+    if (operation is! UpdateEntry) return null;
+    final entry = operation.entry;
+    if (!entry.usesSeasons) return null;
+    final old = before.entryById(entry.id);
+    if (old == null) return null;
+    return old.seasonsFrom != entry.seasonsFrom ||
+            old.tmdb != entry.tmdb ||
+            old.source != entry.source
+        ? entry.id
+        : null;
+  }
 
   /// Whether the check asks the lookup about [entry]: a show linked to
   /// TMDB, or an anime linked to AniList or a TMDB show that is not a movie
@@ -194,19 +220,34 @@ class SeasonCheck {
   /// says (the scheduler's daily and weekly shares, DESIGN.md 10c: the
   /// rest keep what the last run knew). [control] hears of each show asked
   /// and can stop the run, which then records no day.
+  ///
+  /// The shows in [again] (entry ids: those whose split, TMDB show or
+  /// lookup id just changed, [splitChange]) are asked whatever [include]
+  /// says and even when the check ran today already; then they alone are
+  /// asked, and the day recorded stays the one it was. With [daily] false
+  /// the run is never the day's check: it asks [again] alone (the
+  /// scheduler on mobile data with Only on Wi-Fi on). A season of such a
+  /// show missing now is noted but never counted as its second miss, so
+  /// nothing is removed or asked about for being asked twice in a day.
   Future<SeasonCheckResult> run(
     Library library,
     DateTime now, {
     bool force = false,
+    bool daily = true,
     bool Function(Entry show)? include,
+    Set<String> again = const {},
     CheckControl? control,
   }) async {
     if (_running) return _none;
     final today = DateTime(now.year, now.month, now.day);
-    if (!force) {
-      final last = await store.lastRun();
-      if (last != null && !last.isBefore(today)) return _none;
-    }
+    final last = await store.lastRun();
+    final ranToday = last != null && !last.isBefore(today);
+    // The day's check, or only the shows to ask again.
+    final isDaily = daily && (force || !ranToday);
+    if (!isDaily && again.isEmpty) return _none;
+    bool asks(Entry show) =>
+        again.contains(show.id) ||
+        (isDaily && (include == null || include(show)));
     final ctl = control ?? CheckControl.none;
     _running = true;
     try {
@@ -226,7 +267,7 @@ class SeasonCheck {
       final found = {...foundBefore};
       var complete = true;
       for (final show in library.entries.where(isAsked)) {
-        if (include != null && !include(show)) {
+        if (!asks(show)) {
           // Not this show's day: what was missing stays missing.
           missing.addAll(previous.where((k) => k.startsWith('${show.id}#')));
           continue;
@@ -394,7 +435,7 @@ class SeasonCheck {
           if (!fetched.canceled && listed.containsKey(s.season)) continue;
           final key = _key(show.id, s.season);
           missing.add(key);
-          if (!previous.contains(key)) continue;
+          if (!previous.contains(key) || again.contains(show.id)) continue;
           if (s.status case final status?) {
             dropped.add((entryId: show.id, season: s.season, status: status));
           } else {
@@ -418,7 +459,12 @@ class SeasonCheck {
             operations.add(RefreshShowStatus(show.id));
           }
         }
-        await store.recordRun(today, missing);
+        // Asking a show again is not the day's check: the day stays.
+        if (isDaily) {
+          await store.recordRun(today, missing);
+        } else if (last != null) {
+          await store.recordRun(last, missing);
+        }
       }
       if (partsChanged) await parts.write(coming);
       // Only shows still without a split have one waiting to be written.
@@ -426,7 +472,7 @@ class SeasonCheck {
         (id, _) => !(library.entryById(id)?.lacksSplit ?? false),
       );
       if (!mapEquals(found, foundBefore)) await splits.write(found);
-      return (operations: operations, dropped: dropped);
+      return (operations: operations, dropped: dropped, complete: complete);
     } finally {
       _running = false;
     }

@@ -466,7 +466,7 @@ void main() {
     });
 
     test('its own row, "Season 2, Part 2", wanted when the season is '
-        'watched; a part of a season not set is not', () {
+        'watched, or not set in a show otherwise watched', () {
       final items = upcomingItems(
         [frieren],
         parts: const [],
@@ -499,15 +499,36 @@ void main() {
         ).map((i) => i.detail),
         ['Season 3'],
       );
-      // A season Not set: listed, not wanted.
+      // A season Not set in a show otherwise watched (a re-split brought
+      // it in without a status; One Punch Man's season 3, 2026-12-06):
+      // new episodes of something watched all the same.
       final unset = frieren.copyWith(
         seasons: [
           for (final s in frieren.seasons!)
             s.season == 2 ? s.copyWith(status: null) : s,
         ],
       );
-      final rows = comingPartItems([unset], const [part], today: today);
-      expect(rows.single.wanted, isFalse);
+      List<UpcomingItem> rows(Entry show) =>
+          comingPartItems([show], const [part], today: today);
+      expect(rows(unset).single.wanted, isTrue);
+      expect(wantsPartOf(unset, unset.seasons![1]), isTrue);
+      // Not once the show is dropped, nor when no season of it is set
+      // (never started: Discover's), nor a season dropped itself.
+      expect(
+        rows(unset.copyWith(status: EntryStatus.dnf)).single.wanted,
+        isFalse,
+      );
+      final never = frieren.copyWith(
+        seasons: [for (final s in frieren.seasons!) s.copyWith(status: null)],
+      );
+      expect(rows(never).single.wanted, isFalse);
+      final dropped = frieren.copyWith(
+        seasons: [
+          for (final s in frieren.seasons!)
+            s.season == 2 ? s.copyWith(status: EntryStatus.dnf) : s,
+        ],
+      );
+      expect(rows(dropped).single.wanted, isFalse);
       expect(
         wantsPart(const Season(season: 1, status: EntryStatus.dnf)),
         isFalse,

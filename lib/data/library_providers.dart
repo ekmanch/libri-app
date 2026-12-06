@@ -103,6 +103,20 @@ final findSplitProvider = Provider<FindSplit?>((ref) => null);
 FindSplit _findSplit(Ref ref) =>
     (entry) async => ref.read(findSplitProvider)?.call(entry);
 
+/// Hears of a show an edit just moved into another split (its
+/// `seasons_from`, TMDB show or lookup id changed; DESIGN.md 10c "After a
+/// re-split"), so the season check asks it again at once; null for none,
+/// which is the default, so tests and walks ask nothing on their own.
+/// `main` turns it on with `askAgainAfterSplitChange`.
+final splitChangedProvider = Provider<void Function(String entryId)?>(
+  (ref) => null,
+);
+
+/// [splitChangedProvider], read when a change is saved and not when the
+/// repository is built, as [_findSplit] is.
+void Function(String entryId) _splitChanged(Ref ref) =>
+    (entryId) => ref.read(splitChangedProvider)?.call(entryId);
+
 /// The repository for this run of the app: the library on GitHub, built from
 /// the connection and the token, and rebuilt when either changes; or the
 /// `library.json` kept on the phone after a disconnect (Settings › Disconnect:
@@ -113,16 +127,19 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   );
   if (local) {
     final directory = ref.watch(appDataDirectoryProvider);
-    final repository = LocalLibraryRepository(
-      File('${directory.path}${Platform.pathSeparator}library.json'),
-      // The file is there after a disconnect; should it be gone, start
-      // empty rather than fail.
-      seed: () async => encodeLibrary(const Library()),
-      settingsFile: File(
-        '${directory.path}${Platform.pathSeparator}settings.json',
-      ),
-      covers: _coverStore(ref),
-    )..findSplit = _findSplit(ref);
+    final repository =
+        LocalLibraryRepository(
+            File('${directory.path}${Platform.pathSeparator}library.json'),
+            // The file is there after a disconnect; should it be gone, start
+            // empty rather than fail.
+            seed: () async => encodeLibrary(const Library()),
+            settingsFile: File(
+              '${directory.path}${Platform.pathSeparator}settings.json',
+            ),
+            covers: _coverStore(ref),
+          )
+          ..findSplit = _findSplit(ref)
+          ..onSplitChanged = _splitChanged(ref);
     ref.onDispose(repository.dispose);
     return repository;
   }
@@ -132,21 +149,24 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
     token: token,
     repository: target.repository,
   );
-  final repository = GitHubLibraryRepository(
-    directory: ref.watch(appDataDirectoryProvider),
-    api: api,
-    repository: target.repository,
-    path: target.file,
-    branch: target.branch,
-    covers: _coverStore(
-      ref,
-      remote: GitHubCoverRemote(
-        api,
-        branch: target.branch,
-        libraryFile: target.file,
-      ),
-    ),
-  )..findSplit = _findSplit(ref);
+  final repository =
+      GitHubLibraryRepository(
+          directory: ref.watch(appDataDirectoryProvider),
+          api: api,
+          repository: target.repository,
+          path: target.file,
+          branch: target.branch,
+          covers: _coverStore(
+            ref,
+            remote: GitHubCoverRemote(
+              api,
+              branch: target.branch,
+              libraryFile: target.file,
+            ),
+          ),
+        )
+        ..findSplit = _findSplit(ref)
+        ..onSplitChanged = _splitChanged(ref);
   ref.onDispose(repository.dispose);
   return repository;
 });

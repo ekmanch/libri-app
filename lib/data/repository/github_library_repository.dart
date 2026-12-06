@@ -164,6 +164,7 @@ class GitHubLibraryRepository
     _setStatus(_status.copyWith(pendingCount: _pending.length));
     final result = await _cache.apply(operation);
     _restartDebounce();
+    noteSplitChange(operation, latest);
     return saveFoundSplits(latest, result);
   }
 

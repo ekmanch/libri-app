@@ -111,6 +111,7 @@ class LocalLibraryRepository
     _library = next;
     _changes.add(next);
     await _save(next);
+    noteSplitChange(operation, current);
     return saveFoundSplits(current, next);
   }
 

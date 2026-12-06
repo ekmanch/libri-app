@@ -109,7 +109,8 @@ class UpcomingItem {
   /// A later [part] of [season] of [show] still to come (owner's decision,
   /// 2026-11-04: new episodes of something watched are what Coming soon
   /// is for): its own row, "Season 3, Part 2", wanted when the season is
-  /// Want, In progress or Done ([wantsPart]).
+  /// Want, In progress or Done, or not set in a show otherwise watched
+  /// ([wantsPartOf]).
   factory UpcomingItem.seasonPart(
     Entry show,
     Season season,
@@ -124,7 +125,7 @@ class UpcomingItem {
     detail: partLabel(season.season, part.part),
     creator: _creator(show),
     description: show.description,
-    wanted: wantsPart(season),
+    wanted: wantsPartOf(show, season),
     reason: seasonReason(show, today: today),
     entry: show,
     season: season,
@@ -318,6 +319,20 @@ bool wantsPart(Season season) => switch (season.status) {
   EntryStatus.want || EntryStatus.inProgress || EntryStatus.done => true,
   _ => false,
 };
+
+/// The same for a part of [season] of [show]: a season not set counts too
+/// while the show itself is not dropped and another season of it is
+/// wanted. A re-split brings a season the old split had no episodes for
+/// in without a status, and the check adds seasons without one: the part
+/// is new episodes of something watched all the same (One Punch Man's
+/// season 3 after "Split into", 2026-12-06; the desktop's
+/// `wants_part_of`). What decides a part's row in Coming soon and on the
+/// home.
+bool wantsPartOf(Entry show, Season season) =>
+    wantsPart(season) ||
+    (season.status == null &&
+        show.status != EntryStatus.dnf &&
+        (show.seasons ?? const []).any(wantsPart));
 
 /// Whether new episodes of [show] with no place in its split are ones the
 /// owner asked for: the show is not dropped and one of its seasons is

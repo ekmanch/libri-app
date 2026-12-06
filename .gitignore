@@ -39,3 +39,6 @@ screenshots/
 
 # API keys for the lookups (copy secrets.example.json; see CLAUDE.md)
 secrets.json
+
+# Device captures for the Figcraft migration (see design/screens.md)
+design/screenshots/

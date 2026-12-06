@@ -21,7 +21,8 @@ import 'just_released_state.dart';
 /// now in Settings › Upcoming releases, applying what they find to the
 /// library and telling the screens to read the records again. Seasons the
 /// lookup dropped go to [droppedSeasonsProvider], which the shell asks
-/// about (Show & seasons › Announced season dropped).
+/// about (Show & seasons › Announced season dropped). A show an edit just
+/// moved into another split is asked again at once ([UpcomingChecks.askAgain]).
 final upcomingChecksProvider = Provider<UpcomingChecks>(
   (ref) => UpcomingChecks(ref),
 );
@@ -32,12 +33,33 @@ class UpcomingChecks {
   final Ref _ref;
   bool _carriedOver = false;
 
+  /// The shows (entry ids) whose split, TMDB show or lookup id changed
+  /// since the season check last asked them: the next run asks them
+  /// whatever their share. Not kept across a restart; Check now asks
+  /// everything.
+  final _again = <String>{};
+
+  /// Asks the show [entryId] again at once: an edit moved it into another
+  /// split (DESIGN.md 10c "After a re-split"; the desktop's
+  /// `App::resplit`), and what is coming was recorded in the old one.
+  /// With a run under way it is asked right after it; offline, with the
+  /// next run.
+  void askAgain(String entryId) {
+    _again.add(entryId);
+    unawaited(run().then((_) {}, onError: (Object _) {}));
+  }
+
   /// Runs what is due, or with [everything] the whole set now. Null when
   /// the library is not loaded.
   Future<UpcomingRunResult?> run({bool everything = false}) async {
-    final library = _ref.read(libraryProvider).value;
-    if (library == null) return null;
     final repository = _ref.read(libraryRepositoryProvider);
+    final again = {..._again};
+    // After an edit the repository has the change before the provider
+    // hears of it.
+    final library = again.isEmpty
+        ? _ref.read(libraryProvider).value
+        : await repository.load();
+    if (library == null) return null;
     await carryOver();
     final AppSettings settings;
     try {
@@ -55,6 +77,7 @@ class UpcomingChecks {
       settings: settings,
       wifiOnly: _ref.read(displayPreferencesProvider).upcomingWifiOnly,
       everything: everything,
+      again: again,
       languages: readingLanguages(settings, _ref.read(systemLanguagesProvider)),
       apply: (operation) async {
         after = operation.apply(after);
@@ -80,6 +103,11 @@ class UpcomingChecks {
         _ref.read(droppedSeasonsProvider.notifier).add(result.dropped);
       }
       await _forgetStale(repository, settings);
+      if (result.askedAgain) _again.removeAll(again);
+      // A show edited while this run was under way is asked now.
+      if (_again.any((id) => !again.contains(id))) {
+        unawaited(run().then((_) {}, onError: (Object _) {}));
+      }
     }
     return result;
   }
@@ -170,6 +198,11 @@ class UpcomingChecks {
     return hash < 0 ? title : '$title, Season ${key.substring(hash + 1)}';
   }
 }
+
+/// What `main` gives `splitChangedProvider`: the show is asked again by
+/// the checks at once.
+void Function(String entryId) askAgainAfterSplitChange(Ref ref) =>
+    (entryId) => ref.read(upcomingChecksProvider).askAgain(entryId);
 
 /// Seasons the daily check found dropped that the owner gave a status, to
 /// be asked about one at a time (Show & seasons › Announced season dropped).

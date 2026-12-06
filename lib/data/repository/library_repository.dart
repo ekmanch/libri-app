@@ -1,4 +1,5 @@
 import '../lookup/found_split.dart';
+import '../lookup/season_check.dart';
 import '../models/app_settings.dart';
 import '../models/library.dart';
 import '../operations/library_operation.dart';
@@ -36,9 +37,27 @@ abstract class LibraryRepository {
 /// change saved to it, as a change of its own right after ("Save the
 /// split of the seasons of X (anilist)"). Nothing is written for the
 /// split alone, and nothing while [findSplit] is null.
+///
+/// It also tells when an edit moves a show into another split
+/// ([onSplitChanged]), so the season check can ask that show again at
+/// once.
 mixin SavesFoundSplits implements LibraryRepository {
   /// Set by the provider that builds the repository.
   FindSplit? findSplit;
+
+  /// Hears the id of a show an edit just moved into another split, onto
+  /// another TMDB show or another lookup id ([SeasonCheck.splitChange]),
+  /// once the change is applied. Set by the provider that builds the
+  /// repository; null for none.
+  void Function(String entryId)? onSplitChanged;
+
+  /// Call in [apply] once [operation] is applied, with the library
+  /// [before] it.
+  void noteSplitChange(LibraryOperation operation, Library before) {
+    final changed = onSplitChanged;
+    if (changed == null) return;
+    if (SeasonCheck.splitChange(operation, before) case final id?) changed(id);
+  }
 
   /// Call at the end of [apply] with the library [before] the change and
   /// [after] it; returns the library with the splits written. A split

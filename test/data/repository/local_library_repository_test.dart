@@ -118,6 +118,39 @@ void main() {
       return repo;
     }
 
+    test('an edit that changes a show\'s split, TMDB show or lookup id is '
+        'told, and no other change is', () async {
+      final repo = await withShows();
+      final changed = <String>[];
+      repo
+        ..findSplit = null
+        ..onSplitChanged = changed.add;
+      final named = (await repo.load()).entryById('shows/named')!;
+      await repo.apply(UpdateEntry(named.copyWith(title: 'Renamed')));
+      await repo.apply(
+        const SetSeasonStatus('shows/named', 2, EntryStatus.done),
+      );
+      expect(changed, isEmpty);
+      await repo.apply(
+        UpdateEntry(named.copyWith(seasonsFrom: 'tmdb:seasons')),
+      );
+      expect(changed, ['shows/named']);
+      // The same edit again changes nothing.
+      await repo.apply(
+        UpdateEntry(named.copyWith(seasonsFrom: 'tmdb:seasons')),
+      );
+      expect(changed, ['shows/named']);
+      final now = (await repo.load()).entryById('shows/named')!;
+      await repo.apply(UpdateEntry(now.copyWith(tmdb: 'tmdb:tv:9')));
+      await repo.apply(
+        UpdateEntry(now.copyWith(tmdb: 'tmdb:tv:9', source: 'tmdb:tv:8')),
+      );
+      expect(changed, ['shows/named', 'shows/named', 'shows/named']);
+      // Not a movie, which has no seasons to split.
+      await repo.apply(UpdateEntry(mummy.copyWith(source: 'tmdb:movie:1')));
+      expect(changed, hasLength(3));
+    });
+
     test('is written with the next change saved to that entry, and not '
         'before', () async {
       final repo = await withShows();

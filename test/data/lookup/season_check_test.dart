@@ -327,6 +327,141 @@ void main() {
     expect(tomorrow.operations, hasLength(1));
   });
 
+  group('a show whose split just changed is asked again (2026-12-06; the '
+      'desktop\'s `Options::again`)', () {
+    test('an edit that changes the split, the TMDB show or the lookup id '
+        'of a show is one; nothing else is', () {
+      final before = show('watching', EntryStatus.inProgress, seasons: two);
+      final lib = library([
+        before,
+        Entry(
+          id: 'movies/film',
+          type: MediaType.movies,
+          title: 'Film',
+          status: EntryStatus.done,
+          added: DateTime(2026),
+          source: 'tmdb:movie:1',
+        ),
+      ]);
+      String? change(LibraryOperation op) => SeasonCheck.splitChange(op, lib);
+      expect(change(UpdateEntry(before.copyWith(title: 'Renamed'))), isNull);
+      expect(
+        change(UpdateEntry(before.copyWith(seasonsFrom: 'tmdb:group:a'))),
+        before.id,
+      );
+      expect(
+        change(UpdateEntry(before.copyWith(tmdb: 'tmdb:tv:9'))),
+        before.id,
+      );
+      expect(
+        change(UpdateEntry(before.copyWith(source: 'tmdb:tv:other'))),
+        before.id,
+      );
+      // Another operation, a type without seasons, an entry not there.
+      expect(change(SetStatus(before.id, EntryStatus.done)), isNull);
+      expect(
+        change(UpdateEntry(lib.entries.last.copyWith(source: 'tmdb:movie:2'))),
+        isNull,
+      );
+      expect(
+        change(
+          UpdateEntry(
+            before.copyWith(id: 'shows/new', seasonsFrom: 'tmdb:group:a'),
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('later the same day, it alone, and the day stays', () async {
+      setUpCheck();
+      final lib = library([
+        show('watching', EntryStatus.inProgress, seasons: two),
+        show('done', EntryStatus.done, seasons: two),
+      ]);
+      final first = await check.run(lib, now);
+      expect(first.complete, isTrue);
+      expect(fake.calls, hasLength(2));
+      fake.calls.clear();
+      // Nothing to ask again: the day is done.
+      expect((await check.run(lib, now)).complete, isFalse);
+      expect(fake.calls, isEmpty);
+      final again = await check.run(lib, now, again: {'shows/done'});
+      expect(again.complete, isTrue);
+      expect(fake.calls, ['seasons:tmdb:tv:done']);
+      expect(
+        again.operations.whereType<AddSeasons>().single.entryId,
+        'shows/done',
+      );
+      expect(await store.lastRun(), today);
+    });
+
+    test('whatever the share says, with the day\'s check', () async {
+      setUpCheck();
+      final lib = library([
+        show('watching', EntryStatus.inProgress, seasons: two),
+        show('done', EntryStatus.done, seasons: two),
+      ]);
+      await check.run(
+        lib,
+        now,
+        include: (show) => show.id == 'shows/watching',
+        again: {'shows/done'},
+      );
+      expect(fake.calls, ['seasons:tmdb:tv:watching', 'seasons:tmdb:tv:done']);
+      expect(await store.lastRun(), today);
+    });
+
+    test('alone and not as the day\'s check when the day\'s is held back; '
+        'offline it is not complete', () async {
+      setUpCheck();
+      final lib = library([
+        show('watching', EntryStatus.inProgress, seasons: two),
+        show('done', EntryStatus.done, seasons: two),
+      ]);
+      final result = await check.run(
+        lib,
+        now,
+        daily: false,
+        again: {'shows/done'},
+      );
+      expect(result.complete, isTrue);
+      expect(fake.calls, ['seasons:tmdb:tv:done']);
+      expect(await store.lastRun(), isNull, reason: 'the day is still due');
+      // Nothing to ask again and not the day's check: nothing runs.
+      fake.calls.clear();
+      await check.run(lib, now, daily: false);
+      expect(fake.calls, isEmpty);
+
+      setUpCheck(failure: LookupFailure.offline);
+      final offline = await check.run(
+        lib,
+        now,
+        daily: false,
+        again: {'shows/done'},
+      );
+      expect(offline.complete, isFalse);
+    });
+
+    test(
+      'a season missing again the same day is not its second miss',
+      () async {
+        const announced = [...two, Season(season: 3, released: Released(2027))];
+        setUpCheck(seasons: {'tmdb:tv:watching': fetched.sublist(0, 2)});
+        final lib = library([
+          show('watching', EntryStatus.inProgress, seasons: announced),
+        ]);
+        await check.run(lib, now);
+        final again = await check.run(lib, now, again: {'shows/watching'});
+        expect(again.operations.whereType<RemoveSeason>(), isEmpty);
+        expect(await store.missing(), {'shows/watching#3'});
+        // The next day's check is the second.
+        final next = await check.run(lib, now.add(const Duration(days: 1)));
+        expect(next.operations.whereType<RemoveSeason>(), hasLength(1));
+      },
+    );
+  });
+
   test('offline is tried again; no key records the day', () async {
     setUpCheck(failure: LookupFailure.offline);
     final watching = show('want', EntryStatus.done, seasons: two);
