@@ -47,10 +47,16 @@ class AniListSource extends HttpLookupSource {
     AnimeChainStore? chains,
     Uri? baseUrl,
     super.timeout,
+    DateTime Function()? today,
   }) : links = links ?? MemoryAnimeLinkStore(),
        chainStore = chains ?? MemoryAnimeChainStore(),
+       _today = today ?? DateTime.now,
        _baseUrl = baseUrl ?? Uri.https('graphql.anilist.co'),
        super(minGap: const Duration(seconds: 2));
+
+  /// The day a part or a long run is told by ([seasonParts],
+  /// [isLongRun]); the tests set it.
+  final DateTime Function() _today;
 
   /// Where an anime's episode titles and the other splits of its seasons
   /// come from (section 10c); null in a build without TMDB.
@@ -584,8 +590,14 @@ query (\$id: Int, \$page: Int, \$perPage: Int) {
   /// that make one season: TV, TV short and ONA entries, recaps left out,
   /// and consecutive entries ARM maps to the same TVDB season folded into
   /// one (Attack on Titan's Season 3 and Season 3 Part 2; every streaming
-  /// service shows them as one season). A chain with none of those (a
-  /// series made only of OVAs) has its OVAs as seasons, one each.
+  /// service shows them as one season). An entry ARM has no TVDB season
+  /// for yet folds into the season before it when its title names a later
+  /// part ([AniNode.namesLaterPart]) and ARM does map that season, so a
+  /// part just announced is never a season of its own until ARM maps it
+  /// (One Punch Man 3 Part 2, 2026-12-05; the desktop's `season_groups`);
+  /// with ARM out of reach nothing folds, and once ARM maps the entry ARM
+  /// decides. A chain with none of those (a series made only of OVAs) has
+  /// its OVAs as seasons, one each.
   static List<List<AniNode>> seasonGroups(List<AniNode> chain) {
     final entries = [
       for (final node in chain)
@@ -600,11 +612,18 @@ query (\$id: Int, \$page: Int, \$perPage: Int) {
     final groups = <List<AniNode>>[];
     for (final node in entries) {
       final last = groups.lastOrNull;
-      if (last != null &&
+      final sameSeason =
+          last != null &&
           node.tvdb != null &&
           node.tvdbSeason != null &&
           last.first.tvdb == node.tvdb &&
-          last.first.tvdbSeason == node.tvdbSeason) {
+          last.first.tvdbSeason == node.tvdbSeason;
+      final laterPart =
+          last != null &&
+          node.tvdbSeason == null &&
+          last.first.tvdbSeason != null &&
+          node.namesLaterPart;
+      if (last != null && (sameSeason || laterPart)) {
         last.add(node);
       } else {
         groups.add([node]);
@@ -816,7 +835,7 @@ query (\$id: Int, \$page: Int, \$perPage: Int) {
   @override
   Future<List<ComingSeasonPart>> seasonParts(String source) async {
     final chain = await _chain(_parse(source), kept: true);
-    final today = DateTime.now();
+    final today = _today();
     return [
       for (final (i, group) in seasonGroups(chain).indexed)
         if (group.first.start?.isReleasedOn(today) ?? false)
@@ -852,7 +871,7 @@ query (\$id: Int, \$page: Int, \$perPage: Int) {
     final splits = [
       SeasonSplit(
         ids: const [SeasonSplit.anilistId],
-        long: isLongRun(groups, DateTime.now()),
+        long: isLongRun(groups, _today()),
         seasons: chainSpans(chain),
       ),
       if (groups.any((g) => g.length > 1))
@@ -1196,6 +1215,36 @@ class AniNode {
   /// A TV, TV short or ONA entry, or a sequel announced without a format
   /// yet: what [AniListSource.seasonGroups] makes seasons of.
   bool get isSeasonEntry => AniListSource._rankOf(this) < 2 && !isRecap;
+
+  /// Whether a title of the entry (English or romaji) ends by naming a
+  /// later part of a season: "One Punch Man 3 Part 2", "… Cour 2", "… 2nd
+  /// Cour", "… Part II". What folds an entry ARM has no TVDB season for
+  /// yet into the season before it ([AniListSource.seasonGroups]). A
+  /// "Part 5: Golden Wind" in the middle of a title, a "Part 1" and a bare
+  /// "II" do not count (the desktop's `names_later_part`).
+  bool get namesLaterPart {
+    bool part(String w) => w == 'part' || w == 'cour';
+    bool later(String w) =>
+        const {'ii', 'iii', 'iv', '2nd', '3rd', '4th'}.contains(w) ||
+        (RegExp(r'^\d+$').hasMatch(w) &&
+            switch (int.tryParse(w)) {
+              final n? => n >= 2 && n <= 9,
+              null => false,
+            });
+    for (final title in [?english, ?romaji]) {
+      final words = title
+          .toLowerCase()
+          .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      if (words.length < 2) continue;
+      final last = words.last, before = words[words.length - 2];
+      if ((part(before) && later(last)) || (part(last) && later(before))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// A recap entry, by its title; left out of the seasons.
   bool get isRecap => RegExp(

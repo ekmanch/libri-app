@@ -301,6 +301,118 @@ void main() {
     expect(to('graphql.anilist.co'), isEmpty);
   });
 
+  // The desktop's `a_part_arm_does_not_map_yet_folds_by_its_title`.
+  group('a part ARM does not map yet folds by its title (One Punch Man 3 '
+      'Part 2, 2026-12-05)', () {
+    AniNode node(int id, String title, String start, int? season) => AniNode(
+      id: id,
+      format: 'TV',
+      status: season == null ? 'NOT_YET_RELEASED' : 'FINISHED',
+      english: title,
+      start: Released.tryParse(start),
+      episodes: season == null ? null : 12,
+      duration: 24,
+      prequels: const [],
+      sequels: const [],
+      tmdb: season == null ? null : 'tmdb:tv:63926',
+      tvdb: season == null ? null : 293088,
+      tvdbSeason: season,
+    );
+    List<AniNode> chain() => [
+      node(1, 'One-Punch Man', '2015-10-05', 1),
+      node(2, 'One-Punch Man Season 2', '2019-04-10', 2),
+      node(3, 'One-Punch Man Season 3', '2025-10-12', 3),
+      node(4, 'One Punch Man Season 3 Part 2', '2027-01-09', null),
+    ];
+
+    test('it is its season\'s second part, not a season of its own', () {
+      final groups = AniListSource.seasonGroups(chain());
+      expect(groups.map((g) => g.map((n) => n.id)), [
+        [1],
+        [2],
+        [3, 4],
+      ]);
+      expect(AniListSource.chainSeasons(chain()), const [
+        Season(season: 1, released: Released(2015, 10, 5)),
+        Season(season: 2, released: Released(2019, 4, 10)),
+        Season(season: 3, released: Released(2025, 10, 12)),
+      ]);
+    });
+
+    test('a season ARM does not map yet stays a season, and a part ARM puts '
+        'in a season of its own is that season', () {
+      final unmapped = chain()
+        ..[3] = node(4, 'One Punch Man Season 4', '2027-01-09', null);
+      expect(AniListSource.chainSeasons(unmapped), hasLength(4));
+      final mapped = chain()
+        ..[3] = node(4, 'One Punch Man Season 3 Part 2', '2027-01-09', 4);
+      expect(AniListSource.chainSeasons(mapped), hasLength(4));
+    });
+
+    test('with ARM out of reach nothing folds', () {
+      final unmapped = [
+        for (final n in chain())
+          AniNode(
+            id: n.id,
+            format: n.format,
+            status: n.status,
+            english: n.english,
+            start: n.start,
+          ),
+      ];
+      expect(AniListSource.chainSeasons(unmapped), hasLength(4));
+    });
+
+    test('the titles that name a later part, English or romaji', () {
+      const titles = {
+        'One Punch Man Season 3 Part 2': true,
+        'Spy x Family Season 2 Cour 2': true,
+        'Bleach: Sennen Kessen-hen 2nd Cour': true,
+        'Mushoku Tensei Part II': true,
+        'Some Show Part 9': true,
+        "JoJo's Bizarre Adventure Part 5: Golden Wind": false,
+        'Frieren Part 1': false,
+        'Mob Psycho 100 II': false,
+        'Some Show Part 10': false,
+        'Part 2': true,
+        'Part': false,
+      };
+      for (final MapEntry(key: title, value: part) in titles.entries) {
+        expect(
+          node(9, title, '2027-01-09', null).namesLaterPart,
+          part,
+          reason: title,
+        );
+      }
+      // The romaji names it where the English title does not.
+      expect(
+        const AniNode(
+          id: 9,
+          english: 'One-Punch Man',
+          romaji: 'One Punch Man 3 Part 2',
+        ).namesLaterPart,
+        isTrue,
+      );
+      expect(const AniNode(id: 9).namesLaterPart, isFalse);
+    });
+
+    test('a chain kept before the rule is grouped with it when read', () async {
+      final chains = MemoryAnimeChainStore();
+      await chains.write((
+        fetched: DateTime.now(),
+        nodes: [for (final n in chain()) n.toJson()],
+      ));
+      final anilist = source(chains: chains);
+      final splits = await anilist.seasonSplits('anilist:4');
+      expect(to('graphql.anilist.co'), isEmpty);
+      expect(splits!.first.id, SeasonSplit.anilistId);
+      expect(splits.first.count, 3);
+      expect(await anilist.seasonParts('anilist:1'), [
+        (season: 3, part: 2, released: const Released(2027, 1, 9)),
+      ]);
+    });
+  });
+
   test('the parts split: its own seasons and episodes', () async {
     final anilist = source();
     final parts = await anilist.splitSeasons(
