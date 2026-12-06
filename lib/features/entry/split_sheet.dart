@@ -177,6 +177,7 @@ class _SplitSheetState extends State<SplitSheet> {
     Widget row({
       required String label,
       required String detail,
+      String? warning,
       required bool selected,
       required bool automatic,
       required VoidCallback onTap,
@@ -184,7 +185,7 @@ class _SplitSheetState extends State<SplitSheet> {
       return Semantics(
         button: true,
         selected: selected,
-        label: [label, if (automatic) 'automatic', detail].join(', '),
+        label: [label, if (automatic) 'automatic', detail, ?warning].join(', '),
         excludeSemantics: true,
         child: RowInkWell(
           onTap: onTap,
@@ -224,6 +225,18 @@ class _SplitSheetState extends State<SplitSheet> {
                       ),
                       const SizedBox(height: 2),
                       Text(detail, style: muted),
+                      // An episode group left unfinished: an entry kept
+                      // in it never gets a new season.
+                      if (warning != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          warning,
+                          style: muted.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: theme.textTheme.bodyMedium!.color,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -278,6 +291,7 @@ class _SplitSheetState extends State<SplitSheet> {
             row(
               label: split.label,
               detail: split.detail,
+              warning: split.coverage(widget.splits),
               selected: !_byHand && _selected?.id == split.id,
               automatic: split.id == automatic?.id,
               onTap: () => _pick(split),

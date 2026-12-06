@@ -193,6 +193,38 @@ abstract class SeasonSplit with _$SeasonSplit {
     return out;
   }
 
+  /// A TMDB episode group and nothing else: made by TMDB's users, so it
+  /// can be left unfinished ([coverage]).
+  bool get isGroup => ids.every((id) => id.startsWith(tmdbGroupPrefix));
+
+  /// How many episodes the show has, for an episode group to be measured
+  /// against: those of the TMDB show's own season list among [splits] (a
+  /// group is made of its episodes), else of the regular list
+  /// ([regularOf]); null when neither counts any yet.
+  static int? wholeOf(List<SeasonSplit> splits) {
+    final own = splits.where((s) => s.has(tmdbSeasonsId)).firstOrNull;
+    final whole = (own ?? regularOf(splits))?.episodes ?? 0;
+    return whole > 0 ? whole : null;
+  }
+
+  /// Whether this is an episode group that covers fewer episodes than the
+  /// show has among [splits] ([wholeOf]): One Punch Man's "Sagas" has 24
+  /// of 37, its third arc empty and season 3 missing, so an entry kept in
+  /// it never gets a new season (owner's decision, 2026-12-05). Such a
+  /// group is marked in the sheet ([coverage]) and never picked on its own
+  /// ([automatic]).
+  bool isIncomplete(List<SeasonSplit> splits) {
+    if (!isGroup) return false;
+    final whole = wholeOf(splits);
+    return whole != null && episodes < whole;
+  }
+
+  /// "Covers 24 of 37 episodes" for an incomplete group ([isIncomplete]);
+  /// null for any other split.
+  String? coverage(List<SeasonSplit> splits) => isIncomplete(splits)
+      ? 'Covers $episodes of ${wholeOf(splits)} episodes'
+      : null;
+
   /// The split Libri picks on its own (the one marked Automatic; owner's
   /// decision, 2026-11-04): the regular list, AniList's chain with its
   /// parts folded for an anime, else the TMDB show's own seasons, which
@@ -200,18 +232,26 @@ abstract class SeasonSplit with _$SeasonSplit {
   /// a long run ([long]: Hunter x Hunter, One Piece), which streaming
   /// services show by story arc, so it takes one season per arc when the
   /// sources have one, the coarsest of several (the Story Arcs group of
-  /// six for Hunter x Hunter, not the Japanese one of nine). The first of
-  /// [splits] when there is no regular list.
+  /// six for Hunter x Hunter, not the Japanese one of nine). Never an
+  /// episode group that covers fewer episodes than the show has
+  /// ([isIncomplete]). With no regular list, the first of [splits] that
+  /// is complete, else the first.
   static SeasonSplit? automatic(List<SeasonSplit> splits) {
     final regular = regularOf(splits);
     if (regular?.long ?? false) {
       SeasonSplit? arcs;
       for (final s in splits) {
-        if (s.arcs && (arcs == null || s.count < arcs.count)) arcs = s;
+        if (s.arcs &&
+            !s.isIncomplete(splits) &&
+            (arcs == null || s.count < arcs.count)) {
+          arcs = s;
+        }
       }
       if (arcs != null) return arcs;
     }
-    return regular ?? splits.firstOrNull;
+    return regular ??
+        splits.where((s) => !s.isIncomplete(splits)).firstOrNull ??
+        splits.firstOrNull;
   }
 
   /// The regular list among [splits]: AniList's chain, else the TMDB

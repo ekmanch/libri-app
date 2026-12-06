@@ -166,6 +166,74 @@ void main() {
       expect(SeasonSplit.automatic([three, absolute]), three);
     });
 
+    // One Punch Man's "Sagas": 24 of the show's 37 episodes, its third
+    // arc empty and season 3 missing (owner's decision, 2026-12-05).
+    test('an episode group that covers fewer episodes than the show has is '
+        'marked and never picked', () {
+      const chain = SeasonSplit(
+        ids: [SeasonSplit.anilistId],
+        seasons: [
+          SeasonSpan(season: 1, episodes: 12),
+          SeasonSpan(season: 2, episodes: 12),
+          SeasonSpan(season: 3, episodes: 12),
+        ],
+      );
+      const list = SeasonSplit(
+        ids: [SeasonSplit.tmdbSeasonsId],
+        seasons: [
+          SeasonSpan(season: 1, episodes: 12),
+          SeasonSpan(season: 2, episodes: 12),
+          SeasonSpan(season: 3, episodes: 13),
+        ],
+      );
+      const sagas = SeasonSplit(
+        ids: ['tmdb:group:sagas'],
+        arcs: true,
+        seasons: [
+          SeasonSpan(season: 1, name: 'Introduction', episodes: 4),
+          SeasonSpan(season: 2, name: 'Hero Association', episodes: 20),
+        ],
+      );
+      const whole = SeasonSplit(
+        ids: ['tmdb:group:whole'],
+        arcs: true,
+        seasons: [
+          SeasonSpan(season: 1, episodes: 19),
+          SeasonSpan(season: 2, episodes: 19),
+        ],
+      );
+      const all = [chain, list, sagas, whole];
+      // Measured against the TMDB show's own list, whose episodes a
+      // group is made of; else against the regular list.
+      expect(SeasonSplit.wholeOf(all), 37);
+      expect(SeasonSplit.wholeOf([chain, sagas]), 36);
+      expect(sagas.isIncomplete(all), isTrue);
+      expect(sagas.coverage(all), 'Covers 24 of 37 episodes');
+      expect(sagas.coverage([chain, sagas]), 'Covers 24 of 36 episodes');
+      expect(whole.coverage(all), isNull);
+      // Only a group is measured: AniList's list of 36 is not.
+      expect(chain.coverage(all), isNull);
+      expect(list.coverage(all), isNull);
+      // Nothing to measure against: no count yet, or no regular list.
+      expect(sagas.coverage([sagas, whole]), isNull);
+      expect(
+        sagas.coverage([
+          const SeasonSplit(
+            ids: [SeasonSplit.anilistId],
+            seasons: [SeasonSpan(season: 1)],
+          ),
+          sagas,
+        ]),
+        isNull,
+      );
+
+      // A long run takes the coarsest arcs split that is whole.
+      final longList = list.copyWith(long: true);
+      expect(SeasonSplit.automatic([longList, sagas, whole]), whole);
+      expect(SeasonSplit.automatic([longList, sagas]), longList);
+      expect(SeasonSplit.automatic([chain, list, sagas]), chain);
+    });
+
     test('a long run without arcs keeps its regular list', () {
       expect(SeasonSplit.automatic([long, three]), long);
       expect(SeasonSplit.automatic([long]), long);

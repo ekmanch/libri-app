@@ -2323,6 +2323,39 @@ void main() {
       await scrollTo(tester, find.text('Season 1'));
       expect(find.text('Journey'), findsNothing);
     });
+
+    testWidgets('an episode group that covers fewer episodes than the show '
+        'has says so (owner\'s decision, 2026-12-05)', (tester) async {
+      // As One Punch Man's "Sagas": an arc left empty, a season missing.
+      final unfinished = arcs.copyWith(
+        ids: ['tmdb:group:sagas'],
+        seasons: arcs.seasons.sublist(0, 2),
+      );
+      final fake = FakeLookupSource(
+        splitsBySource: {
+          'anilist:154587': [...frierenSplits, unfinished, arcs],
+        },
+      );
+      final frieren = loadFixture().entryById(frierenId)!;
+      await pumpApp(
+        tester,
+        EntryFormScreen.edit(frieren),
+        lookupOverrides: fakeLookupOverrides(source: fake),
+      );
+      await openField(tester);
+      expect(find.text('Covers 28 of 38 episodes'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+          '2 seasons, one per arc, Journey, Exam, Covers 28 of 38 episodes',
+        ),
+        findsOneWidget,
+      );
+      // The whole group beside it carries no such line.
+      expect(
+        find.bySemanticsLabel('3 seasons, one per arc, Journey, Exam, North'),
+        findsOneWidget,
+      );
+    });
   });
 
   group('TMDB show field', () {
