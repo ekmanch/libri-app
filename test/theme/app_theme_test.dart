@@ -255,7 +255,8 @@ void main() {
     expect(theme.colorScheme.primaryContainer, SeasonalAccents.halloween);
     final accent = theme.extension<AccentColors>()!;
     expect(accent.accent, SeasonalAccents.halloween);
-    expect(accent.onAccent, const Color(0xFF17181B));
+    // One dark ink: the same as on a picked Soft or Pastel accent.
+    expect(accent.onAccent, const Color(0xFF1F2328));
     expect(accent.link, SeasonalAccents.halloween);
     expect(accent.selection, LibraryColors.light.selectedFill);
     expect(accent.onSelection, const Color(0xFF17181B));

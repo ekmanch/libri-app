@@ -834,8 +834,8 @@ ThemeData buildTheme({
   final outline = isDark ? const Color(0xFF3A3E44) : const Color(0xFFD5D9DE);
   final text = isDark ? const Color(0xFFEEF0F2) : const Color(0xFF17181B);
   final picked = accentFor(accent, brightness);
-  // A seasonal color keeps the dark text it always had on it.
-  final onSeasonal = isDark ? const Color(0xFF131416) : const Color(0xFF17181B);
+  // On a seasonal color: the same dark ink as on a picked accent.
+  final onSeasonal = isDark ? _onAccentDark : _onAccentLight;
   final accents = seasonal != null
       ? AccentColors.solid(
           seasonal,
