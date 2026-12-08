@@ -83,9 +83,10 @@ class TypeKicker extends StatelessWidget {
 
 /// [label] as a span whose leading "#" is in the theme's tag-hash color
 /// (mid gray on light, the text's own color on dark). A label without one
-/// comes back whole.
-TextSpan tagLabelSpan(BuildContext context, String label) {
-  final hash = LibraryColors.of(context).tagHash;
+/// comes back whole. On a filled chip pass [hash], the color of the words on
+/// the fill, so the "#" is not left gray there.
+TextSpan tagLabelSpan(BuildContext context, String label, {Color? hash}) {
+  hash ??= LibraryColors.of(context).tagHash;
   if (hash == null || !label.startsWith('#')) return TextSpan(text: label);
   return TextSpan(
     children: [

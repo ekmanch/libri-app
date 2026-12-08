@@ -206,11 +206,22 @@ class SearchTagRow extends StatelessWidget {
                             Text.rich(
                               TextSpan(
                                 children: [
-                                  tagLabelSpan(context, tag.label),
+                                  // On the picked chip the "#" and the
+                                  // count are in the selection's color
+                                  // too: white on a light Vivid pick.
+                                  tagLabelSpan(
+                                    context,
+                                    tag.label,
+                                    hash: tag.picked
+                                        ? AccentColors.of(context).onSelection
+                                        : null,
+                                  ),
                                   TextSpan(
                                     text: '  ${tag.count}',
                                     style: TextStyle(
-                                      color: colors.muted,
+                                      color: tag.picked
+                                          ? AccentColors.of(context).onSelection
+                                          : colors.muted,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
