@@ -65,17 +65,16 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final accents = AccentColors.of(context);
     final foreground = selected
-        ? theme.colorScheme.onSurface
+        ? accents.onSelection
         : theme.colorScheme.onSurfaceVariant;
     return Semantics(
       button: true,
       selected: selected,
       child: Material(
-        // Neutral gray on dark, the accent's tint on light.
-        color: selected
-            ? AccentColors.of(context).selection
-            : Colors.transparent,
+        // Neutral gray on dark, the accent on light.
+        color: selected ? accents.selection : Colors.transparent,
         shape: const StadiumBorder(),
         child: InkWell(
           onTap: onTap,
@@ -104,7 +103,7 @@ class _NavItem extends StatelessWidget {
 }
 
 /// The round accent "+" button to the right of the navigation pill: the
-/// accent on dark, its tint under a dark plus on light, with the same shadow.
+/// accent under a plus in the color for it, with the same shadow in both themes.
 class AddButton extends StatelessWidget {
   const AddButton({super.key, required this.label, required this.onPressed});
 

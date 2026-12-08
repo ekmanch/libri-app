@@ -10,7 +10,7 @@ class RadioMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AccentColors.of(context).strongTint;
+    final accent = AccentColors.of(context).accent;
     final colors = LibraryColors.of(context);
     return Container(
       width: 22,

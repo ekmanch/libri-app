@@ -19,7 +19,7 @@ import 'entry_view.dart';
 class DisplayPreferences {
   const DisplayPreferences({
     this.themeMode = ThemeMode.dark,
-    this.accent = Accents.defaultAccent,
+    this.accent = AccentPick.defaultPick,
     this.viewByType = const {},
     this.musicViewByTab = const {},
     this.comingSoonView = EntryView.text,
@@ -41,7 +41,7 @@ class DisplayPreferences {
   });
 
   final ThemeMode themeMode;
-  final AccentOption accent;
+  final AccentPick accent;
 
   /// View per type; missing means [EntryView.text]. Music is remembered
   /// per tab instead, in [musicViewByTab].
@@ -152,7 +152,7 @@ class DisplayPreferences {
 
   DisplayPreferences copyWith({
     ThemeMode? themeMode,
-    AccentOption? accent,
+    AccentPick? accent,
     Map<MediaType, EntryView>? viewByType,
     Map<MusicTab, EntryView>? musicViewByTab,
     EntryView? comingSoonView,
@@ -260,10 +260,9 @@ class DisplayPreferences {
 
     return DisplayPreferences(
       themeMode: byName(ThemeMode.values, json['theme']) ?? defaults.themeMode,
-      accent: switch (json['accent']) {
-        final String id => Accents.byId(id) ?? defaults.accent,
-        _ => defaults.accent,
-      },
+      // An id of the older picker becomes its closest color here, and is
+      // written back in the new form on the next save.
+      accent: AccentPick.fromId(json['accent']),
       viewByType: mapOf(json['view'], MediaType.values, EntryView.values),
       musicViewByTab: mapOf(
         json['music_view'],
@@ -409,7 +408,7 @@ class DisplayPreferencesNotifier extends Notifier<DisplayPreferences> {
   /// Swaps in a whole set of preferences, e.g. in tests.
   void replace(DisplayPreferences prefs) => state = prefs;
 
-  void setAccent(AccentOption accent) => state = state.copyWith(accent: accent);
+  void setAccent(AccentPick accent) => state = state.copyWith(accent: accent);
 
   void setView(MediaType type, EntryView view) =>
       state = state.copyWith(viewByType: {...state.viewByType, type: view});

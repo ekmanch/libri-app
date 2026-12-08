@@ -6,9 +6,8 @@ import 'app_icons.dart';
 /// The tick box in lists of things to tick: square (Library › Add to plan;
 /// Library › Series page: choose what to show) or, with [round], a disc (a
 /// plan's items, Library › Filter: all Authors). Ticked, it is the accent
-/// with a check; empty, an outline. On light the ticked box is the accent at
-/// half strength with a dark check, the empty one white with a hairline, and
-/// both are raised by a small shadow ([AccentColors]).
+/// with a check; empty, an outline. On light the empty one is white with a
+/// hairline, and both are raised by a small shadow ([AccentColors]).
 class CheckBoxMark extends StatelessWidget {
   const CheckBoxMark({
     super.key,
@@ -28,11 +27,11 @@ class CheckBoxMark extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: checked ? accent.tick : accent.boxFill,
+        color: checked ? accent.accent : accent.boxFill,
         shape: round ? BoxShape.circle : BoxShape.rectangle,
         borderRadius: round ? null : BorderRadius.circular(size * 0.29),
         border: checked
-            ? Border.all(color: accent.tick, width: accent.boxBorder.width)
+            ? Border.all(color: accent.accent, width: accent.boxBorder.width)
             : Border.fromBorderSide(accent.boxBorder),
         boxShadow: accent.tickShadow,
       ),
@@ -40,7 +39,7 @@ class CheckBoxMark extends StatelessWidget {
           ? StrokeIcon(
               AppIcons.check,
               size: round ? size * 14 / 24 : size * 0.6,
-              color: accent.onTick,
+              color: accent.onAccent,
             )
           : null,
     );

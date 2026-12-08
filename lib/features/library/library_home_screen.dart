@@ -396,7 +396,7 @@ class _LibraryHomeScreenState extends ConsumerState<LibraryHomeScreen> {
               ),
             if (instead != null)
               RefreshIndicator(
-                color: AccentColors.of(context).strongTint,
+                color: AccentColors.of(context).accent,
                 onRefresh: _refresh,
                 child: instead,
               ),
@@ -486,7 +486,7 @@ class _LibraryHomeScreenState extends ConsumerState<LibraryHomeScreen> {
     final gestures = MediaQuery.systemGestureInsetsOf(context);
     final top = _HeaderSpace(_headerHeight);
     return RefreshIndicator(
-      color: AccentColors.of(context).strongTint,
+      color: AccentColors.of(context).accent,
       onRefresh: _refresh,
       // The lists are one scroll view further in, inside the pages.
       notificationPredicate: (notification) => notification.depth == 1,

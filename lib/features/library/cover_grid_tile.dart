@@ -93,7 +93,7 @@ class CoverGridTile extends StatelessWidget {
                         child: StrokeIcon(
                           AppIcons.check,
                           size: 14,
-                          color: AccentColors.of(context).strongTint,
+                          color: AccentColors.of(context).accent,
                           semanticLabel: 'Done',
                         ),
                       ),

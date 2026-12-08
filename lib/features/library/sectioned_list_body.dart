@@ -526,7 +526,7 @@ class _SectionedListBodyState<T> extends State<SectionedListBody<T>> {
           fontSize: 11,
           fontWeight: FontWeight.w700,
           letterSpacing: 0,
-          color: current ? theme.colorScheme.onSurface : colors.muted,
+          color: current ? AccentColors.of(context).onSelection : colors.muted,
         ),
       ),
     );

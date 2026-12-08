@@ -31,7 +31,7 @@ class LookupNotice extends StatelessWidget {
               height: 20,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: AccentColors.of(context).strongTint,
+                color: AccentColors.of(context).accent,
               ),
             ),
             const SizedBox(height: 12),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/models/app_settings.dart';
@@ -23,12 +24,29 @@ void main() {
     expect(find.text('PREVIEW'), findsOneWidget);
     expect(find.text('THEME'), findsOneWidget);
     expect(find.text('ACCENT COLOR'), findsOneWidget);
-    expect(find.text('Vivid'), findsOneWidget);
-    expect(find.text('Pastel'), findsOneWidget);
     expect(isSelected(tester, find.text('Dark')), isTrue);
-    expect(isSelected(tester, find.bySemanticsLabel('Hot pink')), isTrue);
-    // The two Blues and Greens are told apart by their group.
-    expect(find.bySemanticsLabel('Blue'), findsNWidgets(2));
+    // One row of seven colors, the strengths, and Mono apart from them.
+    for (final name in [
+      'Mauve',
+      'Rose',
+      'Peach',
+      'Beige',
+      'Green',
+      'Teal',
+      'Blue',
+      'Mono',
+    ]) {
+      expect(find.bySemanticsLabel(name), findsOneWidget, reason: name);
+    }
+    expect(find.text('Strength'), findsOneWidget);
+    expect(find.text('Gray, no color'), findsOneWidget);
+    expect(isSelected(tester, find.text('Pastel')), isTrue);
+    expect(isSelected(tester, find.bySemanticsLabel('Green')), isTrue);
+    expect(isSelected(tester, find.bySemanticsLabel('Mono')), isFalse);
+    expect(
+      find.text('Soft and Pastel look the same in the dark theme.'),
+      findsOneWidget,
+    );
     // The list is lazy, so scroll to the rest.
     await tester.scrollUntilVisible(find.text('GAMES'), 150);
     expect(find.text('PLANS'), findsOneWidget);
@@ -53,10 +71,12 @@ void main() {
 
       await tester.tap(find.bySemanticsLabel('Mauve'));
       await tester.pumpAndSettle();
-      expect(prefs().accent.name, 'Mauve');
-      expect(prefs().accent.group, AccentGroup.pastel);
+      expect(
+        prefs().accent,
+        const AccentPick(AccentHue.mauve, AccentStrength.pastel),
+      );
       expect(isSelected(tester, find.bySemanticsLabel('Mauve')), isTrue);
-      expect(isSelected(tester, find.bySemanticsLabel('Hot pink')), isFalse);
+      expect(isSelected(tester, find.bySemanticsLabel('Green')), isFalse);
 
       expect(find.textContaining('plain checklist'), findsOneWidget);
       await tester.tap(find.byType(Switch).first);
@@ -97,7 +117,7 @@ void main() {
     final container = await pumpApp(tester, const SettingsScreen());
     Future<AppSettings> settings() =>
         container.read(libraryRepositoryProvider).loadSettings();
-    await tester.scrollUntilVisible(find.text('BOOKS'), 150);
+    await tester.scrollUntilVisible(find.text('Languages you read'), 150);
     expect(find.text('Languages you read'), findsOneWidget);
     expect(find.text(SettingsScreen.languagesHelp), findsOneWidget);
     // The fake phone speaks Swedish and English.
@@ -210,5 +230,156 @@ void main() {
     );
     await tester.scrollUntilVisible(find.text('Version 0.1.0'), 200);
     expect(tester.takeException(), isNull);
+  });
+
+  group('the accent picker', () {
+    const green = Color(0xFFA6E3A1);
+
+    // Settings under a theme that follows the preferences, as the app's is.
+    Future<ProviderContainer> pumpSettings(WidgetTester tester) => pumpApp(
+      tester,
+      Consumer(
+        builder: (context, ref, _) {
+          final prefs = ref.watch(displayPreferencesProvider);
+          return Theme(
+            data: buildTheme(
+              brightness: prefs.themeMode == ThemeMode.light
+                  ? Brightness.light
+                  : Brightness.dark,
+              accent: prefs.accent,
+            ),
+            child: const SettingsScreen(),
+          );
+        },
+      ),
+    );
+    Finder swatch(String label) => find.bySemanticsLabel(label);
+    Color discOf(WidgetTester tester, String label) {
+      final discs = tester
+          .widgetList<Container>(
+            find.descendant(
+              of: swatch(label),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .where((d) => d.color != null);
+      return discs.single.color!;
+    }
+
+    testWidgets('a strength changes the pick, the names and the swatches', (
+      tester,
+    ) async {
+      final container = await pumpSettings(tester);
+      AccentPick pick() => container.read(displayPreferencesProvider).accent;
+      expect(discOf(tester, 'Green'), green);
+      expect(discOf(tester, 'Peach'), const Color(0xFFFBC19D));
+
+      await tester.tap(find.text('Vivid'));
+      await tester.pumpAndSettle();
+      expect(pick(), const AccentPick(AccentHue.green, AccentStrength.vivid));
+      for (final name in ['Violet', 'Pink', 'Amber', 'Gold']) {
+        expect(swatch(name), findsOneWidget, reason: name);
+      }
+      expect(swatch('Mauve'), findsNothing);
+      expect(discOf(tester, 'Green'), const Color(0xFF6DC284));
+      expect(discOf(tester, 'Amber'), const Color(0xFFF6AD55));
+      expect(isSelected(tester, swatch('Green')), isTrue);
+
+      await tester.tap(swatch('Amber'));
+      await tester.pumpAndSettle();
+      expect(pick(), const AccentPick(AccentHue.peach, AccentStrength.vivid));
+
+      // Dark shows Soft as its Pastel.
+      await tester.tap(find.text('Soft'));
+      await tester.pumpAndSettle();
+      expect(pick(), const AccentPick(AccentHue.peach, AccentStrength.soft));
+      expect(discOf(tester, 'Peach'), const Color(0xFFFBC19D));
+    });
+
+    testWidgets('the picked swatch has the ring and a check in the color for '
+        'the accent', (tester) async {
+      await pumpSettings(tester);
+      final theme = Theme.of(tester.element(swatch('Green')));
+      Color ringOf(String label) =>
+          (tester
+                      .widgetList<Container>(
+                        find.descendant(
+                          of: swatch(label),
+                          matching: find.byType(Container),
+                        ),
+                      )
+                      .first
+                      .decoration!
+                  as BoxDecoration)
+              .border!
+              .top
+              .color;
+      expect(ringOf('Green'), theme.colorScheme.onSurface);
+      expect(ringOf('Blue'), Colors.transparent);
+      final check = tester.widget<StrokeIcon>(
+        find.descendant(of: swatch('Green'), matching: find.byType(StrokeIcon)),
+      );
+      expect(check.color, const Color(0xFF131416));
+      expect(
+        find.descendant(of: swatch('Blue'), matching: find.byType(StrokeIcon)),
+        findsNothing,
+      );
+    });
+
+    testWidgets('Mono is one choice with no strength: the control then only '
+        'changes what the row shows', (tester) async {
+      final container = await pumpSettings(tester);
+      AccentPick pick() => container.read(displayPreferencesProvider).accent;
+      await tester.tap(swatch('Mono'));
+      await tester.pumpAndSettle();
+      expect(pick(), AccentPick.mono);
+      expect(isSelected(tester, swatch('Mono')), isTrue);
+      expect(isSelected(tester, swatch('Green')), isFalse);
+      expect(discOf(tester, 'Mono'), const Color(0xFF8E8E8E));
+      expect(
+        Theme.of(tester.element(swatch('Mono'))).colorScheme.primary,
+        const Color(0xFF8E8E8E),
+      );
+
+      await tester.tap(find.text('Vivid'));
+      await tester.pumpAndSettle();
+      expect(pick(), AccentPick.mono);
+      expect(isSelected(tester, find.text('Vivid')), isTrue);
+      expect(swatch('Violet'), findsOneWidget);
+
+      await tester.tap(swatch('Violet'));
+      await tester.pumpAndSettle();
+      expect(pick(), const AccentPick(AccentHue.mauve, AccentStrength.vivid));
+      expect(isSelected(tester, swatch('Mono')), isFalse);
+    });
+
+    testWidgets('light shows the light values and no help line; every '
+        'swatch is a 48 dp target', (tester) async {
+      final container = await pumpSettings(tester);
+      container
+          .read(displayPreferencesProvider.notifier)
+          .setThemeMode(ThemeMode.light);
+      await tester.pumpAndSettle();
+      expect(discOf(tester, 'Green'), const Color(0xFFBCECC8));
+      expect(discOf(tester, 'Mono'), const Color(0xFFC6C6C6));
+      expect(find.textContaining('look the same'), findsNothing);
+      await tester.tap(find.text('Soft'));
+      await tester.pumpAndSettle();
+      expect(discOf(tester, 'Green'), const Color(0xFFDBF5E2));
+      await tester.tap(find.text('Vivid'));
+      await tester.pumpAndSettle();
+      expect(discOf(tester, 'Green'), const Color(0xFF48B264));
+      final check = tester.widget<StrokeIcon>(
+        find.descendant(of: swatch('Green'), matching: find.byType(StrokeIcon)),
+      );
+      expect(check.color, const Color(0xFFFFFFFF));
+      for (final name in ['Violet', 'Blue', 'Mono']) {
+        final size = tester.getSize(swatch(name));
+        expect(size.width, greaterThanOrEqualTo(48), reason: name);
+        expect(size.height, greaterThanOrEqualTo(48), reason: name);
+      }
+    });
   });
 }

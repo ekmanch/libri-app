@@ -92,7 +92,7 @@ class CoverChoice extends StatelessWidget {
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(10),
                                 color: badgeAccent
-                                    ? accent.tick
+                                    ? accent.accent
                                     : colors.coverBadge,
                               ),
                               child: Text(
@@ -104,7 +104,7 @@ class CoverChoice extends StatelessWidget {
                                   letterSpacing: 0,
                                   fontWeight: FontWeight.w700,
                                   color: badgeAccent
-                                      ? accent.onTick
+                                      ? accent.onAccent
                                       : theme.colorScheme.onSurface,
                                 ),
                               ),

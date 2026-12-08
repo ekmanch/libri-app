@@ -57,6 +57,7 @@ import 'package:library_app/features/library/library_filter_provider.dart';
 import 'package:library_app/features/library/library_sort.dart';
 import 'package:library_app/features/plans/plan_entry_sheet.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
+import 'package:library_app/theme/app_theme.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/just_released.dart';
 import 'package:library_app/features/library/just_released_card.dart';
@@ -3312,6 +3313,52 @@ void main() {
       tester.element(find.text('Library').first),
     );
   }
+
+  // Library › Movies and Settings under three accent picks, in both themes
+  // (the accent rework of 2026-12-08): Pastel Green, the default; Vivid
+  // Amber, the one pick with white on the accent in light; and Mono.
+  testWidgets('accent picks in dark and light', (tester) async {
+    seasonClock = () => homeDay;
+    addTearDown(() => seasonClock = DateTime.now);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...fakeLookupOverrides(),
+          libraryRepositoryProvider.overrideWithValue(
+            FixtureLibraryRepository(),
+          ),
+        ],
+        child: RepaintBoundary(key: _root, child: const LibraryApp()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final preferences = ProviderScope.containerOf(
+      tester.element(find.text('Library').first),
+    ).read(displayPreferencesProvider.notifier);
+    const picks = {
+      'pastel-green': AccentPick(AccentHue.green, AccentStrength.pastel),
+      'vivid-amber': AccentPick(AccentHue.peach, AccentStrength.vivid),
+      'mono': AccentPick.mono,
+    };
+    await pickChip(tester, 'Movies');
+    await waitForImages(tester, count: 3);
+    for (final MapEntry(key: name, value: pick) in picks.entries) {
+      preferences.setAccent(pick);
+      for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+        preferences.setThemeMode(mode);
+        await tester.pumpAndSettle();
+        await capture(tester, 'accent-$name-${mode.name}-movies');
+        await tester.tap(find.byTooltip('Settings'));
+        await tester.pumpAndSettle();
+        await capture(tester, 'accent-$name-${mode.name}-settings');
+        await tester.tap(find.byTooltip('Back'));
+        await tester.pumpAndSettle();
+      }
+    }
+    preferences.setThemeMode(ThemeMode.dark);
+    preferences.setAccent(AccentPick.defaultPick);
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('token expires soon warning in dark and light', (tester) async {
     // Six days left, as the artboard's default variant.

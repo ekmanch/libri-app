@@ -4,25 +4,27 @@
 // docs/DESIGN.md. Widgets read colors from Theme.of(context) or from
 // LibraryColors.of(context), never from literals.
 //
-// Accent mapping. The stored accent is one of [Accents]; each has a value
-// for the dark themes ([AccentOption.fill]) and one for the light theme
-// ([AccentOption.light]).
+// Accent mapping. The stored accent is one [AccentPick]: a color at a
+// strength, or Mono. [accentFor] is the one place that turns a pick and a
+// theme into the accent and the color of what is drawn on it; the desktop
+// app (`libri-kde`) has the same table, keep them identical.
 //
-// Dark: the accent is a fill, a text color and an icon color alike.
+// One color everywhere: the "+" button, main buttons, chosen chips, the
+// picked rating, progress bars and spinners, the line under the selected
+// tab, radios, check marks, ticked boxes, status dots, a switch that is on,
+// focus outlines and selection rings are all [AccentColors.accent], and
+// text and icons on it are [AccentColors.onAccent].
 //
-// Light (the Library "Light theme, the rule" note): colors are fills, text
-// is neutral. The light accent is used at four strengths, all worked out
-// from that one color in [AccentColors]: full for focus outlines and
-// selection rings alone, the strong tint (55 % on white) for small marks
-// and thin fills, half on white for a ticked box, a fifth on white (the
-// tint) for selections, main buttons and a switch that is on. Links and
-// icons that wear the accent on dark are dark gray.
+// Dark: the accent is a text color and an icon color too. Light (the
+// Library "Light theme, the rule" note): colors are fills, text is neutral,
+// so links and icons that wear the accent on dark are dark gray
+// ([AccentColors.link]), and a selection that is gray on dark is the accent
+// ([AccentColors.selection]).
 // In Material terms:
-//   colorScheme.primary          = the accent at full strength
-//   colorScheme.primaryContainer = the accent on dark, its tint on light
+//   colorScheme.primary and primaryContainer     = the accent
+//   colorScheme.onPrimary and onPrimaryContainer = the color on it
 // Text and icons never read colorScheme.primary; they read
-// AccentColors.of(context).link, and a bar, an underline, a radio, a check
-// mark or a status dot reads AccentColors.of(context).strongTint.
+// AccentColors.of(context).link.
 //
 // One font is bundled: Figtree (Regular, Italic, Medium, SemiBold, Bold,
 // ExtraBold) in assets/fonts/, declared in pubspec.yaml. Titles are the
@@ -32,137 +34,221 @@ import 'package:flutter/material.dart';
 
 import '../data/models/media_type.dart';
 
-enum AccentGroup { vivid, pastel }
+/// How strong the accent is (Settings › Accent color, "Strength").
+enum AccentStrength {
+  soft('Soft'),
+  pastel('Pastel'),
+  vivid('Vivid');
 
-/// One selectable accent color: [fill] in the dark themes, [light] in the
-/// light theme (Settings, "Accent colors in the light theme"). The stored
-/// setting is the same on both.
-class AccentOption {
-  const AccentOption(this.group, this.name, this.fill, this.light);
-
-  final AccentGroup group;
-  final String name;
-  final Color fill;
-  final Color light;
-
-  /// The accent as the theme with [brightness] shows it.
-  Color of(Brightness brightness) =>
-      brightness == Brightness.dark ? fill : light;
-
-  /// Stable id for device preferences, e.g. `vivid/Hot pink`. Names repeat
-  /// across groups (Blue, Green), so the group is part of it.
-  String get id => '${group.name}/$name';
+  const AccentStrength(this.label);
+  final String label;
 }
 
-class Accents {
-  static const hotPink = AccentOption(
-    AccentGroup.vivid,
-    'Hot pink',
-    Color(0xFFFF7AB6),
-    Color(0xFFF74F9E),
+/// The seven accent colors, in the picker's order. A color has two names:
+/// [label] at Soft and Pastel, [vividLabel] at Vivid.
+enum AccentHue {
+  mauve('Mauve', 'Violet'),
+  rose('Rose', 'Pink'),
+  peach('Peach', 'Amber'),
+  beige('Beige', 'Gold'),
+  green('Green', 'Green'),
+  teal('Teal', 'Teal'),
+  blue('Blue', 'Blue');
+
+  const AccentHue(this.label, this.vividLabel);
+  final String label;
+  final String vividLabel;
+
+  String labelAt(AccentStrength strength) =>
+      strength == AccentStrength.vivid ? vividLabel : label;
+}
+
+/// The accent chosen in Settings: one of the [AccentHue]s at a strength, or
+/// Mono (gray, no color). One choice, shared by both themes.
+@immutable
+class AccentPick {
+  const AccentPick(AccentHue this.hue, this.strength);
+  const AccentPick._mono() : hue = null, strength = AccentStrength.pastel;
+
+  static const mono = AccentPick._mono();
+
+  /// The default for a new install, and for a stored value nobody knows.
+  static const defaultPick = AccentPick(AccentHue.green, AccentStrength.pastel);
+
+  /// Null for Mono.
+  final AccentHue? hue;
+
+  /// Means nothing for Mono, which has one value per theme.
+  final AccentStrength strength;
+
+  bool get isMono => hue == null;
+
+  /// Stable id for device preferences: `pastel-green`, `vivid-peach`,
+  /// `mono`. The hue is stored under its Soft and Pastel name.
+  String get id => switch (hue) {
+    null => 'mono',
+    final hue => '${strength.name}-${hue.name}',
+  };
+
+  /// Reads [id]. An id of the older picker (`vivid/Hot pink`,
+  /// `pastel/Sky`: fifteen colors in a Vivid and a Pastel group) becomes
+  /// the Pastel strength of the closest color. Anything else is
+  /// [defaultPick].
+  static AccentPick fromId(Object? id) {
+    if (id is! String) return defaultPick;
+    if (id == 'mono') return mono;
+    final dash = id.indexOf('-');
+    if (dash > 0) {
+      for (final strength in AccentStrength.values) {
+        if (strength.name != id.substring(0, dash)) continue;
+        for (final hue in AccentHue.values) {
+          if (hue.name == id.substring(dash + 1)) {
+            return AccentPick(hue, strength);
+          }
+        }
+      }
+    }
+    final slash = id.indexOf('/');
+    final legacy = slash < 0 ? null : _legacyHues[id.substring(slash + 1)];
+    return legacy == null
+        ? defaultPick
+        : AccentPick(legacy, AccentStrength.pastel);
+  }
+
+  static const _legacyHues = {
+    'Violet': AccentHue.mauve,
+    'Mauve': AccentHue.mauve,
+    'Lavender': AccentHue.mauve,
+    'Hot pink': AccentHue.rose,
+    'Pink': AccentHue.rose,
+    'Flamingo': AccentHue.rose,
+    'Rosewater': AccentHue.rose,
+    'Red': AccentHue.rose,
+    'Peach': AccentHue.peach,
+    'Amber': AccentHue.peach,
+    'Beige': AccentHue.beige,
+    'Green': AccentHue.green,
+    'Sky': AccentHue.teal,
+    'Teal': AccentHue.teal,
+    'Blue': AccentHue.blue,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is AccentPick &&
+      other.hue == hue &&
+      (hue == null || other.strength == strength);
+
+  @override
+  int get hashCode => hue == null ? 0 : Object.hash(hue, strength);
+
+  @override
+  String toString() => 'AccentPick($id)';
+}
+
+/// One accent color's values: the three light strengths, and the two the
+/// dark theme has.
+class _HueValues {
+  const _HueValues(
+    this.lightSoft,
+    this.lightPastel,
+    this.lightVivid,
+    this.darkPastel,
+    this.darkVivid,
   );
 
-  static const vivid = <AccentOption>[
-    AccentOption(
-      AccentGroup.vivid,
-      'Violet',
-      Color(0xFFA78BFA),
-      Color(0xFF8B5CF6),
-    ),
-    hotPink,
-    AccentOption(
-      AccentGroup.vivid,
-      'Amber',
-      Color(0xFFF2B544),
-      Color(0xFFFFB300),
-    ),
-    AccentOption(
-      AccentGroup.vivid,
-      'Green',
-      Color(0xFF5EE08A),
-      Color(0xFF34C759),
-    ),
-    AccentOption(
-      AccentGroup.vivid,
-      'Blue',
-      Color(0xFF5AA9FF),
-      Color(0xFF0A84FF),
-    ),
-  ];
+  final Color lightSoft;
+  final Color lightPastel;
+  final Color lightVivid;
+  final Color darkPastel;
+  final Color darkVivid;
+}
 
-  static const pastel = <AccentOption>[
-    AccentOption(
-      AccentGroup.pastel,
-      'Beige',
-      Color(0xFFF9E2AF),
-      Color(0xFFDF8E1D),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Rosewater',
-      Color(0xFFF5E0DC),
-      Color(0xFFDC8A78),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Flamingo',
-      Color(0xFFF2CDCD),
-      Color(0xFFDD7878),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Pink',
-      Color(0xFFF5C2E7),
-      Color(0xFFEA76CB),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Red',
-      Color(0xFFF38BA8),
-      Color(0xFFD20F39),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Mauve',
-      Color(0xFFCBA6F7),
-      Color(0xFF8839EF),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Lavender',
-      Color(0xFFB4BEFE),
-      Color(0xFF7287FD),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Blue',
-      Color(0xFF89B4FA),
-      Color(0xFF1E66F5),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Sky',
-      Color(0xFF89DCEB),
-      Color(0xFF04A5E5),
-    ),
-    AccentOption(
-      AccentGroup.pastel,
-      'Green',
-      Color(0xFFA6E3A1),
-      Color(0xFF40A02B),
-    ),
-  ];
+// The table (the Settings › Settings frame of `libri-phone.figcraft`, 2026-12-08).
+const _hueValues = <AccentHue, _HueValues>{
+  AccentHue.mauve: _HueValues(
+    Color(0xFFECE3FC),
+    Color(0xFFDBCAF9),
+    Color(0xFF9970F7),
+    Color(0xFFCBA6F7),
+    Color(0xFFAE8DF9),
+  ),
+  AccentHue.rose: _HueValues(
+    Color(0xFFFBE3EC),
+    Color(0xFFF7CADB),
+    Color(0xFFE85E8D),
+    Color(0xFFF2A7C3),
+    Color(0xFFED7FA4),
+  ),
+  AccentHue.peach: _HueValues(
+    Color(0xFFFCE7DA),
+    Color(0xFFF9D1B9),
+    Color(0xFFF49829),
+    Color(0xFFFBC19D),
+    Color(0xFFF6AD55),
+  ),
+  AccentHue.beige: _HueValues(
+    Color(0xFFFAF0D5),
+    Color(0xFFF6E2B0),
+    Color(0xFFEBAE33),
+    Color(0xFFF9E2AF),
+    Color(0xFFEFBF5D),
+  ),
+  AccentHue.green: _HueValues(
+    Color(0xFFDBF5E2),
+    Color(0xFFBCECC8),
+    Color(0xFF48B264),
+    Color(0xFFA6E3A1),
+    Color(0xFF6DC284),
+  ),
+  AccentHue.teal: _HueValues(
+    Color(0xFFDBF3F1),
+    Color(0xFFBCE8E4),
+    Color(0xFF30AEA6),
+    Color(0xFF94E2D5),
+    Color(0xFF5BBFB8),
+  ),
+  AccentHue.blue: _HueValues(
+    Color(0xFFDCE8FC),
+    Color(0xFFBED4F9),
+    Color(0xFF4C88F7),
+    Color(0xFF89B4FA),
+    Color(0xFF71A0F9),
+  ),
+};
 
-  static const all = <AccentOption>[...vivid, ...pastel];
+const _monoLight = Color(0xFFC6C6C6);
+const _monoDark = Color(0xFF8E8E8E);
+const _onAccentLight = Color(0xFF1F2328);
+const _onAccentLightVivid = Color(0xFFFFFFFF);
+const _onAccentDark = Color(0xFF131416);
 
-  static const defaultAccent = hotPink;
-
-  static AccentOption? byId(String id) {
-    for (final accent in all) {
-      if (accent.id == id) return accent;
-    }
-    return null;
+/// The accent of [pick] in the theme with [brightness], and the color of
+/// text and icons on it (the design file's `accent/on`). The whole table
+/// is read here and nowhere else.
+///
+/// Light uses the strength as picked. Dark has two strengths: a Soft pick
+/// and a Pastel pick both use its Pastel, a Vivid pick its Vivid. Mono has
+/// one value per theme.
+({Color accent, Color onAccent}) accentFor(
+  AccentPick pick,
+  Brightness brightness,
+) {
+  final dark = brightness == Brightness.dark;
+  final vivid = !pick.isMono && pick.strength == AccentStrength.vivid;
+  final onAccent = dark
+      ? _onAccentDark
+      : (vivid ? _onAccentLightVivid : _onAccentLight);
+  final values = _hueValues[pick.hue];
+  if (values == null) {
+    return (accent: dark ? _monoDark : _monoLight, onAccent: onAccent);
   }
+  final accent = switch (pick.strength) {
+    AccentStrength.soft => dark ? values.darkPastel : values.lightSoft,
+    AccentStrength.pastel => dark ? values.darkPastel : values.lightPastel,
+    AccentStrength.vivid => dark ? values.darkVivid : values.lightVivid,
+  };
+  return (accent: accent, onAccent: onAccent);
 }
 
 /// Seasonal accents, used only inside a plan with the seasonal theme on.
@@ -419,7 +505,7 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   /// in `lib/widgets/`): solid white with a ring and a small shadow on
   /// light, so they read on a white cover too. [coverMarkInk] is the color
   /// of the series badge's stack icon and count; null where each keeps its
-  /// own. The Done check is [AccentColors.strongTint] in every theme.
+  /// own. The Done check is [AccentColors.accent] in every theme.
   final Color coverMark;
   final List<BoxShadow> coverMarkShadow;
   final Color? coverMarkInk;
@@ -624,60 +710,50 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
       t < 0.5 || other is! LibraryColors ? this : other;
 }
 
-/// The accent at the strengths a theme uses it. Built per theme by
-/// [buildTheme], since every value follows the chosen accent.
+/// The accent as a theme uses it. Built per theme by [buildTheme], since
+/// every value follows the chosen accent.
 ///
-/// Dark: one color for everything. Light: [full] for focus outlines (a
-/// focused text field or search box) and selection rings (the picked cover
-/// or photo) alone, [strongTint] for small marks and thin fills (progress
-/// bars, the line under the selected tab, a selected radio, check marks,
-/// the "saving" dot), [tick] (half on white) for a ticked box, [tint] (a
-/// fifth on white) under normal dark text for selections, main buttons and
-/// a switch that is on, and no accent-colored text at all: [link] is dark
-/// gray. Inside a plan
-/// with a seasonal look every strength is the seasonal color, as before
-/// the light theme was reworked (its light look is not decided yet).
+/// [accent] is the one color of every accent element, in both themes, with
+/// [onAccent] for what is drawn on it. What differs between the themes is
+/// the rest: on light a [selection] is the accent where dark has neutral
+/// gray, there is no accent-colored text ([link] is dark gray), and a tick
+/// box is raised. Inside a plan with a seasonal look the accent is the
+/// seasonal color and the rest is as on dark (its light look is not decided
+/// yet).
 @immutable
 class AccentColors extends ThemeExtension<AccentColors> {
   const AccentColors({
-    required this.full,
-    required this.strongTint,
-    required this.tint,
-    required this.onTint,
+    required this.accent,
+    required this.onAccent,
     required this.selection,
-    required this.tick,
-    required this.onTick,
+    required this.onSelection,
     required this.tickShadow,
     required this.boxFill,
     required this.boxBorder,
     required this.link,
   });
 
-  /// Focus outlines and selection rings. The same as
-  /// `colorScheme.primary`.
-  final Color full;
+  /// Every accent element: the "+" button, main buttons, chosen chips, the
+  /// picked rating, progress bars and spinners, the line under the selected
+  /// tab, a selected radio, check marks, a ticked box, status dots, a
+  /// switch that is on, focus outlines and selection rings. The same as
+  /// `colorScheme.primary` and `colorScheme.primaryContainer`.
+  final Color accent;
 
-  /// Small marks and thin fills that must read stronger than [tint]:
-  /// progress bars and spinners, the line under the selected tab, a
-  /// selected radio, check marks, status dots. The accent itself on dark;
-  /// on light a tint of it ([strongTintWhite]), never the saturated
-  /// [full]. The design file's `accent/strong-tint`.
-  final Color strongTint;
+  /// Text and icons on [accent]. The same as `colorScheme.onPrimary` and
+  /// `colorScheme.onPrimaryContainer`.
+  final Color onAccent;
 
-  /// Main buttons, the "+" button, chosen chips, the picked rating. The
-  /// same as `colorScheme.primaryContainer`.
-  final Color tint;
-  final Color onTint;
-
-  /// A selection that is neutral gray on dark and the tint on light: the
-  /// Library / Plans pill, a status chip, an active filter or tag chip, the
-  /// index rail's current label. Other selections stay gray
+  /// A selection that is neutral gray on dark and the accent on light: the
+  /// Library / Plans pill, a status chip, an active filter or tag chip, a
+  /// picked tag in search results, the index rail's current label. Other
+  /// selections (segments, menus, pickers) stay gray in both themes
   /// ([LibraryColors.selectedFill]).
   final Color selection;
 
-  /// A ticked box (plan items, checkboxes) and the check on it.
-  final Color tick;
-  final Color onTick;
+  /// Text and icons on [selection]: the main text color on the gray,
+  /// [onAccent] on the accent.
+  final Color onSelection;
 
   /// Raises a tick box, ticked or empty, on light. Empty on dark.
   final List<BoxShadow> tickShadow;
@@ -692,63 +768,43 @@ class AccentColors extends ThemeExtension<AccentColors> {
   /// outlined badge): dark gray on light, drawn semibold, not underlined.
   final Color link;
 
-  /// [strength] of [color] on white: `mix(#F74F9E, 0.2)` is the hot pink
-  /// tint.
-  static Color mix(Color color, double strength) =>
-      Color.lerp(const Color(0xFFFFFFFF), color, strength)!;
-
-  static const tintStrength = 0.2;
-  static const tickStrength = 0.5;
-
-  /// How far [strongTint] is mixed toward white on light. The desktop's
-  /// value for its light progress bars (`bar_fill` in `libri-kde`'s
-  /// `src/theme.rs`, `mix_white(accent, 0.45)`); keep them identical.
-  /// Mauve #8839EF gives #BE92F6.
-  static const strongTintWhite = 0.45;
-
-  /// One color at every strength: the dark themes, and a seasonal plan.
+  /// The dark themes, and a seasonal plan: the accent is a text color too,
+  /// and selections are gray.
   factory AccentColors.solid(
     Color accent, {
     required Color onAccent,
+    required Color text,
     required LibraryColors colors,
   }) => AccentColors(
-    full: accent,
-    strongTint: accent,
-    tint: accent,
-    onTint: onAccent,
+    accent: accent,
+    onAccent: onAccent,
     selection: colors.selectedFill,
-    tick: accent,
-    onTick: onAccent,
+    onSelection: text,
     tickShadow: const [],
     boxFill: const Color(0x00000000),
     boxBorder: BorderSide(color: colors.placeholder, width: 2),
     link: accent,
   );
 
-  /// The light theme's three strengths of [accent].
-  factory AccentColors.light(Color accent) {
-    final tint = mix(accent, tintStrength);
-    return AccentColors(
-      full: accent,
-      strongTint: mix(accent, 1 - strongTintWhite),
-      tint: tint,
-      onTint: const Color(0xFF17181B),
-      selection: tint,
-      tick: mix(accent, tickStrength),
-      onTick: const Color(0xFF17181B),
-      // 0 1px 3px rgba(20,22,28,0.20).
-      tickShadow: const [
-        BoxShadow(
-          color: Color(0x3314161C),
-          blurRadius: 3,
-          offset: Offset(0, 1),
-        ),
-      ],
-      boxFill: const Color(0xFFFFFFFF),
-      boxBorder: const BorderSide(color: Color(0x1F14161C)),
-      link: const Color(0xFF2F343B),
-    );
-  }
+  /// The light theme: the accent is a fill only, and selections wear it.
+  factory AccentColors.light(Color accent, {required Color onAccent}) =>
+      AccentColors(
+        accent: accent,
+        onAccent: onAccent,
+        selection: accent,
+        onSelection: onAccent,
+        // 0 1px 3px rgba(20,22,28,0.20).
+        tickShadow: const [
+          BoxShadow(
+            color: Color(0x3314161C),
+            blurRadius: 3,
+            offset: Offset(0, 1),
+          ),
+        ],
+        boxFill: const Color(0xFFFFFFFF),
+        boxBorder: const BorderSide(color: Color(0x1F14161C)),
+        link: const Color(0xFF2F343B),
+      );
 
   static AccentColors of(BuildContext context) =>
       Theme.of(context).extension<AccentColors>()!;
@@ -767,7 +823,7 @@ class AccentColors extends ThemeExtension<AccentColors> {
 /// seasonal theme on, wrap that screen in a Theme built with [seasonal] set.
 ThemeData buildTheme({
   required Brightness brightness,
-  AccentOption accent = Accents.defaultAccent,
+  AccentPick accent = AccentPick.defaultPick,
   Color? seasonal,
 }) {
   final isDark = brightness == Brightness.dark;
@@ -777,22 +833,33 @@ ThemeData buildTheme({
   final surface = isDark ? const Color(0xFF1D1F22) : const Color(0xFFFFFFFF);
   final outline = isDark ? const Color(0xFF3A3E44) : const Color(0xFFD5D9DE);
   final text = isDark ? const Color(0xFFEEF0F2) : const Color(0xFF17181B);
-  final onFill = isDark ? const Color(0xFF131416) : const Color(0xFF17181B);
-  final accents = isDark || seasonal != null
+  final picked = accentFor(accent, brightness);
+  // A seasonal color keeps the dark text it always had on it.
+  final onSeasonal = isDark ? const Color(0xFF131416) : const Color(0xFF17181B);
+  final accents = seasonal != null
       ? AccentColors.solid(
-          seasonal ?? accent.fill,
-          onAccent: onFill,
+          seasonal,
+          onAccent: onSeasonal,
+          text: text,
           colors: ext,
         )
-      : AccentColors.light(accent.light);
+      : isDark
+      ? AccentColors.solid(
+          picked.accent,
+          onAccent: picked.onAccent,
+          text: text,
+          colors: ext,
+        )
+      : AccentColors.light(picked.accent, onAccent: picked.onAccent);
+  final onFill = accents.onAccent;
 
   final scheme = ColorScheme(
     brightness: brightness,
-    primary: accents.full,
+    primary: accents.accent,
     onPrimary: onFill,
-    primaryContainer: accents.tint,
-    onPrimaryContainer: accents.onTint,
-    secondary: accents.full,
+    primaryContainer: accents.accent,
+    onPrimaryContainer: onFill,
+    secondary: accents.accent,
     onSecondary: onFill,
     error: ext.dangerText,
     onError: isDark ? const Color(0xFF131416) : const Color(0xFFFFFFFF),
@@ -904,8 +971,8 @@ ThemeData buildTheme({
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: accents.tint,
-        foregroundColor: accents.onTint,
+        backgroundColor: accents.accent,
+        foregroundColor: accents.onAccent,
         disabledBackgroundColor: ext.surfaceHigh,
         disabledForegroundColor: ext.muted,
         minimumSize: const Size.fromHeight(48),
@@ -936,12 +1003,12 @@ ThemeData buildTheme({
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: accents.tint,
-      foregroundColor: accents.onTint,
+      backgroundColor: accents.accent,
+      foregroundColor: accents.onAccent,
       shape: const CircleBorder(),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: accents.strongTint,
+      color: accents.accent,
       linearTrackColor: ext.track,
     ),
     popupMenuTheme: PopupMenuThemeData(
@@ -960,7 +1027,7 @@ ThemeData buildTheme({
       ),
       trackColor: WidgetStateProperty.resolveWith(
         (states) =>
-            states.contains(WidgetState.selected) ? accents.tint : ext.rail,
+            states.contains(WidgetState.selected) ? accents.accent : ext.rail,
       ),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       // An (empty) thumb icon keeps the thumb 24 px when off too, as in
@@ -968,8 +1035,8 @@ ThemeData buildTheme({
       thumbIcon: const WidgetStatePropertyAll(Icon(null)),
     ),
     badgeTheme: BadgeThemeData(
-      backgroundColor: accents.tint,
-      textColor: accents.onTint,
+      backgroundColor: accents.accent,
+      textColor: accents.onAccent,
       textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -986,7 +1053,7 @@ ThemeData buildTheme({
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: accents.full),
+        borderSide: BorderSide(color: accents.accent),
       ),
     ),
   );

@@ -42,25 +42,24 @@ void main() {
 
     ThemeData theme() => Theme.of(tester.element(find.text('Library').first));
     expect(theme().brightness, Brightness.dark);
-    expect(theme().colorScheme.primary, Accents.hotPink.fill);
+    expect(theme().colorScheme.primary, const Color(0xFFA6E3A1));
 
-    final violet = Accents.vivid.first;
+    const violet = AccentPick(AccentHue.mauve, AccentStrength.vivid);
     container.read(displayPreferencesProvider.notifier).setAccent(violet);
     await tester.pumpAndSettle();
-    expect(theme().colorScheme.primary, violet.fill);
-    expect(theme().colorScheme.primaryContainer, violet.fill);
+    expect(theme().colorScheme.primary, const Color(0xFFAE8DF9));
+    expect(theme().colorScheme.primaryContainer, const Color(0xFFAE8DF9));
 
     container
         .read(displayPreferencesProvider.notifier)
         .setThemeMode(ThemeMode.light);
     await tester.pumpAndSettle();
     expect(theme().brightness, Brightness.light);
-    // Light uses the accent's light value, and its tint for main buttons.
-    expect(theme().colorScheme.primary, violet.light);
-    expect(
-      theme().colorScheme.primaryContainer,
-      AccentColors.mix(violet.light, AccentColors.tintStrength),
-    );
+    // Light uses the pick's light value, for main buttons too, with white
+    // on a Vivid one.
+    expect(theme().colorScheme.primary, const Color(0xFF9970F7));
+    expect(theme().colorScheme.primaryContainer, const Color(0xFF9970F7));
+    expect(theme().colorScheme.onPrimaryContainer, const Color(0xFFFFFFFF));
 
     // Any other preference leaves the themes as they are: the app is not
     // built again, and nothing that reads the theme is.
@@ -75,15 +74,16 @@ void main() {
     expect(identical(theme(), before), isTrue);
   });
 
-  test('preferences default to dark and hot pink', () {
+  test('preferences default to dark and Pastel Green', () {
     const prefs = DisplayPreferences();
     expect(prefs.themeMode, ThemeMode.dark);
-    expect(prefs.accent, Accents.hotPink);
-    expect(prefs.copyWith(themeMode: ThemeMode.light).accent, Accents.hotPink);
+    const green = AccentPick(AccentHue.green, AccentStrength.pastel);
+    expect(prefs.accent, green);
+    expect(prefs.copyWith(themeMode: ThemeMode.light).accent, green);
   });
   final changed = DisplayPreferences(
     themeMode: ThemeMode.light,
-    accent: Accents.pastel.first,
+    accent: const AccentPick(AccentHue.peach, AccentStrength.vivid),
     viewByType: const {MediaType.movies: EntryView.grid},
     musicViewByTab: const {MusicTab.songs: EntryView.listWithPhotos},
     comingSoonView: EntryView.listWithPhotos,
@@ -111,6 +111,31 @@ void main() {
       const DisplayPreferences(),
     );
     expect(DisplayPreferences.fromJson(const {}), const DisplayPreferences());
+  });
+
+  test('the accent is stored as one id; an older one moves to its closest '
+      'color and is written back in the new form', () {
+    expect(changed.toJson()['accent'], 'vivid-peach');
+    expect(
+      const DisplayPreferences(accent: AccentPick.mono).toJson()['accent'],
+      'mono',
+    );
+    final old = DisplayPreferences.fromJson(const {'accent': 'pastel/Sky'});
+    expect(old.accent, const AccentPick(AccentHue.teal, AccentStrength.pastel));
+    expect(old.toJson()['accent'], 'pastel-teal');
+    expect(
+      DisplayPreferences.fromJson(const {'accent': 'vivid/Hot pink'}).accent,
+      const AccentPick(AccentHue.rose, AccentStrength.pastel),
+    );
+    // No accent stored, or one nobody knows: Pastel Green.
+    expect(
+      DisplayPreferences.fromJson(const {}).accent,
+      AccentPick.defaultPick,
+    );
+    expect(
+      DisplayPreferences.fromJson(const {'accent': 'vivid/Plaid'}).accent,
+      AccentPick.defaultPick,
+    );
   });
 
   test('the music tabs keep their own sorts; Artist, A to Z is theirs', () {
@@ -148,7 +173,7 @@ void main() {
     });
     expect(prefs.themeMode, ThemeMode.dark);
     expect(prefs.hiddenUpcoming, isEmpty);
-    expect(prefs.accent, Accents.hotPink);
+    expect(prefs.accent, AccentPick.defaultPick);
     expect(prefs.viewByType, {MediaType.books: EntryView.grid});
     expect(prefs.comingSoonView, EntryView.text);
     expect(prefs.homeView, EntryView.listWithPhotos);

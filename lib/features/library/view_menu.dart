@@ -103,7 +103,7 @@ class ViewMenuButton extends StatelessWidget {
                     StrokeIcon(
                       AppIcons.check,
                       size: 20,
-                      color: AccentColors.of(context).strongTint,
+                      color: AccentColors.of(context).accent,
                       semanticLabel: 'Selected',
                     ),
                 ],

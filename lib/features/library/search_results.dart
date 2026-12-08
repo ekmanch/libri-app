@@ -218,7 +218,11 @@ class SearchTagRow extends StatelessWidget {
                               ),
                               maxLines: 1,
                               style: tag.picked
-                                  ? style.copyWith(fontWeight: FontWeight.w600)
+                                  ? style.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: AccentColors.of(context)
+                                          .onSelection,
+                                    )
                                   : style,
                             ),
                             if (tag.picked) ...[
@@ -226,7 +230,7 @@ class SearchTagRow extends StatelessWidget {
                               StrokeIcon(
                                 AppIcons.closeBold,
                                 size: 14,
-                                color: theme.colorScheme.onSurface,
+                                color: AccentColors.of(context).onSelection,
                               ),
                             ],
                           ],

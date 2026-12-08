@@ -245,7 +245,7 @@ class _SplitSheetState extends State<SplitSheet> {
                   StrokeIcon(
                     AppIcons.checkBold,
                     size: 20,
-                    color: AccentColors.of(context).strongTint,
+                    color: AccentColors.of(context).accent,
                   ),
                 ],
               ],

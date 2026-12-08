@@ -125,14 +125,20 @@ void main() {
           ),
         )
         .color)!;
-    expect(fabColor(), Accents.defaultAccent.fill);
+    expect(
+      fabColor(),
+      accentFor(AccentPick.defaultPick, Brightness.dark).accent,
+    );
     await tester.tap(find.text('Halloween 2026'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Add from All Halloween'), findsOneWidget);
     expect(fabColor(), SeasonalAccents.halloween);
     await tester.tap(find.text('Plans'));
     await tester.pumpAndSettle();
-    expect(fabColor(), Accents.defaultAccent.fill);
+    expect(
+      fabColor(),
+      accentFor(AccentPick.defaultPick, Brightness.dark).accent,
+    );
   });
 
   testWidgets('the active plan card opens the plan on the Plans tab', (

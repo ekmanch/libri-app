@@ -12,12 +12,11 @@ import 'type_kicker.dart';
 /// How a selected [PillChip] is shown.
 enum PillChipStyle {
   /// Muted and outlined when unselected, filled with the theme's
-  /// selection when selected (neutral gray on dark, the accent's tint on
-  /// light): the status chips on the library home.
+  /// selection when selected (neutral gray on dark, the accent on light):
+  /// the status chips on the library home.
   neutral,
 
-  /// Accent fill (its tint on light): choices in the filter sheet and the
-  /// tag picker.
+  /// Accent fill: choices in the filter sheet and the tag picker.
   accent,
 }
 
@@ -71,13 +70,14 @@ class PillChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final selection = AccentColors.of(context).selection;
+    final accents = AccentColors.of(context);
+    final selection = accents.selection;
     final accent = style == PillChipStyle.accent;
     final background = selected
         ? (accent ? scheme.primaryContainer : selection)
         : Colors.transparent;
     final foreground = selected
-        ? (accent ? scheme.onPrimaryContainer : scheme.onSurface)
+        ? (accent ? scheme.onPrimaryContainer : accents.onSelection)
         : (accent ? scheme.onSurface : scheme.onSurfaceVariant);
     final border = selected
         ? (accent ? scheme.primaryContainer : Colors.transparent)
@@ -433,7 +433,7 @@ class DashedStadiumPainter extends CustomPainter {
 /// of Settings › Books › Languages you read, which cannot be removed. The
 /// [accent] style fills it with the accent (the languages read); the
 /// default is the theme's selection, as on a chosen status chip: neutral
-/// gray on dark, the accent's tint on light.
+/// gray on dark, the accent on light.
 class RemovableChip extends StatelessWidget {
   const RemovableChip({
     super.key,
@@ -452,15 +452,14 @@ class RemovableChip extends StatelessWidget {
     final scheme = theme.colorScheme;
     final removable = onRemove != null;
     final accent = style == PillChipStyle.accent;
-    final foreground = accent ? scheme.onPrimaryContainer : scheme.onSurface;
+    final accents = AccentColors.of(context);
+    final foreground = accent ? scheme.onPrimaryContainer : accents.onSelection;
     return Semantics(
       button: removable,
       label: removable ? 'Remove $label' : label,
       excludeSemantics: true,
       child: Material(
-        color: accent
-            ? scheme.primaryContainer
-            : AccentColors.of(context).selection,
+        color: accent ? scheme.primaryContainer : accents.selection,
         shape: const StadiumBorder(),
         child: InkWell(
           onTap: onRemove,

@@ -49,7 +49,7 @@ class UnderlineTabs<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = LibraryColors.of(context);
-    final accent = AccentColors.of(context).strongTint;
+    final accent = AccentColors.of(context).accent;
     final index = tabs.indexWhere((tab) => tab.value == selected);
     Widget line(double at) => Align(
       // The line is one tab wide: -1 puts it under the first, 1 the last.
@@ -220,7 +220,7 @@ class ScrollingTabs<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AccentColors.of(context).strongTint;
+    final accent = AccentColors.of(context).accent;
     return Material(
       type: MaterialType.transparency,
       child: SizedBox(

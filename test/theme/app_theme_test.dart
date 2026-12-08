@@ -4,106 +4,217 @@ import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/theme/app_theme.dart';
 
 void main() {
-  test('accent ids are unique and resolvable', () {
-    final ids = Accents.all.map((a) => a.id).toList();
+  const strengths = AccentStrength.values;
+  final picks = [
+    for (final hue in AccentHue.values)
+      for (final strength in strengths) AccentPick(hue, strength),
+    AccentPick.mono,
+  ];
+  AccentColors of(Brightness brightness, AccentPick pick, {Color? seasonal}) =>
+      buildTheme(
+        brightness: brightness,
+        accent: pick,
+        seasonal: seasonal,
+      ).extension<AccentColors>()!;
+
+  test('a pick has a stable id that reads back', () {
+    final ids = picks.map((p) => p.id).toList();
     expect(ids.toSet().length, ids.length);
-    expect(Accents.byId('vivid/Hot pink'), Accents.hotPink);
-    expect(Accents.byId('pastel/Blue')?.group, AccentGroup.pastel);
-    expect(Accents.byId('nope'), isNull);
-    expect(Accents.vivid.length, 5);
-    expect(Accents.pastel.length, 10);
+    expect(ids, hasLength(22));
+    for (final pick in picks) {
+      expect(AccentPick.fromId(pick.id), pick, reason: pick.id);
+    }
+    expect(
+      const AccentPick(AccentHue.green, AccentStrength.pastel).id,
+      'pastel-green',
+    );
+    // A Vivid pick is stored under the color's one name, not "amber".
+    expect(
+      const AccentPick(AccentHue.peach, AccentStrength.vivid).id,
+      'vivid-peach',
+    );
+    expect(AccentPick.mono.id, 'mono');
+    expect(AccentPick.mono.isMono, isTrue);
+    expect(AccentPick.defaultPick.id, 'pastel-green');
   });
 
-  test('dark uses the one accent for fills, text and icons', () {
-    final dark = buildTheme(brightness: Brightness.dark);
-    final accent = dark.extension<AccentColors>()!;
-    expect(dark.colorScheme.primary, Accents.hotPink.fill);
-    expect(dark.colorScheme.primaryContainer, Accents.hotPink.fill);
-    expect(accent.full, Accents.hotPink.fill);
-    expect(accent.tint, Accents.hotPink.fill);
-    expect(accent.tick, Accents.hotPink.fill);
-    expect(accent.link, Accents.hotPink.fill);
+  test('an id of the older picker becomes the Pastel of its closest color; '
+      'anything unknown is Pastel Green', () {
+    const closest = {
+      'vivid/Violet': AccentHue.mauve,
+      'pastel/Mauve': AccentHue.mauve,
+      'pastel/Lavender': AccentHue.mauve,
+      'vivid/Hot pink': AccentHue.rose,
+      'pastel/Pink': AccentHue.rose,
+      'pastel/Flamingo': AccentHue.rose,
+      'pastel/Rosewater': AccentHue.rose,
+      'pastel/Red': AccentHue.rose,
+      'vivid/Amber': AccentHue.peach,
+      'pastel/Peach': AccentHue.peach,
+      'pastel/Beige': AccentHue.beige,
+      'vivid/Green': AccentHue.green,
+      'pastel/Green': AccentHue.green,
+      'pastel/Sky': AccentHue.teal,
+      'pastel/Teal': AccentHue.teal,
+      'vivid/Blue': AccentHue.blue,
+      'pastel/Blue': AccentHue.blue,
+    };
+    closest.forEach((id, hue) {
+      expect(
+        AccentPick.fromId(id),
+        AccentPick(hue, AccentStrength.pastel),
+        reason: id,
+      );
+    });
+    for (final unknown in ['vivid/Plaid', 'nope', 'loud-green', '', 7, null]) {
+      expect(
+        AccentPick.fromId(unknown),
+        AccentPick.defaultPick,
+        reason: '$unknown',
+      );
+    }
+  });
+
+  test('the table: light as picked, dark with Soft and Pastel alike', () {
+    // Light Soft, Light Pastel, Light Vivid, Dark Pastel, Dark Vivid.
+    const table = {
+      AccentHue.mauve: [0xECE3FC, 0xDBCAF9, 0x9970F7, 0xCBA6F7, 0xAE8DF9],
+      AccentHue.rose: [0xFBE3EC, 0xF7CADB, 0xE85E8D, 0xF2A7C3, 0xED7FA4],
+      AccentHue.peach: [0xFCE7DA, 0xF9D1B9, 0xF49829, 0xFBC19D, 0xF6AD55],
+      AccentHue.beige: [0xFAF0D5, 0xF6E2B0, 0xEBAE33, 0xF9E2AF, 0xEFBF5D],
+      AccentHue.green: [0xDBF5E2, 0xBCECC8, 0x48B264, 0xA6E3A1, 0x6DC284],
+      AccentHue.teal: [0xDBF3F1, 0xBCE8E4, 0x30AEA6, 0x94E2D5, 0x5BBFB8],
+      AccentHue.blue: [0xDCE8FC, 0xBED4F9, 0x4C88F7, 0x89B4FA, 0x71A0F9],
+    };
+    expect(table.keys, AccentHue.values);
+    int rgb(AccentPick pick, Brightness brightness) =>
+        accentFor(pick, brightness).accent.toARGB32() & 0xFFFFFF;
+    table.forEach((hue, row) {
+      for (final (i, strength) in strengths.indexed) {
+        final pick = AccentPick(hue, strength);
+        expect(rgb(pick, Brightness.light), row[i], reason: pick.id);
+        expect(
+          rgb(pick, Brightness.dark),
+          strength == AccentStrength.vivid ? row[4] : row[3],
+          reason: pick.id,
+        );
+      }
+    });
+    expect(rgb(AccentPick.mono, Brightness.light), 0xC6C6C6);
+    expect(rgb(AccentPick.mono, Brightness.dark), 0x8E8E8E);
+  });
+
+  test('on the accent: dark ink on light, white on a light Vivid, the page '
+      'color on dark', () {
+    for (final pick in picks) {
+      final vivid = !pick.isMono && pick.strength == AccentStrength.vivid;
+      expect(
+        accentFor(pick, Brightness.light).onAccent,
+        vivid ? const Color(0xFFFFFFFF) : const Color(0xFF1F2328),
+        reason: pick.id,
+      );
+      expect(
+        accentFor(pick, Brightness.dark).onAccent,
+        const Color(0xFF131416),
+        reason: pick.id,
+      );
+    }
+  });
+
+  test('the accent names: Violet, Pink, Amber and Gold at Vivid', () {
+    String names(AccentStrength strength) =>
+        AccentHue.values.map((h) => h.labelAt(strength)).join(' ');
+    expect(
+      names(AccentStrength.soft),
+      'Mauve Rose Peach Beige Green Teal Blue',
+    );
+    expect(names(AccentStrength.pastel), names(AccentStrength.soft));
+    expect(
+      names(AccentStrength.vivid),
+      'Violet Pink Amber Gold Green Teal Blue',
+    );
+  });
+
+  test('one color for every accent element, in every theme and pick', () {
+    const on = {WidgetState.selected};
+    for (final brightness in Brightness.values) {
+      for (final pick in picks) {
+        final reason = '${brightness.name} ${pick.id}';
+        final expected = accentFor(pick, brightness);
+        final theme = buildTheme(brightness: brightness, accent: pick);
+        final accent = theme.extension<AccentColors>()!;
+        final scheme = theme.colorScheme;
+        expect(accent.accent, expected.accent, reason: reason);
+        expect(accent.onAccent, expected.onAccent, reason: reason);
+        expect(scheme.primary, expected.accent, reason: reason);
+        expect(scheme.primaryContainer, expected.accent, reason: reason);
+        expect(scheme.onPrimary, expected.onAccent, reason: reason);
+        expect(scheme.onPrimaryContainer, expected.onAccent, reason: reason);
+        expect(
+          theme.progressIndicatorTheme.color,
+          expected.accent,
+          reason: reason,
+        );
+        expect(
+          theme.switchTheme.trackColor!.resolve(on),
+          expected.accent,
+          reason: reason,
+        );
+        expect(
+          theme.switchTheme.thumbColor!.resolve(on),
+          expected.onAccent,
+          reason: reason,
+        );
+        expect(
+          theme.floatingActionButtonTheme.backgroundColor,
+          expected.accent,
+          reason: reason,
+        );
+        expect(
+          theme.floatingActionButtonTheme.foregroundColor,
+          expected.onAccent,
+          reason: reason,
+        );
+        expect(
+          theme.inputDecorationTheme.focusedBorder!.borderSide.color,
+          expected.accent,
+          reason: reason,
+        );
+      }
+    }
+  });
+
+  test('dark: the accent is a text color too, selections are gray', () {
+    final accent = of(Brightness.dark, AccentPick.defaultPick);
+    expect(accent.accent, const Color(0xFFA6E3A1));
+    expect(accent.link, accent.accent);
     expect(accent.selection, LibraryColors.dark.selectedFill);
+    expect(accent.onSelection, const Color(0xFFEEF0F2));
     expect(accent.tickShadow, isEmpty);
+    expect(accent.boxFill, const Color(0x00000000));
   });
 
-  test('light works its strengths out of the light accent, text neutral', () {
-    final light = buildTheme(brightness: Brightness.light);
-    final accent = light.extension<AccentColors>()!;
-    // Hot pink's light value, #F74F9E.
-    expect(Accents.hotPink.light, const Color(0xFFF74F9E));
-    expect(light.colorScheme.primary, const Color(0xFFF74F9E));
-    expect(accent.full, const Color(0xFFF74F9E));
-    // 50 % on white for a ticked box, 20 % on white (the tint) for
-    // selections and main buttons, as the canvas rounds them.
-    expect(accent.tick.toARGB32(), 0xFFFBA7CF);
-    expect(accent.tint.toARGB32(), 0xFFFDDCEC);
-    expect(light.colorScheme.primaryContainer, accent.tint);
-    expect(accent.selection, accent.tint);
-    expect(accent.onTint, const Color(0xFF17181B));
+  test('light: selections wear the accent, text stays neutral', () {
+    final accent = of(Brightness.light, AccentPick.defaultPick);
+    expect(accent.accent, const Color(0xFFBCECC8));
+    expect(accent.selection, accent.accent);
+    expect(accent.onSelection, const Color(0xFF1F2328));
     expect(accent.link, const Color(0xFF2F343B));
     expect(accent.tickShadow, isNotEmpty);
     expect(accent.boxFill, const Color(0xFFFFFFFF));
+    // A Vivid selection is written in white, as a Vivid button is.
+    final vivid = of(
+      Brightness.light,
+      const AccentPick(AccentHue.peach, AccentStrength.vivid),
+    );
+    expect(vivid.selection, const Color(0xFFF49829));
+    expect(vivid.onSelection, const Color(0xFFFFFFFF));
+    expect(vivid.link, const Color(0xFF2F343B));
   });
 
-  test('the strong tint is the desktop\'s bar fill on light, the accent on '
-      'dark', () {
-    AccentColors of(Brightness brightness, String id, {Color? seasonal}) =>
-        buildTheme(
-          brightness: brightness,
-          accent: Accents.byId(id)!,
-          seasonal: seasonal,
-        ).extension<AccentColors>()!;
-    // libri-kde's `bar_fill`: the light accent 45 % toward white. Its own
-    // test expects #BE92F6 for Mauve (#8839EF on light).
-    expect(
-      of(Brightness.light, 'pastel/Mauve').strongTint.toARGB32(),
-      0xFFBE92F6,
-    );
-    expect(
-      of(Brightness.light, 'pastel/Green').strongTint.toARGB32(),
-      0xFF96CB8A,
-    );
-    for (final option in Accents.all) {
-      final light = of(Brightness.light, option.id);
-      int toWhite(double channel) =>
-          (channel * 255 + (255 - channel * 255) * 0.45).round();
-      final expected = Color.fromARGB(
-        255,
-        toWhite(option.light.r),
-        toWhite(option.light.g),
-        toWhite(option.light.b),
-      );
-      expect(
-        light.strongTint.toARGB32(),
-        expected.toARGB32(),
-        reason: option.id,
-      );
-      expect(light.strongTint, isNot(light.full), reason: option.id);
-      expect(light.strongTint, isNot(light.tint), reason: option.id);
-      // Dark is unchanged: one color.
-      expect(of(Brightness.dark, option.id).strongTint, option.fill);
-    }
-    // A seasonal plan keeps its one color on light too.
-    expect(
-      of(
-        Brightness.light,
-        'pastel/Green',
-        seasonal: SeasonalAccents.christmas,
-      ).strongTint,
-      SeasonalAccents.christmas,
-    );
-  });
-
-  test('progress bars take the strong tint; a switch that is on is the tint '
-      'with a dark thumb on light', () {
-    const on = {WidgetState.selected};
+  test('a switch that is off is the same gray whatever the accent', () {
     const off = <WidgetState>{};
     final light = buildTheme(brightness: Brightness.light);
-    final accent = light.extension<AccentColors>()!;
-    expect(light.progressIndicatorTheme.color, accent.strongTint);
-    expect(light.switchTheme.trackColor!.resolve(on), accent.tint);
-    expect(light.switchTheme.thumbColor!.resolve(on), const Color(0xFF17181B));
     expect(
       light.switchTheme.trackColor!.resolve(off),
       LibraryColors.light.rail,
@@ -112,27 +223,6 @@ void main() {
       light.switchTheme.thumbColor!.resolve(off),
       LibraryColors.light.muted,
     );
-    // The focus outline keeps the saturated accent.
-    expect(
-      light.inputDecorationTheme.focusedBorder!.borderSide.color,
-      accent.full,
-    );
-
-    final dark = buildTheme(brightness: Brightness.dark);
-    expect(dark.progressIndicatorTheme.color, Accents.hotPink.fill);
-    expect(dark.switchTheme.trackColor!.resolve(on), Accents.hotPink.fill);
-    expect(dark.switchTheme.thumbColor!.resolve(on), const Color(0xFF131416));
-  });
-
-  test('every accent has a light value, shown by the theme in light', () {
-    for (final option in Accents.all) {
-      expect(option.of(Brightness.dark), option.fill);
-      expect(option.of(Brightness.light), option.light);
-      final theme = buildTheme(brightness: Brightness.light, accent: option);
-      expect(theme.colorScheme.primary, option.light, reason: option.id);
-    }
-    expect(Accents.byId('vivid/Amber')!.light, const Color(0xFFFFB300));
-    expect(Accents.byId('pastel/Green')!.light, const Color(0xFF40A02B));
   });
 
   test('light type colors are bright fills; dark ones are unchanged', () {
@@ -156,7 +246,7 @@ void main() {
     expect(light.coverShadowFor(110), light.coverShadow);
   });
 
-  test('a seasonal color replaces every accent strength, light too', () {
+  test('a seasonal color replaces the accent, light too', () {
     final theme = buildTheme(
       brightness: Brightness.light,
       seasonal: SeasonalAccents.halloween,
@@ -164,9 +254,11 @@ void main() {
     expect(theme.colorScheme.primary, SeasonalAccents.halloween);
     expect(theme.colorScheme.primaryContainer, SeasonalAccents.halloween);
     final accent = theme.extension<AccentColors>()!;
-    expect(accent.tick, SeasonalAccents.halloween);
+    expect(accent.accent, SeasonalAccents.halloween);
+    expect(accent.onAccent, const Color(0xFF17181B));
     expect(accent.link, SeasonalAccents.halloween);
     expect(accent.selection, LibraryColors.light.selectedFill);
+    expect(accent.onSelection, const Color(0xFF17181B));
   });
 
   test('titles are Figtree ExtraBold, tightened; body is Figtree', () {

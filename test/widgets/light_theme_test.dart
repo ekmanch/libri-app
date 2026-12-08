@@ -17,9 +17,10 @@ import '../helpers/pump.dart';
 // The light theme's rule (DESIGN.md section 11): colors are fills, text is
 // neutral. Each test checks the light side and that dark is as it was.
 void main() {
-  const pink = Color(0xFFF74F9E);
-  final tint = AccentColors.mix(pink, AccentColors.tintStrength);
-  final half = AccentColors.mix(pink, AccentColors.tickStrength);
+  // Pastel Green, the default pick: one value per theme.
+  const lightGreen = Color(0xFFBCECC8);
+  const darkGreen = Color(0xFFA6E3A1);
+  const onLight = Color(0xFF1F2328);
   const darkGray = Color(0xFF2F343B);
 
   Color? textColor(WidgetTester tester, String text) {
@@ -56,9 +57,15 @@ void main() {
         ),
         brightness: brightness,
       );
-      final expected = light ? tint : LibraryColors.dark.selectedFill;
+      final expected = light ? lightGreen : LibraryColors.dark.selectedFill;
       expect(chipMaterial(tester, PillChip).color, expected);
       expect(chipMaterial(tester, RemovableChip).color, expected);
+      // The words on a selection: the color for the accent on light, the
+      // main text on the gray of dark.
+      expect(
+        textColor(tester, 'Done'),
+        light ? onLight : const Color(0xFFEEF0F2),
+      );
     });
 
     testWidgets('$name: a tick box, ticked and empty', (tester) async {
@@ -76,14 +83,14 @@ void main() {
       final off = boxOf(tester, find.byKey(const Key('off')));
       expect(on.shape, BoxShape.circle);
       if (light) {
-        // Half strength, a white empty box, both raised.
-        expect(on.color, half);
+        // The accent itself, a white empty box, both raised.
+        expect(on.color, lightGreen);
         expect(off.color, const Color(0xFFFFFFFF));
         expect(on.boxShadow, isNotEmpty);
         expect(off.boxShadow, on.boxShadow);
         expect((off.border! as Border).top.width, 1);
       } else {
-        expect(on.color, Accents.hotPink.fill);
+        expect(on.color, darkGreen);
         expect(off.color, const Color(0x00000000));
         expect(on.boxShadow, isEmpty);
         expect((off.border! as Border).top.width, 2);
@@ -102,16 +109,16 @@ void main() {
         ),
         brightness: brightness,
       );
-      final expected = light ? darkGray : Accents.hotPink.fill;
+      final expected = light ? darkGray : darkGreen;
       final accent = AccentColors.of(tester.element(find.byType(StatusMark)));
       final check = tester.widget<StrokeIcon>(find.byType(StrokeIcon));
-      // The check is the strong tint, never the saturated accent on light.
-      expect(check.color, accent.strongTint);
-      expect(check.color, light ? isNot(pink) : Accents.hotPink.fill);
+      // The check is the accent, as every accent element is.
+      expect(check.color, accent.accent);
+      expect(check.color, light ? lightGreen : darkGreen);
       expect(textColor(tester, 'New season'), expected);
     });
 
-    testWidgets('$name: a selected radio is the strong tint', (tester) async {
+    testWidgets('$name: a selected radio is the accent', (tester) async {
       await pumpThemed(
         tester,
         const RadioMark(selected: true),
@@ -130,8 +137,8 @@ void main() {
                   )
                   .decoration!
               as BoxDecoration;
-      expect(ring.border!.top.color, accent.strongTint);
-      expect(accent.strongTint, light ? isNot(pink) : Accents.hotPink.fill);
+      expect(ring.border!.top.color, accent.accent);
+      expect(accent.accent, light ? lightGreen : darkGreen);
     });
 
     testWidgets('$name: a type kicker and a type heading', (tester) async {

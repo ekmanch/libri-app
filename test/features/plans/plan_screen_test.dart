@@ -512,7 +512,7 @@ void main() {
       final context = tester.element(find.text('Halloween'));
       expect(
         Theme.of(context).colorScheme.primaryContainer,
-        Accents.defaultAccent.fill,
+        accentFor(AccentPick.defaultPick, Brightness.dark).accent,
       );
     });
   });

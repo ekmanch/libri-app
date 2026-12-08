@@ -11,6 +11,7 @@ import '../../data/models/follow_kind.dart';
 import '../../data/models/release_dates.dart';
 import '../../data/operations/settings_operations.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_icons.dart';
 import '../../widgets/chips.dart';
 import '../../widgets/page_header.dart';
 import '../../widgets/section_heading.dart';
@@ -72,11 +73,6 @@ class SettingsScreen extends ConsumerWidget {
         ref.watch(appSettingsProvider).value ?? AppSettings.defaults;
     void set(SettingsOperation operation) =>
         unawaited(ref.read(libraryRepositoryProvider).applySettings(operation));
-    final groupStyle = theme.textTheme.bodySmall!.copyWith(
-      fontSize: 12.5,
-      fontWeight: FontWeight.w500,
-      fontStyle: FontStyle.normal,
-    );
     final labelStyle = theme.textTheme.bodyLarge!.copyWith(fontSize: 16);
     final helpStyle = theme.textTheme.bodySmall!.copyWith(
       fontSize: 13,
@@ -110,24 +106,7 @@ class SettingsScreen extends ConsumerWidget {
                     equalWidths: true,
                   ),
                   const SectionHeading('Accent color', padding: _heading),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Text('Vivid', style: groupStyle),
-                  ),
-                  _SwatchGrid(
-                    options: Accents.vivid,
-                    selected: prefs.accent,
-                    onPick: notifier.setAccent,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 10, 0, 6),
-                    child: Text('Pastel', style: groupStyle),
-                  ),
-                  _SwatchGrid(
-                    options: Accents.pastel,
-                    selected: prefs.accent,
-                    onPick: notifier.setAccent,
-                  ),
+                  const _AccentPicker(),
                   const SectionHeading('Plans', padding: _lineHeading),
                   SwitchRow(
                     label: 'Timeline',
@@ -395,139 +374,217 @@ class _PreviewCard extends StatelessWidget {
   }
 }
 
-/// Five swatches per row: a colored disc over the accent's name, in the
-/// value the current theme uses (Settings, "Accent colors in the light
-/// theme"). The chosen one is ringed: in its own color on dark, in dark
-/// gray on light.
-class _SwatchGrid extends StatelessWidget {
-  const _SwatchGrid({
-    required this.options,
-    required this.selected,
-    required this.onPick,
-  });
+/// Settings › Accent color: one row of the seven colors, a Strength
+/// control under it, and Mono on its own. The swatches show the values of
+/// the strength on the control, for the theme on screen.
+///
+/// The saved choice is one [AccentPick]: a color at a strength, or Mono.
+/// So while Mono is picked the control only changes what the row shows,
+/// and the next color tapped is picked at that strength.
+class _AccentPicker extends ConsumerStatefulWidget {
+  const _AccentPicker();
 
-  final List<AccentOption> options;
-  final AccentOption selected;
-  final ValueChanged<AccentOption> onPick;
+  @override
+  ConsumerState<_AccentPicker> createState() => _AccentPickerState();
+}
 
-  static const columns = 5;
-  static const gap = 6.0;
+class _AccentPickerState extends ConsumerState<_AccentPicker> {
+  /// The strength on the control while Mono is picked.
+  AccentStrength? _shown;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final rows = <List<AccentOption>>[];
-    for (var i = 0; i < options.length; i += columns) {
-      rows.add(options.sublist(i, (i + columns).clamp(0, options.length)));
+    final colors = LibraryColors.of(context);
+    final brightness = theme.brightness;
+    final pick = ref.watch(displayPreferencesProvider.select((p) => p.accent));
+    final notifier = ref.read(displayPreferencesProvider.notifier);
+    final strength = pick.isMono
+        ? (_shown ?? AccentStrength.pastel)
+        : pick.strength;
+    final groupStyle = theme.textTheme.bodyMedium!.copyWith(
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      height: 17 / 14,
+    );
+    final helpStyle = theme.textTheme.bodySmall!.copyWith(
+      fontSize: 12.5,
+      fontStyle: FontStyle.normal,
+      color: colors.muted,
+    );
+    Widget swatch(AccentPick option, String label) {
+      final values = accentFor(option, brightness);
+      return _Swatch(
+        label: label,
+        color: values.accent,
+        onColor: values.onAccent,
+        selected: option == pick,
+        onTap: () => notifier.setAccent(option),
+      );
     }
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (r, row) in rows.indexed) ...[
-          if (r > 0) const SizedBox(height: gap),
-          Row(
-            children: [
-              for (final (i, option) in row.indexed) ...[
-                if (i > 0) const SizedBox(width: gap),
-                Expanded(
-                  child: _Swatch(
-                    option: option,
-                    selected: option == selected,
-                    color: option.of(theme.brightness),
-                    ring: isDark ? option.fill : AccentColors.of(context).link,
-                    edge: isDark
-                        ? Colors.transparent
-                        : theme.colorScheme.outline,
-                    onTap: () => onPick(option),
-                  ),
-                ),
-              ],
-              // Keep a short last row's swatches the same width.
-              for (var i = row.length; i < columns; i++) ...[
-                const SizedBox(width: gap),
-                const Expanded(child: SizedBox.shrink()),
-              ],
-            ],
+        _SwatchRow(
+          children: [
+            for (final hue in AccentHue.values)
+              swatch(AccentPick(hue, strength), hue.labelAt(strength)),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 14, 0, 8),
+          child: Text('Strength', style: groupStyle),
+        ),
+        SegmentedControl<AccentStrength>(
+          segments: [
+            for (final strength in AccentStrength.values)
+              SegmentOption(strength, strength.label),
+          ],
+          selected: strength,
+          onChanged: (picked) {
+            setState(() => _shown = picked);
+            if (pick.hue case final hue?) {
+              notifier.setAccent(AccentPick(hue, picked));
+            }
+          },
+          equalWidths: true,
+        ),
+        if (brightness == Brightness.dark)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Soft and Pastel look the same in the dark theme.',
+              style: helpStyle,
+            ),
           ),
-        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 10, 0, 8),
+          child: Text('Mono', style: groupStyle),
+        ),
+        Row(
+          children: [
+            SizedBox(
+              width: _SwatchRow.cell,
+              child: swatch(AccentPick.mono, 'Mono'),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Gray, no color', style: helpStyle)),
+          ],
+        ),
       ],
     );
   }
 }
 
+/// The swatches spread over one row, each in a 48 dp wide touch area. Seven
+/// of them are a little wider than a 360 dp phone has room for (320 / 7 is
+/// 45.7), so neighbors overlap by the few pixels of empty space between two
+/// rings instead of shrinking under 48.
+class _SwatchRow extends StatelessWidget {
+  const _SwatchRow({required this.children});
+
+  final List<Widget> children;
+
+  static const cell = 48.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final step = (constraints.maxWidth - cell) / (children.length - 1);
+        return Stack(
+          children: [
+            // Gives the row its height: the others are positioned.
+            Visibility.maintain(
+              visible: false,
+              child: ExcludeSemantics(
+                child: SizedBox(width: cell, child: children.first),
+              ),
+            ),
+            for (final (i, child) in children.indexed)
+              Positioned(left: i * step, top: 0, width: cell, child: child),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// A 30 px disc of an accent in a 38 px ring over its name. The picked one
+/// has the ring, 2 px in the main text color, and a check in the color for
+/// what is drawn on the accent.
 class _Swatch extends StatelessWidget {
   const _Swatch({
-    required this.option,
+    required this.label,
     required this.color,
+    required this.onColor,
     required this.selected,
-    required this.ring,
-    required this.edge,
     required this.onTap,
   });
 
-  final AccentOption option;
-
-  /// The disc: the accent as the current theme shows it.
+  final String label;
   final Color color;
+  final Color onColor;
   final bool selected;
-  final Color ring;
-  final Color edge;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-      side: BorderSide(color: selected ? ring : Colors.transparent, width: 2),
-    );
+    final colors = LibraryColors.of(context);
     return Semantics(
       button: true,
       selected: selected,
-      label: option.name,
+      label: label,
       excludeSemantics: true,
-      child: Material(
-        color: selected ? theme.colorScheme.surface : Colors.transparent,
-        shape: shape,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: shape,
-          child: SizedBox(
-            height: 64,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: edge),
-                  ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected
+                      ? theme.colorScheme.onSurface
+                      : Colors.transparent,
+                  width: 2,
                 ),
-                const SizedBox(height: 6),
-                // A long name ("Rosewater") shrinks to fit the column on a
-                // narrow phone at a large text size; the disc stays legible.
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      option.name,
-                      maxLines: 1,
-                      style: theme.textTheme.bodySmall!.copyWith(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        fontStyle: FontStyle.normal,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+              ),
+              child: Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                child: selected
+                    ? StrokeIcon(AppIcons.check, size: 14, color: onColor)
+                    : null,
+              ),
             ),
-          ),
+            const SizedBox(height: 5),
+            // A name wider than its column at a large text size shrinks to
+            // fit; the disc stays legible.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: theme.textTheme.bodySmall!.copyWith(
+                  fontSize: 11,
+                  height: 13 / 11,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  fontStyle: FontStyle.normal,
+                  color: selected ? theme.colorScheme.onSurface : colors.muted,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
