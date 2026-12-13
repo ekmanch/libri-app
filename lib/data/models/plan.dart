@@ -22,13 +22,36 @@ abstract class Plan with _$Plan {
     /// Set by the Started switch in Plans › Edit plan, and by the app when the
     /// plan's first date arrives. Never cleared on its own.
     @Default(false) bool started,
+
+    /// The plan's own start and end dates (Plans › Edit plan, "Dates"):
+    /// full dates, [PlanWhen.from] on or before [PlanWhen.to]. Written right
+    /// after `started` and only while set, never as `null`.
+    @JsonKey(includeIfNull: false) PlanWhen? when,
     @Default([]) List<PlanItem> items,
   }) = _Plan;
 
   factory Plan.fromJson(Map<String, Object?> json) => _$PlanFromJson(json);
 
-  /// The earliest "When" among the items, or null when none has one.
-  DateTime? get firstDate {
+  /// The plan's first day: its own start date when it has dates, otherwise
+  /// the earliest "When" among the items, or null when none has one. The plan
+  /// starts by itself on this day.
+  DateTime? get firstDate => when?.from ?? _firstItemDate;
+
+  /// The plan's end date, after which a plan with everything done is
+  /// Finished: its own end date when it has dates, otherwise the latest
+  /// "When" end among the items, or null when none has one.
+  DateTime? get lastDate => when?.to ?? _lastItemDate;
+
+  /// The range the header and the plans list show: the plan's own dates, or
+  /// the items' range without them, or null with neither.
+  PlanWhen? get dates {
+    if (when != null) return when;
+    final first = _firstItemDate, last = _lastItemDate;
+    if (first == null || last == null) return null;
+    return PlanWhen(from: first, to: last);
+  }
+
+  DateTime? get _firstItemDate {
     DateTime? first;
     for (final item in items) {
       final from = item.when?.from;
@@ -39,9 +62,7 @@ abstract class Plan with _$Plan {
     return first;
   }
 
-  /// The latest "When" end among the items, or null when none has one: the
-  /// plan's end date, after which a plan with everything done is Finished.
-  DateTime? get lastDate {
+  DateTime? get _lastItemDate {
     DateTime? last;
     for (final item in items) {
       final to = item.when?.to;

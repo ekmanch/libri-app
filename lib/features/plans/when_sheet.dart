@@ -32,11 +32,43 @@ Future<WhenChoice?> showWhenSheet(
   );
 }
 
+/// A plan's own start and end dates (Plans › Plan form dates sheet): the same
+/// calendar under "Plan dates", with Clear and a hint in place of the quick
+/// picks. A period is written against [year], the plan's. Resolves with null
+/// when dismissed.
+Future<WhenChoice?> showPlanDatesSheet(
+  BuildContext context, {
+  required PlanWhen? current,
+  required int year,
+  DateTime? today,
+}) {
+  return showAppSheet<WhenChoice>(
+    context,
+    inheritTheme: true,
+    builder: (context) =>
+        WhenSheet.planDates(current: current, year: year, today: today),
+  );
+}
+
 class WhenSheet extends StatefulWidget {
-  const WhenSheet({super.key, required this.current, this.today});
+  const WhenSheet({super.key, required this.current, this.today})
+    : planDates = false,
+      year = null;
+
+  /// The sheet for a plan's own dates, see [showPlanDatesSheet].
+  const WhenSheet.planDates({
+    super.key,
+    required this.current,
+    required int this.year,
+    this.today,
+  }) : planDates = true;
 
   final PlanWhen? current;
   final DateTime? today;
+  final bool planDates;
+
+  /// The year the summary leaves out; today's when null.
+  final int? year;
 
   @override
   State<WhenSheet> createState() => _WhenSheetState();
@@ -90,8 +122,12 @@ class _WhenSheetState extends State<WhenSheet> {
     final colors = LibraryColors.of(context);
     final value = _value;
     final summary = value == null
-        ? 'No date (Whenever)'
-        : formatWhen(value, year: _today.year);
+        ? (widget.planDates ? 'No dates' : 'No date (Whenever)')
+        : formatWhen(value, year: widget.year ?? _today.year);
+    void clear() => setState(() {
+      _from = null;
+      _to = null;
+    });
     final firstWeekday = _month.weekday; // 1 = Monday.
     final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
     final cells = <DateTime?>[
@@ -109,7 +145,12 @@ class _WhenSheetState extends State<WhenSheet> {
       scrollable: true,
       header: Row(
         children: [
-          Expanded(child: Text('When', style: theme.textTheme.titleLarge)),
+          Expanded(
+            child: Text(
+              widget.planDates ? 'Plan dates' : 'When',
+              style: theme.textTheme.titleLarge,
+            ),
+          ),
           AppButton(
             label: 'Done',
             compact: true,
@@ -120,36 +161,45 @@ class _WhenSheetState extends State<WhenSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              PillChip(
-                label: 'This week',
-                selected: false,
-                style: PillChipStyle.accent,
-                horizontalPadding: 13,
-                onTap: () => _pickWeek(0),
+          if (widget.planDates)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AppButton(
+                label: 'Clear',
+                kind: AppButtonKind.outline,
+                compact: true,
+                horizontalPadding: 12.5,
+                onPressed: value == null ? null : clear,
               ),
-              PillChip(
-                label: 'Next week',
-                selected: false,
-                style: PillChipStyle.accent,
-                horizontalPadding: 13,
-                onTap: () => _pickWeek(1),
-              ),
-              PillChip(
-                label: 'No date',
-                selected: false,
-                style: PillChipStyle.accent,
-                horizontalPadding: 13,
-                onTap: () => setState(() {
-                  _from = null;
-                  _to = null;
-                }),
-              ),
-            ],
-          ),
+            )
+          else
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                PillChip(
+                  label: 'This week',
+                  selected: false,
+                  style: PillChipStyle.accent,
+                  horizontalPadding: 13,
+                  onTap: () => _pickWeek(0),
+                ),
+                PillChip(
+                  label: 'Next week',
+                  selected: false,
+                  style: PillChipStyle.accent,
+                  horizontalPadding: 13,
+                  onTap: () => _pickWeek(1),
+                ),
+                PillChip(
+                  label: 'No date',
+                  selected: false,
+                  style: PillChipStyle.accent,
+                  horizontalPadding: 13,
+                  onTap: clear,
+                ),
+              ],
+            ),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -240,6 +290,17 @@ class _WhenSheetState extends State<WhenSheet> {
                     ],
                   ),
                 ],
+              ),
+            ),
+          if (widget.planDates)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Tap a day, then a later one for a period.',
+                style: theme.textTheme.bodySmall!.copyWith(
+                  fontSize: 13.5,
+                  fontStyle: FontStyle.normal,
+                ),
               ),
             ),
           Container(

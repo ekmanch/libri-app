@@ -56,6 +56,7 @@ import 'package:library_app/features/library/library_filter.dart';
 import 'package:library_app/features/library/library_filter_provider.dart';
 import 'package:library_app/features/library/library_sort.dart';
 import 'package:library_app/features/plans/plan_entry_sheet.dart';
+import 'package:library_app/features/plans/when_sheet.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/theme/app_theme.dart';
 import 'package:library_app/data/models/app_settings.dart';
@@ -954,6 +955,98 @@ Future<void> walkSeriesRows(WidgetTester tester, {double scale = 1}) async {
 /// show has its years as a second line (the Library "Grid cells" note).
 /// The movies are padded to three screens, so The Lord of the Rings'
 /// parts group. Captures are prefixed "large-text-" above 1.
+/// Plans › Plan form (edit), Plan form dates sheet, Plan (Christmas, this
+/// plan) and Plans list: a plan's own dates, set on Christmas 2026 through
+/// the sheet, then on the form, in the plan's header and on its card in the
+/// plans list; Halloween 2026 shows its items' range on the timeline. Dark,
+/// then light.
+Future<void> walkPlanDates(WidgetTester tester, {double scale = 1}) async {
+  final prefix = scale == 1 ? '' : 'large-text-';
+  // In the plan's month, so the sheet opens on December and Christmas is
+  // active once it has its dates.
+  seasonClock = () => DateTime(2026, 12, 12);
+  addTearDown(() => seasonClock = DateTime.now);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        ...fakeLookupOverrides(),
+        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Plans'));
+  await tester.pumpAndSettle();
+
+  Future<void> plansTab() async {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FloatingNavBar),
+        matching: find.text('Plans'),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> day(String label) async {
+    final cell = find.descendant(
+      of: find.byType(WhenSheet),
+      matching: find.bySemanticsLabel(label),
+    );
+    await tester.ensureVisible(cell);
+    await tester.pumpAndSettle();
+    await tester.tap(cell);
+    await tester.pump();
+  }
+
+  Future<void> round(String p, {required bool pick}) async {
+    await tester.tap(find.text('Christmas 2026'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Plan options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(pick ? 'No dates' : 'Dec 1–24'));
+    await tester.pumpAndSettle();
+    if (pick) {
+      await day('Tue Dec 1');
+      await day('Thu Dec 24');
+      await tester.pumpAndSettle();
+    }
+    await capture(tester, '${p}plan-dates-sheet');
+    await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}s9-edit-plan-dates');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-header-dates');
+    await plansTab();
+    await capture(tester, '${p}s5-plans-dates');
+    await tester.tap(find.text('Halloween 2026'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-header-dates-timeline');
+    await plansTab();
+  }
+
+  await round(prefix, pick: true);
+  final preferences = ProviderScope.containerOf(
+    tester.element(find.byType(LibraryApp)),
+  ).read(displayPreferencesProvider.notifier);
+  preferences.setThemeMode(ThemeMode.light);
+  await tester.pumpAndSettle();
+  await round('${prefix}light-', pick: false);
+  preferences.setThemeMode(ThemeMode.dark);
+  await tester.pumpAndSettle();
+}
+
 Future<void> walkLargerCover(WidgetTester tester, {double scale = 1}) async {
   final prefix = scale == 1 ? '' : 'large-text-';
   final fixture = decodeLibrary(
@@ -2008,6 +2101,14 @@ void main() {
 
   testWidgets('larger cover at a larger text size', (tester) async {
     await walkLargerCover(tester, scale: 1.3);
+  });
+
+  testWidgets('plan dates', (tester) async {
+    await walkPlanDates(tester);
+  });
+
+  testWidgets('plan dates at a larger text size', (tester) async {
+    await walkPlanDates(tester, scale: 1.3);
   });
 
   testWidgets('library screens in dark and light', (tester) async {

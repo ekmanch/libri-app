@@ -16,6 +16,9 @@ _Plan _$PlanFromJson(Map<String, dynamic> json) => _Plan(
   timeline: json['timeline'] as bool? ?? false,
   seasonalTheme: json['seasonal_theme'] as bool? ?? false,
   started: json['started'] as bool? ?? false,
+  when: json['when'] == null
+      ? null
+      : PlanWhen.fromJson(json['when'] as Map<String, dynamic>),
   items:
       (json['items'] as List<dynamic>?)
           ?.map((e) => PlanItem.fromJson(e as Map<String, dynamic>))
@@ -31,5 +34,6 @@ Map<String, dynamic> _$PlanToJson(_Plan instance) => <String, dynamic>{
   'timeline': instance.timeline,
   'seasonal_theme': instance.seasonalTheme,
   'started': instance.started,
+  'when': ?instance.when?.toJson(),
   'items': instance.items.map((e) => e.toJson()).toList(),
 };

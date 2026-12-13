@@ -30,6 +30,7 @@ import '../shell/app_shell.dart';
 import '../shell/fab_action.dart';
 import '../shell/floating_nav_bar.dart';
 import 'plan_builders.dart';
+import 'plan_dates.dart';
 import 'plan_dialogs.dart';
 import 'plan_done.dart';
 import 'plan_entry_sheet.dart';
@@ -391,6 +392,12 @@ class _Header extends StatelessWidget {
   final VoidCallback onMenu;
   final ValueChanged<PlanTab> onTab;
 
+  static const _nameSizes = <double>[32, 28, 24];
+  static const _datesGap = 8.0;
+
+  /// The ⋮ button's width: its 48 dp touch area.
+  static const _menuWidth = 48.0;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -401,46 +408,116 @@ class _Header extends StatelessWidget {
     final fraction = total == 0 ? 0.0 : done / total;
     final years = planYears(library, plan);
     final showYearChip = plan.year != null || years.length > 1;
+    final dates = formatPlanDates(plan);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, hasStrip ? 0 : 16, 20, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              // No back arrow, as on the artboards: the system back and
-              // the navigation pill lead out of a plan.
-              if (season != null) ...[
-                // The title's line box has room for descenders below the
-                // letters; lift the icon so it sits on the caps.
-                Transform.translate(
-                  offset: const Offset(0, -3),
-                  child: SeasonalArtView(
-                    season!.icon,
-                    width: season == PlanSeason.christmas ? 36 : 34,
-                    height: season == PlanSeason.christmas ? 36 : 34,
+          // The name's line, with the plan's dates right after the name on
+          // the checklist and the timeline alike (Plans › Plan (Christmas,
+          // this plan)). The name comes first: where it would not fit in
+          // full beside them even at its smallest size (a long name, large
+          // text), the dates move to a line of their own under it.
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final nameStyle = theme.textTheme.headlineMedium!;
+              final datesStyle = theme.textTheme.bodyMedium!.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                height: 1.2,
+                color: colors.muted,
+              );
+              final iconSize = season == PlanSeason.christmas ? 36.0 : 34.0;
+              final indent = season == null ? 0.0 : iconSize + 8;
+              var beside = false;
+              if (dates != null) {
+                final painter = TextPainter(
+                  text: TextSpan(text: dates, style: datesStyle),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                )..layout();
+                beside =
+                    FittedTitle.widthAt(
+                          context,
+                          plan.name,
+                          nameStyle,
+                          _nameSizes.last,
+                        ) +
+                        _datesGap +
+                        painter.width <=
+                    constraints.maxWidth - indent - _menuWidth;
+                painter.dispose();
+              }
+              final datesText = dates == null
+                  ? null
+                  : Text(
+                      dates,
+                      key: const Key('plan-dates'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
+                      style: datesStyle,
+                    );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      // No back arrow, as on the artboards: the system back
+                      // and the navigation pill lead out of a plan.
+                      if (season != null) ...[
+                        // The title's line box has room for descenders
+                        // below the letters; lift the icon so it sits on
+                        // the caps.
+                        Transform.translate(
+                          offset: const Offset(0, -3),
+                          child: SeasonalArtView(
+                            season!.icon,
+                            width: iconSize,
+                            height: iconSize,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: FittedTitle(
+                                plan.name,
+                                style: nameStyle,
+                                sizes: _nameSizes,
+                              ),
+                            ),
+                            if (beside) ...[
+                              const SizedBox(width: _datesGap),
+                              datesText!,
+                            ],
+                          ],
+                        ),
+                      ),
+                      Transform.translate(
+                        offset: const Offset(10, 0),
+                        child: IconButton(
+                          key: menuKey,
+                          onPressed: onMenu,
+                          tooltip: 'Plan options',
+                          icon: const StrokeIcon(AppIcons.more, size: 22),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: FittedTitle(
-                  plan.name,
-                  style: theme.textTheme.headlineMedium!,
-                  sizes: const [32, 28, 24],
-                ),
-              ),
-              Transform.translate(
-                offset: const Offset(10, 0),
-                child: IconButton(
-                  key: menuKey,
-                  onPressed: onMenu,
-                  tooltip: 'Plan options',
-                  icon: const StrokeIcon(AppIcons.more, size: 22),
-                ),
-              ),
-            ],
+                  if (datesText != null && !beside)
+                    Padding(
+                      padding: EdgeInsets.only(left: indent, right: _menuWidth),
+                      child: datesText,
+                    ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 8),
           Row(
@@ -844,7 +921,7 @@ class _Rail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AccentColors.of(context).accent;
+    final accent = AccentColors.of(context).progress;
     final colors = LibraryColors.of(context);
     final fraction = group.todayFraction;
     final painter = CustomPaint(

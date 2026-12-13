@@ -150,9 +150,13 @@ void main() {
         expect(scheme.primaryContainer, expected.accent, reason: reason);
         expect(scheme.onPrimary, expected.onAccent, reason: reason);
         expect(scheme.onPrimaryContainer, expected.onAccent, reason: reason);
+        // Progress bars and spinners have their own token, the accent
+        // for now.
+        expect(expected.progress, expected.accent, reason: reason);
+        expect(accent.progress, expected.progress, reason: reason);
         expect(
           theme.progressIndicatorTheme.color,
-          expected.accent,
+          expected.progress,
           reason: reason,
         );
         expect(

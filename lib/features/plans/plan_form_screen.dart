@@ -6,9 +6,12 @@ import '../../data/library_providers.dart';
 import '../../data/models/app_settings.dart';
 import '../../data/models/library.dart';
 import '../../data/models/plan.dart';
+import '../../data/models/plan_item.dart';
+import '../../data/models/season.dart';
 import '../../data/operations/operations.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
+import '../../widgets/app_icons.dart';
 import '../../widgets/chips.dart';
 import '../../widgets/form_fields.dart';
 import '../../widgets/labels.dart';
@@ -20,10 +23,12 @@ import '../../widgets/search_field.dart';
 import '../../widgets/sheet_frame.dart';
 import '../../widgets/switch_row.dart';
 import 'plan_builders.dart';
+import 'plan_dates.dart';
 import 'plan_dialogs.dart';
 import 'plan_progress.dart';
 import 'plan_season.dart';
 import '../../widgets/tag_group.dart';
+import 'when_sheet.dart';
 import '../entry/similar_tags.dart';
 import '../library/tag_list_screen.dart';
 import '../library/tag_sort.dart';
@@ -53,7 +58,8 @@ Future<PlanFormOutcome?> openEditPlanForm(BuildContext context, Plan plan) {
 
 enum _Start { empty, copy }
 
-/// Plans › New plan and Edit plan: name, optional year, linked tags,
+/// Plans › New plan and Edit plan: name, optional year, optional dates, linked
+/// tags,
 /// the seasonal theme switch when the tags imply a season, "Start with"
 /// for a new plan, the timeline switch, and Delete plan when editing.
 class PlanFormScreen extends ConsumerStatefulWidget {
@@ -80,6 +86,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
   late bool _timeline;
   late bool _seasonal;
   late bool _started;
+  PlanWhen? _when;
   late _Start _start;
   Plan? _source;
   bool _defaultsApplied = false;
@@ -100,6 +107,8 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
     _timeline = (plan ?? copy)?.timeline ?? false;
     _seasonal = (plan ?? copy)?.seasonalTheme ?? true;
     _started = plan?.started ?? false;
+    // A copy is for another year, so it starts without the source's dates.
+    _when = plan?.when;
     _start = copy == null ? _Start.empty : _Start.copy;
     _source = copy;
     _defaultsApplied = plan != null || copy != null;
@@ -135,6 +144,19 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
       builder: (context) => _LinkedTagsSheet(library: library, selected: _tags),
     );
     if (picked != null && mounted) setState(() => _tags = picked);
+  }
+
+  /// The year the dates are written against: the one typed, or this year.
+  int get _datesYear => planDatesYear(_yearValue, today: seasonClock());
+
+  Future<void> _pickDates() async {
+    final choice = await showPlanDatesSheet(
+      context,
+      current: _when,
+      year: _datesYear,
+      today: seasonClock(),
+    );
+    if (choice != null && mounted) setState(() => _when = choice.when);
   }
 
   Future<void> _pickSource(Library library) async {
@@ -178,6 +200,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
             timeline: _timeline,
             seasonalTheme: _seasonal,
             started: _started,
+            when: _when,
           ),
         ),
       );
@@ -192,6 +215,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
       tags: _tags,
       timeline: _timeline,
       seasonalTheme: _seasonal,
+      when: _when,
     );
     final result = await repository.apply(AddPlan(plan));
     if (mounted) Navigator.pop(context, result.plans.last.id);
@@ -297,8 +321,42 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 14),
+                  const FieldLabel('Dates (optional)'),
+                  if (_when case final dates?)
+                    FieldButton(
+                      padding: const EdgeInsets.fromLTRB(14, 2, 2, 2),
+                      semanticsLabel:
+                          'Dates, ${formatWhen(dates, year: _datesYear)}',
+                      onTap: _pickDates,
+                      trailing: IconButton(
+                        onPressed: () => setState(() => _when = null),
+                        tooltip: 'Clear dates',
+                        icon: StrokeIcon(
+                          AppIcons.close,
+                          size: 18,
+                          color: colors.muted,
+                        ),
+                      ),
+                      child: Text(formatWhen(dates, year: _datesYear)),
+                    )
+                  else
+                    FieldButton(
+                      placeholder: true,
+                      semanticsLabel: 'Dates, none',
+                      onTap: _pickDates,
+                      child: const Text('No dates'),
+                    ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'When the plan runs. It starts by itself on the first day '
+                    'and counts as finished after the last one once '
+                    "everything is done. Leave empty to use the titles' "
+                    'dates.',
+                    style: helpStyle,
+                  ),
                   if (editing) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                     // Plan states, from the Plans › Edit plan note: on is
                     // Active, off is Not started; the first date turns it on by
                     // itself.
@@ -313,7 +371,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
                                 "plan's first date comes.",
                     ),
                   ],
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
                   const FieldLabel('Linked hashtags (optional)'),
                   FieldButton(
                     placeholder: _tags.isEmpty,

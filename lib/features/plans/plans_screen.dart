@@ -15,6 +15,7 @@ import '../shell/app_shell.dart';
 import '../shell/floating_nav_bar.dart';
 import '../sync/sync_banner.dart';
 import 'plan_builders.dart';
+import 'plan_dates.dart';
 import 'plan_form_screen.dart';
 import 'plan_progress.dart';
 import 'plan_screen.dart';
@@ -47,7 +48,7 @@ class PlansScreen extends ConsumerWidget {
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
-          color: AccentColors.of(context).accent,
+          color: AccentColors.of(context).progress,
           onRefresh: () async =>
               ref.read(librarySyncProvider)?.checkForChanges(),
           child: ListView(
@@ -148,6 +149,13 @@ class _ActiveCard extends StatelessWidget {
     final total = plan.items.length;
     final done = doneCount(plan);
     final next = nextUp(plan, library);
+    final dates = formatPlanDates(plan);
+    final name = Text(
+      planTitle(plan),
+      style: theme.textTheme.titleLarge,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     return Semantics(
       button: true,
       label: '${planTitle(plan)}, ${progressLabel(plan)}',
@@ -169,16 +177,34 @@ class _ActiveCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    // With the dates under the name the count sits beside
+                    // the two lines; alone it shares the name's baseline.
+                    crossAxisAlignment: dates == null
+                        ? CrossAxisAlignment.baseline
+                        : CrossAxisAlignment.center,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Expanded(
-                        child: Text(
-                          planTitle(plan),
-                          style: theme.textTheme.titleLarge,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        child: dates == null
+                            ? name
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  name,
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    dates,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall!.copyWith(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500,
+                                      fontStyle: FontStyle.normal,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                ],
+                              ),
                       ),
                       const SizedBox(width: 12),
                       Text(

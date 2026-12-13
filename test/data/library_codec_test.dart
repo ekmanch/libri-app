@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_codec.dart';
+import 'package:library_app/data/models/plan_item.dart';
 import 'package:library_app/data/models/tag_category.dart';
 import 'package:library_app/data/operations/operations.dart';
 
@@ -244,5 +245,45 @@ void main() {
       null,
     ).apply(library);
     expect(encodeLibrary(changed), contains('"rating": null'));
+  });
+
+  test('a plan\'s dates are written right after started, only while set', () {
+    final text = file.readAsStringSync();
+    final library = decodeLibrary(text);
+    final plan = library.planById('christmas-2026')!;
+    expect(plan.when, isNull);
+    final dated = UpdatePlan(
+      plan.copyWith(
+        when: PlanWhen(from: DateTime(2026, 12, 1), to: DateTime(2026, 12, 24)),
+      ),
+    ).apply(library);
+    final before = text.split('\n');
+    final after = encodeLibrary(dated).split('\n');
+    final at = before.indexOf('      "id": "christmas-2026",');
+    final started = before.indexOf('      "started": false,', at);
+    // Four new lines and nothing else: the key sits between started and
+    // items.
+    expect(after.sublist(0, started + 1), before.sublist(0, started + 1));
+    expect(after.sublist(started + 1, started + 5), [
+      '      "when": {',
+      '        "from": "2026-12-01",',
+      '        "to": "2026-12-24"',
+      '      },',
+    ]);
+    expect(after.sublist(started + 5), before.sublist(started + 1));
+    expect(after[started + 5], '      "items": [');
+    // It reads back, and re-encodes the same.
+    final read = decodeLibrary(encodeLibrary(dated));
+    expect(read.planById('christmas-2026')!.when, dated.plans[1].when);
+    expect(encodeLibrary(read), encodeLibrary(dated));
+    // Cleared, the key is gone (never null) and the file is as it was.
+    final cleared = UpdatePlan(
+      read.planById('christmas-2026')!.copyWith(when: null),
+    ).apply(read);
+    expect(encodeLibrary(cleared), text);
+    expect(
+      encodeLibrary(cleared),
+      isNot(contains('"when": null,\n      "items"')),
+    );
   });
 }

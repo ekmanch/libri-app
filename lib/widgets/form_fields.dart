@@ -146,6 +146,7 @@ class FieldButton extends StatelessWidget {
     this.placeholder = false,
     this.semanticsLabel,
     this.padding = const EdgeInsets.fromLTRB(14, 8, 12, 8),
+    this.trailing,
   });
 
   final Widget child;
@@ -156,6 +157,10 @@ class FieldButton extends StatelessWidget {
   /// 14 px in front of text; chips sit 8 px in (Add / edit entry; Plans › Edit
   /// plan).
   final EdgeInsets padding;
+
+  /// What ends the field in place of the chevron, such as the clear button of
+  /// a field that holds a value (Plans › Plan form (edit), Dates).
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -190,8 +195,16 @@ class FieldButton extends StatelessWidget {
                     child: child,
                   ),
                 ),
-                const SizedBox(width: 8),
-                StrokeIcon(AppIcons.chevronDown, size: 18, color: colors.muted),
+                if (trailing case final trailing?)
+                  trailing
+                else ...[
+                  const SizedBox(width: 8),
+                  StrokeIcon(
+                    AppIcons.chevronDown,
+                    size: 18,
+                    color: colors.muted,
+                  ),
+                ],
               ],
             ),
           ),

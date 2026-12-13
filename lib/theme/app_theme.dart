@@ -6,14 +6,16 @@
 //
 // Accent mapping. The stored accent is one [AccentPick]: a color at a
 // strength, or Mono. [accentFor] is the one place that turns a pick and a
-// theme into the accent and the color of what is drawn on it; the desktop
+// theme into the accent, the color of what is drawn on it and the color of
+// progress bars and spinners; the desktop
 // app (`libri-kde`) has the same table, keep them identical.
 //
 // One color everywhere: the "+" button, main buttons, chosen chips, the
-// picked rating, progress bars and spinners, the line under the selected
-// tab, radios, check marks, ticked boxes, status dots, a switch that is on,
-// focus outlines and selection rings are all [AccentColors.accent], and
-// text and icons on it are [AccentColors.onAccent].
+// picked rating, the line under the selected tab, radios, check marks,
+// ticked boxes, status dots, a switch that is on, focus outlines and
+// selection rings are all [AccentColors.accent], and text and icons on it
+// are [AccentColors.onAccent]. Progress bars and spinners read their own
+// token, [AccentColors.progress], which equals the accent for now.
 //
 // Dark: the accent is a text color and an icon color too. Light (the
 // Library "Light theme, the rule" note): colors are fills, text is neutral,
@@ -230,7 +232,11 @@ const _onAccentDark = Color(0xFF131416);
 /// Light uses the strength as picked. Dark has two strengths: a Soft pick
 /// and a Pastel pick both use its Pastel, a Vivid pick its Vivid. Mono has
 /// one value per theme.
-({Color accent, Color onAccent}) accentFor(
+///
+/// `progress` is the color of progress bars and spinners. It is the accent
+/// in every pick and theme for now; a stronger shade is a change to
+/// [_progressOf] alone.
+({Color accent, Color onAccent, Color progress}) accentFor(
   AccentPick pick,
   Brightness brightness,
 ) {
@@ -241,15 +247,20 @@ const _onAccentDark = Color(0xFF131416);
       : (vivid ? _onAccentLightVivid : _onAccentLight);
   final values = _hueValues[pick.hue];
   if (values == null) {
-    return (accent: dark ? _monoDark : _monoLight, onAccent: onAccent);
+    final mono = dark ? _monoDark : _monoLight;
+    return (accent: mono, onAccent: onAccent, progress: _progressOf(mono));
   }
   final accent = switch (pick.strength) {
     AccentStrength.soft => dark ? values.darkPastel : values.lightSoft,
     AccentStrength.pastel => dark ? values.darkPastel : values.lightPastel,
     AccentStrength.vivid => dark ? values.darkVivid : values.lightVivid,
   };
-  return (accent: accent, onAccent: onAccent);
+  return (accent: accent, onAccent: onAccent, progress: _progressOf(accent));
 }
+
+/// The color of progress bars and spinners for an accent (a picked one or
+/// a seasonal one): the accent itself for now.
+Color _progressOf(Color accent) => accent;
 
 /// Seasonal accents, used only inside a plan with the seasonal theme on.
 class SeasonalAccents {
@@ -725,6 +736,7 @@ class AccentColors extends ThemeExtension<AccentColors> {
   const AccentColors({
     required this.accent,
     required this.onAccent,
+    required this.progress,
     required this.selection,
     required this.onSelection,
     required this.tickShadow,
@@ -734,15 +746,22 @@ class AccentColors extends ThemeExtension<AccentColors> {
   });
 
   /// Every accent element: the "+" button, main buttons, chosen chips, the
-  /// picked rating, progress bars and spinners, the line under the selected
-  /// tab, a selected radio, check marks, a ticked box, status dots, a
-  /// switch that is on, focus outlines and selection rings. The same as
-  /// `colorScheme.primary` and `colorScheme.primaryContainer`.
+  /// picked rating, the line under the selected tab, a selected radio,
+  /// check marks, a ticked box, status dots, a switch that is on, focus
+  /// outlines and selection rings. The same as `colorScheme.primary` and
+  /// `colorScheme.primaryContainer`.
   final Color accent;
 
   /// Text and icons on [accent]. The same as `colorScheme.onPrimary` and
   /// `colorScheme.onPrimaryContainer`.
   final Color onAccent;
+
+  /// Progress bars and spinners: a plan's progress (Home, the plans list,
+  /// the plan's bar and the past part of its timeline), the Settings
+  /// preview, the lookup line, loading spinners and pull to refresh. Equal
+  /// to [accent] for now ([accentFor]); the same as the theme's
+  /// `progressIndicatorTheme.color`.
+  final Color progress;
 
   /// A selection that is neutral gray on dark and the accent on light: the
   /// Library / Plans pill, a status chip, an active filter or tag chip, a
@@ -773,11 +792,13 @@ class AccentColors extends ThemeExtension<AccentColors> {
   factory AccentColors.solid(
     Color accent, {
     required Color onAccent,
+    required Color progress,
     required Color text,
     required LibraryColors colors,
   }) => AccentColors(
     accent: accent,
     onAccent: onAccent,
+    progress: progress,
     selection: colors.selectedFill,
     onSelection: text,
     tickShadow: const [],
@@ -787,24 +808,24 @@ class AccentColors extends ThemeExtension<AccentColors> {
   );
 
   /// The light theme: the accent is a fill only, and selections wear it.
-  factory AccentColors.light(Color accent, {required Color onAccent}) =>
-      AccentColors(
-        accent: accent,
-        onAccent: onAccent,
-        selection: accent,
-        onSelection: onAccent,
-        // 0 1px 3px rgba(20,22,28,0.20).
-        tickShadow: const [
-          BoxShadow(
-            color: Color(0x3314161C),
-            blurRadius: 3,
-            offset: Offset(0, 1),
-          ),
-        ],
-        boxFill: const Color(0xFFFFFFFF),
-        boxBorder: const BorderSide(color: Color(0x1F14161C)),
-        link: const Color(0xFF2F343B),
-      );
+  factory AccentColors.light(
+    Color accent, {
+    required Color onAccent,
+    required Color progress,
+  }) => AccentColors(
+    accent: accent,
+    onAccent: onAccent,
+    progress: progress,
+    selection: accent,
+    onSelection: onAccent,
+    // 0 1px 3px rgba(20,22,28,0.20).
+    tickShadow: const [
+      BoxShadow(color: Color(0x3314161C), blurRadius: 3, offset: Offset(0, 1)),
+    ],
+    boxFill: const Color(0xFFFFFFFF),
+    boxBorder: const BorderSide(color: Color(0x1F14161C)),
+    link: const Color(0xFF2F343B),
+  );
 
   static AccentColors of(BuildContext context) =>
       Theme.of(context).extension<AccentColors>()!;
@@ -840,6 +861,7 @@ ThemeData buildTheme({
       ? AccentColors.solid(
           seasonal,
           onAccent: onSeasonal,
+          progress: _progressOf(seasonal),
           text: text,
           colors: ext,
         )
@@ -847,10 +869,15 @@ ThemeData buildTheme({
       ? AccentColors.solid(
           picked.accent,
           onAccent: picked.onAccent,
+          progress: picked.progress,
           text: text,
           colors: ext,
         )
-      : AccentColors.light(picked.accent, onAccent: picked.onAccent);
+      : AccentColors.light(
+          picked.accent,
+          onAccent: picked.onAccent,
+          progress: picked.progress,
+        );
   final onFill = accents.onAccent;
 
   final scheme = ColorScheme(
@@ -1008,7 +1035,7 @@ ThemeData buildTheme({
       shape: const CircleBorder(),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
-      color: accents.accent,
+      color: accents.progress,
       linearTrackColor: ext.track,
     ),
     popupMenuTheme: PopupMenuThemeData(

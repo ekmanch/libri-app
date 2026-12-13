@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/models/entry_status.dart';
+import 'package:library_app/data/models/plan_item.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
@@ -642,6 +643,115 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo(container).current!.planById('christmas-2026'), isNull);
       expect(find.byType(PlanScreen), findsNothing);
+    });
+  });
+
+  group('the dates in the header', () {
+    const key = Key('plan-dates');
+    // Wide enough for the name and the dates in the test font's square
+    // glyphs too, so these do not depend on the real fonts being loaded.
+    const wide = Size(800, 780);
+
+    testWidgets('the plan\'s own dates follow the name, timeline on or off', (
+      tester,
+    ) async {
+      final fixture = loadFixture();
+      for (final timeline in [false, true]) {
+        final library = fixture.copyWith(
+          plans: [
+            for (final p in fixture.plans)
+              if (p.id == 'christmas-2026')
+                p.copyWith(
+                  timeline: timeline,
+                  when: PlanWhen(
+                    from: DateTime(2026, 12, 1),
+                    to: DateTime(2026, 12, 24),
+                  ),
+                )
+              else
+                p,
+          ],
+        );
+        await pumpApp(
+          tester,
+          const PlanScreen(planId: 'christmas-2026', tab: ShellTab.plans),
+          library: library,
+          size: wide,
+        );
+        final dates = find.byKey(key);
+        expect(tester.widget<Text>(dates).data, 'Dec 1–24');
+        final style = tester.widget<Text>(dates).style!;
+        expect(style.fontSize, 15);
+        expect(style.fontWeight, FontWeight.w500);
+        expect(style.color, LibraryColors.of(tester.element(dates)).muted);
+        // Right after the name, on its line.
+        final name = find.text('Christmas');
+        expect(
+          tester.getTopLeft(dates).dx,
+          closeTo(tester.getTopRight(name).dx + 8, 0.5),
+        );
+        expect(
+          tester.getCenter(dates).dy,
+          closeTo(tester.getCenter(name).dy, 2),
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('without them the items\' range shows; with neither, nothing', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        const PlanScreen(planId: 'halloween-2026', tab: ShellTab.plans),
+        size: wide,
+      );
+      expect(tester.widget<Text>(find.byKey(key)).data, 'Oct 1–31');
+      await tester.pumpWidget(const SizedBox());
+      await pumpApp(
+        tester,
+        const PlanScreen(planId: 'christmas-2026', tab: ShellTab.plans),
+        size: wide,
+      );
+      expect(find.byKey(key), findsNothing);
+    });
+
+    testWidgets('a name too long to fit beside the dates keeps its line, the '
+        'dates go under it', (tester) async {
+      final fixture = loadFixture();
+      // Too long at 24 px in the real fonts and in the test font alike.
+      const name = 'Christmas classics for everyone';
+      await pumpApp(
+        tester,
+        const PlanScreen(planId: 'christmas-2026', tab: ShellTab.plans),
+        library: fixture.copyWith(
+          plans: [
+            for (final p in fixture.plans)
+              if (p.id == 'christmas-2026')
+                p.copyWith(
+                  name: name,
+                  when: PlanWhen(
+                    from: DateTime(2026, 12, 1),
+                    to: DateTime(2026, 12, 24),
+                  ),
+                )
+              else
+                p,
+          ],
+        ),
+      );
+      expect(tester.widget<Text>(find.text(name)).style!.fontSize, 24);
+      final dates = find.byKey(key);
+      expect(tester.widget<Text>(dates).data, 'Dec 1–24');
+      // Under the name, starting where the name starts.
+      expect(
+        tester.getTopLeft(dates).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.text(name)).dy),
+      );
+      expect(
+        tester.getTopLeft(dates).dx,
+        tester.getTopLeft(find.text(name)).dx,
+      );
     });
   });
 }

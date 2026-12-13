@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/models/plan.dart';
 import 'package:library_app/data/models/plan_item.dart';
 import 'package:library_app/data/models/season.dart';
+import 'package:library_app/features/plans/plan_dates.dart';
 import 'package:library_app/features/plans/plan_progress.dart';
 
 import '../../helpers/pump_app.dart';
@@ -133,5 +134,94 @@ void main() {
   test('the fixture has Halloween 2026 as the active plan', () {
     final plan = activePlan(loadFixture());
     expect(plan?.id, 'halloween-2026');
+  });
+
+  test('a plan\'s own dates start and finish it, ahead of its items\'', () {
+    PlanWhen days(int from, int to) =>
+        PlanWhen(from: DateTime(2026, 12, from), to: DateTime(2026, 12, to));
+    final items = Plan(
+      id: 'f',
+      name: 'F',
+      items: [
+        PlanItem(entry: 'x', done: true, when: days(9, 9)),
+        PlanItem(entry: 'y', done: true, when: days(10, 20)),
+      ],
+    );
+    final plan = items.copyWith(when: days(1, 24));
+    // Without dates of its own the plan runs over its items' range.
+    expect(items.firstDate, DateTime(2026, 12, 9));
+    expect(items.lastDate, DateTime(2026, 12, 20));
+    expect(items.dates, days(9, 20));
+    expect(planIsDue(items, today: DateTime(2026, 12, 8)), isFalse);
+    expect(planIsDue(items, today: DateTime(2026, 12, 9)), isTrue);
+    expect(planState(items, today: DateTime(2026, 12, 20)), PlanState.active);
+    expect(planState(items, today: DateTime(2026, 12, 21)), PlanState.finished);
+    // With them, they decide: it starts on the 1st, before any item's day,
+    // and finishes after the 24th, not after the last item's.
+    expect(plan.firstDate, DateTime(2026, 12, 1));
+    expect(plan.lastDate, DateTime(2026, 12, 24));
+    expect(plan.dates, days(1, 24));
+    final open = plan.copyWith(
+      items: [for (final i in plan.items) i.copyWith(done: false)],
+    );
+    expect(planIsDue(open, today: DateTime(2026, 11, 30)), isFalse);
+    expect(
+      planState(open, today: DateTime(2026, 11, 30)),
+      PlanState.notStarted,
+    );
+    expect(planIsDue(open, today: DateTime(2026, 12, 1)), isTrue);
+    expect(planState(open, today: DateTime(2026, 12, 1)), PlanState.active);
+    final library = loadFixture().copyWith(plans: [open]);
+    expect(dueStarts(library, today: DateTime(2026, 11, 30)), isEmpty);
+    expect(dueStarts(library, today: DateTime(2026, 12, 1)).single.planId, 'f');
+    expect(planState(plan, today: DateTime(2026, 12, 21)), PlanState.active);
+    expect(planState(plan, today: DateTime(2026, 12, 24)), PlanState.active);
+    expect(planState(plan, today: DateTime(2026, 12, 25)), PlanState.finished);
+    // Left to do, it stays active after its end date.
+    expect(
+      planState(open.copyWith(started: true), today: DateTime(2027, 2, 1)),
+      PlanState.active,
+    );
+    // A plan with dates and no dated item follows its dates too.
+    final bare = Plan(
+      id: 'g',
+      name: 'G',
+      when: days(1, 24),
+      items: const [PlanItem(entry: 'x', done: true)],
+    );
+    expect(planState(bare, today: DateTime(2026, 12, 24)), PlanState.active);
+    expect(planState(bare, today: DateTime(2026, 12, 25)), PlanState.finished);
+    // Neither: no dates at all.
+    expect(bare.copyWith(when: null).dates, isNull);
+  });
+
+  test('a plan\'s range is written against its year', () {
+    final plan = Plan(
+      id: 'h',
+      name: 'H',
+      year: 2026,
+      when: PlanWhen(from: DateTime(2026, 12, 1), to: DateTime(2026, 12, 24)),
+    );
+    expect(formatPlanDates(plan), 'Dec 1–24');
+    expect(formatPlanDates(plan.copyWith(year: 2027)), 'Dec 1–24 2026');
+    expect(
+      formatPlanDates(
+        plan.copyWith(
+          when: PlanWhen(
+            from: DateTime(2026, 12, 5),
+            to: DateTime(2026, 12, 5),
+          ),
+        ),
+      ),
+      'Sat Dec 5',
+    );
+    // Without a year, this year is the one left out.
+    final noYear = plan.copyWith(year: null);
+    expect(formatPlanDates(noYear, today: DateTime(2026, 6, 1)), 'Dec 1–24');
+    expect(
+      formatPlanDates(noYear, today: DateTime(2027, 6, 1)),
+      'Dec 1–24 2026',
+    );
+    expect(formatPlanDates(const Plan(id: 'i', name: 'I')), isNull);
   });
 }

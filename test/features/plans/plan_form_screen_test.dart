@@ -2,8 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
+import 'package:library_app/data/library_codec.dart';
+import 'package:library_app/data/models/plan_item.dart';
+import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/features/plans/plan_form_screen.dart';
+import 'package:library_app/features/plans/when_sheet.dart';
 import 'package:library_app/widgets/chips.dart';
 
 import '../../helpers/pump_app.dart';
@@ -16,6 +20,21 @@ void main() {
     (w) => w is TextField && w.decoration?.hintText == hint,
   );
 
+  /// Scrolls the form until [finder] is built and clear of the edges.
+  Future<void> reveal(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('new plan: a free-form plan with the Settings defaults', (
     tester,
   ) async {
@@ -23,16 +42,14 @@ void main() {
     expect(find.text('New plan'), findsOneWidget);
     expect(find.text('Seasonal theme'), findsNothing);
     expect(find.text('Start with'), findsOneWidget);
-    expect(
-      find.text(
-        'A plain checklist without dates. Starts off, as set in Settings.',
-      ),
-      findsOneWidget,
-    );
     final create = find.widgetWithText(FilledButton, 'Create');
     expect(tester.widget<FilledButton>(create).onPressed, isNull);
     await tester.enterText(hinted('Summer vacation'), 'Summer vacation');
     await tester.pump();
+    const timelineHelp =
+        'A plain checklist without dates. Starts off, as set in Settings.';
+    await reveal(tester, find.text(timelineHelp));
+    expect(find.text(timelineHelp), findsOneWidget);
     await tester.tap(create);
     await tester.pumpAndSettle();
     final plan = repo(container).current!.planById('summer-vacation')!;
@@ -45,12 +62,6 @@ void main() {
 
   testWidgets('linked tags reveal the seasonal switch', (tester) async {
     final container = await pumpApp(tester, const PlanFormScreen.create());
-    await tester.tap(find.byType(Switch)); // Timeline on.
-    await tester.pump();
-    expect(
-      find.text('Entries sit on a timeline, each with a day or a period.'),
-      findsOneWidget,
-    );
     await tester.enterText(hinted('Summer vacation'), 'Spooky');
     await tester.enterText(hinted('2027'), '2027');
     await tester.tap(find.text('Choose from your tags'));
@@ -66,6 +77,13 @@ void main() {
     expect(find.text('Seasonal theme'), findsOneWidget);
     expect(
       find.text('Halloween artwork and an orange accent inside this plan.'),
+      findsOneWidget,
+    );
+    await reveal(tester, find.byType(Switch).last);
+    await tester.tap(find.byType(Switch).last); // Timeline on.
+    await tester.pump();
+    expect(
+      find.text('Entries sit on a timeline, each with a day or a period.'),
       findsOneWidget,
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Create'));
@@ -112,9 +130,10 @@ void main() {
       await tester.tap(find.text('Copy a plan'));
       await tester.pumpAndSettle();
       // The most recent plan is offered and fills the form.
-      expect(find.text('Copy from Christmas 2026'), findsOneWidget);
       expect(find.widgetWithText(TextField, 'Christmas'), findsWidgets);
       expect(find.widgetWithText(TextField, '2027'), findsWidgets);
+      await reveal(tester, find.text('Copy from Christmas 2026'));
+      expect(find.text('Copy from Christmas 2026'), findsOneWidget);
       expect(find.text('#christmas'), findsOneWidget);
       // The sheet can change it.
       await tester.tap(find.text('Copy from Christmas 2026'));
@@ -208,5 +227,189 @@ void main() {
   testWidgets('new plan: a new plan has no Started switch', (tester) async {
     await pumpApp(tester, PlanFormScreen.create());
     expect(find.text('Started'), findsNothing);
+  });
+
+  group('dates', () {
+    setUp(() {
+      seasonClock = () => DateTime(2026, 12, 12);
+      addTearDown(() => seasonClock = DateTime.now);
+    });
+
+    const help =
+        'When the plan runs. It starts by itself on the first day and counts '
+        'as finished after the last one once everything is done. Leave empty '
+        "to use the titles' dates.";
+
+    testWidgets('edit plan: a period picked in the sheet is saved, right '
+        'after started', (tester) async {
+      final plan = loadFixture().planById('christmas-2026')!;
+      final container = await pumpApp(tester, PlanFormScreen.edit(plan));
+      expect(find.text('Dates (optional)'), findsOneWidget);
+      expect(find.text('No dates'), findsOneWidget);
+      expect(find.text(help), findsOneWidget);
+      expect(find.byTooltip('Clear dates'), findsNothing);
+      // The field sits right under Name and Year, above Started.
+      expect(
+        tester.getTopLeft(find.text('Dates (optional)')).dy,
+        lessThan(tester.getTopLeft(find.text('Started')).dy),
+      );
+
+      await tester.tap(find.text('No dates'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(WhenSheet);
+      Finder inSheet(Finder f) => find.descendant(of: sheet, matching: f);
+      expect(inSheet(find.text('Plan dates')), findsOneWidget);
+      expect(inSheet(find.text('December 2026')), findsOneWidget);
+      expect(
+        inSheet(find.text('Tap a day, then a later one for a period.')),
+        findsOneWidget,
+      );
+      // The item sheet's quick picks are left out.
+      expect(find.text('This week'), findsNothing);
+      expect(find.text('Next week'), findsNothing);
+      expect(find.text('No date'), findsNothing);
+      expect(inSheet(find.text('No dates')), findsOneWidget);
+      await tester.tap(inSheet(find.bySemanticsLabel('Tue Dec 1')));
+      await tester.pump();
+      expect(inSheet(find.text('Tue Dec 1')), findsOneWidget);
+      await tester.tap(inSheet(find.bySemanticsLabel('Thu Dec 24')));
+      await tester.pump();
+      expect(inSheet(find.text('Dec 1–24')), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dec 1–24'), findsOneWidget);
+      expect(find.text('No dates'), findsNothing);
+      final clear = find.byTooltip('Clear dates');
+      expect(clear, findsOneWidget);
+      final target = find.ancestor(
+        of: clear,
+        matching: find.byType(IconButton),
+      );
+      expect(tester.getSize(target).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final saved = repo(container).current!;
+      expect(
+        saved.planById('christmas-2026')!.when,
+        PlanWhen(from: DateTime(2026, 12, 1), to: DateTime(2026, 12, 24)),
+      );
+      expect(
+        encodeLibrary(saved),
+        contains(
+          '      "started": false,\n'
+          '      "when": {\n'
+          '        "from": "2026-12-01",\n'
+          '        "to": "2026-12-24"\n'
+          '      },\n'
+          '      "items": [',
+        ),
+      );
+    });
+
+    testWidgets('edit plan: the clear button removes the dates and the key', (
+      tester,
+    ) async {
+      final fixture = loadFixture();
+      final dated = fixture.copyWith(
+        plans: [
+          for (final p in fixture.plans)
+            if (p.id == 'christmas-2026')
+              p.copyWith(
+                when: PlanWhen(
+                  from: DateTime(2026, 12, 5),
+                  to: DateTime(2026, 12, 5),
+                ),
+              )
+            else
+              p,
+        ],
+      );
+      final container = await pumpApp(
+        tester,
+        PlanFormScreen.edit(dated.planById('christmas-2026')!),
+        library: dated,
+      );
+      // One day reads with its weekday.
+      expect(find.text('Sat Dec 5'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear dates'));
+      await tester.pump();
+      expect(find.text('No dates'), findsOneWidget);
+      expect(find.byType(WhenSheet), findsNothing);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final saved = repo(container).current!;
+      expect(saved.planById('christmas-2026')!.when, isNull);
+      // Without dates the plan is written exactly as the fixture has it.
+      expect(encodeLibrary(saved), encodeLibrary(fixture));
+    });
+
+    testWidgets('edit plan: a plan without dates saves byte-identical', (
+      tester,
+    ) async {
+      final fixture = loadFixture();
+      final container = await pumpApp(
+        tester,
+        PlanFormScreen.edit(fixture.planById('christmas-2026')!),
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(encodeLibrary(repo(container).current!), encodeLibrary(fixture));
+    });
+
+    testWidgets('edit plan: Clear in the sheet empties the selection; the year '
+        'shows only when it is not the plan\'s', (tester) async {
+      final fixture = loadFixture();
+      final plan = fixture
+          .planById('christmas-2026')!
+          .copyWith(
+            when: PlanWhen(
+              from: DateTime(2027, 1, 2),
+              to: DateTime(2027, 1, 6),
+            ),
+          );
+      await pumpApp(tester, PlanFormScreen.edit(plan));
+      expect(find.text('Jan 2–6 2027'), findsOneWidget);
+      await tester.tap(find.text('Jan 2–6 2027'));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(WhenSheet);
+      // The sheet opens on the month of the dates.
+      expect(
+        find.descendant(of: sheet, matching: find.text('January 2027')),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Clear'));
+      await tester.pump();
+      expect(
+        find.descendant(of: sheet, matching: find.text('No dates')),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('No dates'), findsOneWidget);
+    });
+
+    testWidgets('new plan: the dates are saved with the plan', (tester) async {
+      final container = await pumpApp(tester, const PlanFormScreen.create());
+      expect(find.text('Dates (optional)'), findsOneWidget);
+      expect(find.text(help), findsOneWidget);
+      await tester.enterText(hinted('Summer vacation'), 'Advent');
+      await tester.pump();
+      await tester.tap(find.text('No dates'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('Tue Dec 1'));
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Thu Dec 24'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+      await tester.pumpAndSettle();
+      expect(
+        repo(container).current!.planById('advent')!.when,
+        PlanWhen(from: DateTime(2026, 12, 1), to: DateTime(2026, 12, 24)),
+      );
+    });
   });
 }
