@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resources the release build must not strip. The notification icon is
+     named from Dart (release_notifications.dart), which the resource
+     shrinker cannot see: with APP_ICON=niagara nothing else points at the
+     monochrome layer, it was removed, and release notifications failed
+     with "invalid_icon". -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@mipmap/ic_launcher_monochrome" />

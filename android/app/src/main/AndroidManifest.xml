@@ -5,11 +5,13 @@
          flutter_local_notifications declares it too; named here so it is
          plain what the app asks for. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- The icon is picked at build time with the dart define APP_ICON
+         (libri or niagara); see app/build.gradle.kts. -->
     <application
         android:label="Libri"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round">
+        android:icon="${appIcon}"
+        android:roundIcon="${appRoundIcon}">
         <activity
             android:name=".MainActivity"
             android:exported="true"

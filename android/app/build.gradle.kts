@@ -1,8 +1,32 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// The launcher icon is picked at build time with the dart define APP_ICON:
+// `--dart-define=APP_ICON=niagara`. Flutter hands every define to Gradle in the
+// `dart-defines` property, each one base64-encoded, separated by commas.
+val appIcons = mapOf(
+    // The adaptive icon: the peach and paper halves, with a monochrome layer.
+    "libri" to ("@mipmap/ic_launcher" to "@mipmap/ic_launcher_round"),
+    // The blue outline on nothing, for launchers that show an icon as drawn.
+    "niagara" to ("@mipmap/ic_launcher_niagara" to "@mipmap/ic_launcher_niagara"),
+)
+val appIconName = ((project.findProperty("dart-defines") as String?) ?: "")
+    .split(",")
+    .filter { it.isNotEmpty() }
+    .map { String(Base64.getDecoder().decode(it)) }
+    .lastOrNull { it.startsWith("APP_ICON=") }
+    ?.substringAfter("=")
+    ?.ifEmpty { null }
+    ?: "libri"
+val appIcon = appIcons[appIconName]
+    ?: throw GradleException(
+        "APP_ICON is \"$appIconName\"; it must be one of: ${appIcons.keys.joinToString()}."
+    )
 
 android {
     namespace = "com.ekmanch.library_app"
@@ -31,6 +55,8 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
+        manifestPlaceholders["appIcon"] = appIcon.first
+        manifestPlaceholders["appRoundIcon"] = appIcon.second
     }
 
     buildTypes {
