@@ -12,6 +12,7 @@ import '../../data/models/app_settings.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_kind.dart';
 import '../../data/models/follow_kind.dart';
+import '../../data/models/media_type.dart';
 import '../../data/models/tag_category.dart';
 import '../../data/models/track.dart';
 import '../../data/upcoming/follows.dart';
@@ -31,6 +32,7 @@ import '../settings/entry_view.dart';
 import '../../widgets/bordered_row.dart';
 import 'add_to_plan_sheet.dart';
 import 'entry_header.dart';
+import 'public_rating_line.dart';
 import 'delete_entry_dialog.dart';
 import 'entry_form_screen.dart';
 import 'rating_sheet.dart';
@@ -130,6 +132,18 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
         ref.watch(displayPreferencesProvider).viewForEntry(entry) !=
         EntryView.text;
     final isAlbum = entry.kind == EntryKind.album;
+    // Asked for when the sheet opens and never waited for: no line until
+    // there is a rating, and none at all for music.
+    final publicRating = entry.type == MediaType.music
+        ? null
+        : ref.watch(publicRatingProvider(entry.id)).value;
+    final ratingLabelText = Text(
+      isAlbum ? 'Album rating' : 'Rating',
+      style: theme.textTheme.bodyMedium!.copyWith(
+        fontSize: 15,
+        color: colors.muted,
+      ),
+    );
 
     Future<void> pickRating() async {
       final choice = await showRatingSheet(
@@ -223,15 +237,23 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
           ],
           BorderedRow(
             onTap: pickRating,
-            semanticsLabel: 'Rating, ${ratingLabel(entry.rating)}',
-            minHeight: 48,
-            leading: Text(
-              isAlbum ? 'Album rating' : 'Rating',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                fontSize: 15,
-                color: colors.muted,
-              ),
-            ),
+            semanticsLabel: publicRating == null
+                ? 'Rating, ${ratingLabel(entry.rating)}'
+                : 'Rating, ${ratingLabel(entry.rating)}. '
+                      '${publicRating.semanticsLabel}',
+            // Two lines with the public rating (Entry › Details: movie).
+            minHeight: publicRating == null ? 48 : 64,
+            leading: publicRating == null
+                ? ratingLabelText
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ratingLabelText,
+                      const SizedBox(height: 4),
+                      PublicRatingLine(publicRating),
+                    ],
+                  ),
             trailing: Text(
               ratingLabel(entry.rating),
               style: theme.textTheme.titleMedium!.copyWith(fontSize: 15),

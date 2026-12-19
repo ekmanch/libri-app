@@ -25,6 +25,8 @@ import 'lookup_service.dart';
 import 'lookup_source.dart';
 import 'movie_dates.dart';
 import 'open_library_source.dart';
+import 'public_rating.dart';
+import 'public_rating_service.dart';
 import 'release_check.dart';
 import 'season_check.dart';
 import 'season_parts.dart';
@@ -33,6 +35,7 @@ import 'season_split_store.dart';
 import 'series_check.dart';
 import 'series_service.dart';
 import 'series_store.dart';
+import 'steam_reviews.dart';
 import 'tmdb_source.dart';
 import 'track_list_service.dart';
 import 'track_list_store.dart';
@@ -83,6 +86,7 @@ final lookupSourcesProvider = Provider<List<LookupSource>>((ref) {
       platformsFile: JsonFile(
         File('${cache.path}${Platform.pathSeparator}igdb_platforms.json'),
       ),
+      steam: SteamReviews(client),
     ),
     tmdb,
     AniListSource(
@@ -388,6 +392,60 @@ final seasonEpisodesProvider = StreamProvider.autoDispose
       // season again asks again.
       retry: (_, _) => null,
     );
+
+/// Where the public ratings are kept (Entry › Details; DESIGN.md 10f): in
+/// memory unless `main` gives it the file.
+final publicRatingStoreProvider = Provider<PublicRatingStore>(
+  (ref) => MemoryPublicRatingStore(),
+);
+
+/// The FIRST_RUN demo's ratings are the fake's and stay out of the file.
+PublicRatingStore filePublicRatingStore(Ref ref) => firstRunDemo
+    ? MemoryPublicRatingStore()
+    : FilePublicRatingStore(_cacheFile(ref, 'public_ratings.json'));
+
+final publicRatingServiceProvider = Provider<PublicRatingService>(
+  (ref) => PublicRatingService(
+    lookups: ref.watch(lookupServiceProvider),
+    store: ref.watch(publicRatingStoreProvider),
+  ),
+);
+
+/// The public rating of the entry `entryId`: the kept one, then the
+/// fetched one when the kept one was due; null while unknown and when no
+/// source has one, so the details show no line. Asked again when the
+/// entry's lookup id, title, year, creator or kind change, not when its
+/// status or your own rating do.
+final publicRatingProvider = StreamProvider.autoDispose
+    .family<PublicRating?, String>(
+      (ref, entryId) {
+        final entry = ref.watch(
+          libraryProvider.select(
+            (l) => _ratingKey(l.value?.entryById(entryId)),
+          ),
+        );
+        if (entry == null) return Stream.value(null);
+        return ref.watch(publicRatingServiceProvider).load(entry);
+      },
+      // No automatic retry: opening the details again asks again.
+      retry: (_, _) => null,
+    );
+
+/// The fields the public rating depends on.
+Entry? _ratingKey(Entry? entry) => entry == null
+    ? null
+    : Entry(
+        id: entry.id,
+        type: entry.type,
+        title: entry.title,
+        released: entry.released,
+        creator: entry.creator,
+        status: EntryStatus.want,
+        added: entry.added,
+        source: entry.source,
+        tmdb: entry.tmdb,
+        kind: entry.kind,
+      );
 
 /// The parts of the series an entry belongs to (Library › Movie in a series;
 /// Book in a long series), stored under the app cache folder. The fake

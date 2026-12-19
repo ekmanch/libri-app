@@ -379,6 +379,9 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
         offset: Offset(0, 12),
       ),
     ],
+    this.tipShadow = const [
+      BoxShadow(color: Color(0x40000000), blurRadius: 12, offset: Offset(0, 4)),
+    ],
   });
 
   /// Raised fill: tag chips, the floating navigation pill, sheet buttons.
@@ -531,6 +534,10 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   final Color popoverDivider;
   final Color popoverScrim;
   final List<BoxShadow> popoverShadow;
+
+  /// The shadow of a small tooltip in the popover's fill and border (Entry
+  /// › Details: movie (rating source, long-press)).
+  final List<BoxShadow> tipShadow;
 
   /// The shadow for a cover [width] dp wide: the small one for the covers
   /// in lists, the large one for tiles, headers and grids.

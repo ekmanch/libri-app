@@ -7,6 +7,7 @@ import '../upcoming/creator_lookup.dart';
 import 'episode_info.dart';
 import 'lookup_match.dart';
 import 'movie_dates.dart';
+import 'public_rating.dart';
 
 /// One provider of matches: TMDB, AniList, Open Library, IGDB, Deezer, or
 /// the fake. Every method throws [LookupException] on failure and never
@@ -206,6 +207,16 @@ abstract class LookupSource {
   /// name the entry carries, for a provider that lists parts by name (Open
   /// Library's manga volumes).
   Future<SeriesParts?> seriesParts(String source, {String? name}) async => null;
+
+  /// What the public thinks of the title [ask] names (Entry › Details: the
+  /// line under "Rating"; DESIGN.md 10f): the score of this provider's
+  /// preferred service, or of its fallback only when the preferred one
+  /// does not have the title or has no rating for it, never a mix. Found
+  /// by the lookup id when [ask] has one, else by title and year, and then
+  /// only when the match is clear. Null when there is no rating; throws
+  /// [LookupException] when a service did not answer, which is no reason
+  /// to fall back.
+  Future<PublicRating?> publicRating(RatingAsk ask) async => null;
 
   /// A cover image for an entry with [source], sized for the cache, or
   /// null when the provider has none.

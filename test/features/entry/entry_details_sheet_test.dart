@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/movie_dates.dart';
@@ -11,6 +12,10 @@ import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/features/entry/entry_details_sheet.dart';
+import 'package:library_app/features/entry/public_rating_line.dart';
+import 'package:library_app/features/entry/rating_sheet.dart';
+import 'package:library_app/data/lookup/public_rating.dart';
+import 'package:library_app/widgets/bordered_row.dart';
 import 'package:library_app/widgets/cover_placeholder.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/settings/entry_view.dart';
@@ -582,5 +587,136 @@ void main() {
     expect(entry.tags, ['adventure', 'lighthearted', 'halloween', 'favorite']);
     expect(find.text('The Mummy (1999)'), findsOneWidget);
     expect(find.text('Edit entry'), findsNothing);
+  });
+
+  group('public rating', () {
+    Finder ratingRow() => find.ancestor(
+      of: find.byType(PublicRatingLine),
+      matching: find.byType(BorderedRow),
+    );
+
+    testWidgets('a line under Rating, your own rating still on the right', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(find.byType(PublicRatingLine), findsOneWidget);
+      expect(find.text('7.0'), findsOneWidget);
+      expect(find.text('/ 10'), findsOneWidget);
+      expect(find.text('9 / 10'), findsOneWidget);
+      // No source name on the line.
+      expect(find.text('TMDB'), findsNothing);
+      // The line sits under the label, your rating centered on the two.
+      final label = tester.getRect(find.text('Rating'));
+      final line = tester.getRect(find.byType(PublicRatingLine));
+      expect(line.top - label.bottom, 4);
+      final block = label.expandToInclude(line);
+      expect(
+        tester.getRect(find.text('9 / 10')).center.dy,
+        moreOrLessEquals(block.center.dy, epsilon: 0.5),
+      );
+      expect(
+        tester.getSemantics(ratingRow()).label,
+        contains('Public rating 7.0 out of 10, TMDB'),
+      );
+    });
+
+    testWidgets('a long press shows the source beside the score and moves '
+        'nothing; it goes after a moment', (tester) async {
+      await open(tester);
+      final before = tester.getRect(ratingRow());
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('7.0')),
+      );
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      expect(find.text('TMDB'), findsOneWidget);
+      expect(tester.getRect(ratingRow()), before);
+      final scale = tester.getRect(find.text('/ 10'));
+      final tip = tester.getRect(find.text('TMDB'));
+      // The gap, then the tooltip's border and padding.
+      expect(
+        tip.left,
+        moreOrLessEquals(
+          scale.right + PublicRatingLine.tipGap + 11,
+          epsilon: 0.5,
+        ),
+      );
+      expect(tip.center.dy, moreOrLessEquals(scale.center.dy, epsilon: 1));
+      await gesture.up();
+      await tester.pump();
+      expect(find.text('TMDB'), findsOneWidget);
+      await tester.pump(PublicRatingLine.tipLinger);
+      await tester.pump();
+      expect(find.text('TMDB'), findsNothing);
+      // The long press rated nothing.
+      expect(find.byType(RatingSheet), findsNothing);
+    });
+
+    testWidgets('a fallback says what its number means', (tester) async {
+      await open(
+        tester,
+        entryId: 'games/hades-2020',
+        lookupOverrides: fakeLookupOverrides(
+          source: FakeLookupSource(
+            ratingsBySource: const {
+              'Hades': PublicRating(
+                score: 92,
+                scale: 100,
+                source: 'Steam',
+                detail: '92% positive',
+              ),
+            },
+          ),
+        ),
+      );
+      expect(find.text('92'), findsOneWidget);
+      expect(find.text('/ 100'), findsOneWidget);
+      await tester.longPress(find.text('92'));
+      await tester.pump();
+      expect(find.text('Steam, 92% positive'), findsOneWidget);
+      await tester.pump(PublicRatingLine.tipLinger);
+    });
+
+    testWidgets('a tap on the line still opens the rating picker', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.text('7.0'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RatingSheet), findsOneWidget);
+    });
+
+    testWidgets('no rating anywhere: the row as it was, no placeholder', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        lookupOverrides: fakeLookupOverrides(
+          source: FakeLookupSource(ratingsBySource: const {'The Mummy': null}),
+        ),
+      );
+      expect(find.byType(PublicRatingLine), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      final row = find.ancestor(
+        of: find.text('Rating'),
+        matching: find.byType(BorderedRow),
+      );
+      expect(tester.getSize(row).height, 48);
+    });
+
+    testWidgets('the sheet does not wait for it, and a failed lookup shows '
+        'no line', (tester) async {
+      await open(
+        tester,
+        lookupOverrides: fakeLookupOverrides(failure: LookupFailure.offline),
+      );
+      expect(find.text('The Mummy'), findsOneWidget);
+      expect(find.byType(PublicRatingLine), findsNothing);
+    });
+
+    testWidgets('music has no public rating', (tester) async {
+      await open(tester, entryId: 'music/dirt-alice-in-chains');
+      expect(find.text('Album rating'), findsOneWidget);
+      expect(find.byType(PublicRatingLine), findsNothing);
+    });
   });
 }

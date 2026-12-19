@@ -14,6 +14,7 @@ import 'lookup_failure.dart';
 import 'lookup_match.dart';
 import 'lookup_source.dart';
 import 'movie_dates.dart';
+import 'public_rating.dart';
 import 'text_clean.dart';
 import 'wikidata_series.dart';
 
@@ -435,6 +436,66 @@ class OpenLibrarySource extends HttpLookupSource implements CreatorLookup {
           ? other.coverFrom
           : null,
     );
+  }
+
+  /// Apple Books' rating by its readers, out of 5 (the desktop's rule,
+  /// `public_rating` in libri-kde's `src/lookup/books.rs`): of the entry's
+  /// own Apple book, else of a rated edition Apple finds of the same title
+  /// whose authors share a name with the entry's. Open Library's average,
+  /// out of 5, only when Apple has none or is not in the build: of the
+  /// entry's own work, else of the first work found that way. With no
+  /// author on the entry a search takes only the same title from the same
+  /// year, and with neither nothing is searched for ([ratingAskIsClear]).
+  @override
+  Future<PublicRating?> publicRating(RatingAsk ask) async {
+    final author = ask.creator != null && ask.creator!.isNotEmpty
+        ? ask.creator
+        : null;
+    final source = ask.source;
+    final clear = ratingAskIsClear(ask);
+    bool same(LookupMatch hit) =>
+        sameTitle(hit.title, ask.title) &&
+        (author != null
+            ? shareAuthor(hit.creator, author)
+            : ask.year != null && hit.released?.year == ask.year);
+    if (apple case final books?) {
+      final double? score;
+      if (source != null && _isApple(source)) {
+        score = await books.ratingOf(source);
+      } else if (clear) {
+        score = await books.ratingFor(ask.title, author: author, same: same);
+      } else {
+        score = null;
+      }
+      if (score != null) {
+        return PublicRating(score: score, scale: 5, source: ITunesBooks.name);
+      }
+    }
+    final String? work;
+    if (source != null && LookupMatch.providerOf(source) == id) {
+      work = source;
+    } else if (clear) {
+      final hits = await _search({'title': ask.title, 'author': ?author}, 5);
+      work = hits.where(same).firstOrNull?.source;
+    } else {
+      work = null;
+    }
+    if (work == null) return null;
+    final Map<String, Object?> json;
+    try {
+      json = await _get('/works/${_workId(work)}/ratings.json');
+    } on LookupException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+    final summary = json['summary'];
+    if (summary is! Map<String, Object?>) return null;
+    final average = summary['average'];
+    final count = summary['count'];
+    if (average is! num || average <= 0 || count is! num || count <= 0) {
+      return null;
+    }
+    return PublicRating(score: average.toDouble(), scale: 5, source: name);
   }
 
   static String _workId(String source) {

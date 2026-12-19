@@ -14,6 +14,7 @@ import 'lookup_failure.dart';
 import 'lookup_match.dart';
 import 'lookup_source.dart';
 import 'movie_dates.dart';
+import 'public_rating.dart';
 import 'text_clean.dart';
 
 /// Movies and shows from TMDB. Ids are "tmdb:movie:603" and "tmdb:tv:1399".
@@ -126,6 +127,43 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
       titleOf: (m) => m.title,
       yearOf: (m) => m.released?.year,
     );
+  }
+
+  /// TMDB's `vote_average` of the title with [source], out of 10; null
+  /// when TMDB does not have the title or nobody has voted on it.
+  Future<PublicRating?> ratingOf(String source) async {
+    final (kind, id) = _parse(source);
+    final Map<String, Object?> json;
+    try {
+      json = await _get('$kind/$id');
+    } on LookupException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+    final average = json['vote_average'];
+    final votes = json['vote_count'];
+    if (average is! num || votes is! num || votes <= 0 || average <= 0) {
+      return null;
+    }
+    return PublicRating(score: average.toDouble(), scale: 10, source: name);
+  }
+
+  /// The id of the one title that is clearly [title] of [year]
+  /// ([clearMatch]), or null; without a year nothing is searched for.
+  Future<String?> clearSource(
+    String title, {
+    required MediaType type,
+    required int? year,
+  }) async => year == null
+      ? null
+      : clearMatch(await _search(title, type), title, year: year)?.source;
+
+  @override
+  Future<PublicRating?> publicRating(RatingAsk ask) async {
+    final source =
+        ask.source ??
+        await clearSource(ask.title, type: ask.type, year: ask.year);
+    return source == null ? null : ratingOf(source);
   }
 
   /// "tmdb:movie:603" -> ("movie", "603"); anything else is "other".

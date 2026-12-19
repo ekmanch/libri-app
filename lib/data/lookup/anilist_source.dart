@@ -15,6 +15,7 @@ import 'lookup_failure.dart';
 import 'languages.dart';
 import 'lookup_match.dart';
 import 'lookup_source.dart';
+import 'public_rating.dart';
 import 'text_clean.dart';
 import 'tmdb_source.dart';
 
@@ -373,6 +374,54 @@ query (\$id: Int, \$page: Int, \$perPage: Int) {
       seasons: found?.seasons ?? const [],
       tmdb: await tmdbShow(match.source),
     );
+  }
+
+  static const _scoreQuery = '''
+query (\$id: Int) {
+  Media(id: \$id, type: ANIME) {
+    averageScore
+  }
+}''';
+
+  /// TMDB's rating of the anime (DESIGN.md 10f): of the entry's own TMDB
+  /// show, else of the show the series matched ([_tmdbMatch]), else of the
+  /// one title TMDB clearly has by that name and year (a movie among the
+  /// movies). AniList's `averageScore`, out of 10, only when TMDB does not
+  /// have the title or has no rating for it, or is not in the build.
+  @override
+  Future<PublicRating?> publicRating(RatingAsk ask) async {
+    final id = ask.source == null ? null : _parse(ask.source!);
+    if (_tmdbReady) {
+      final movie = ask.kind == EntryKind.movie;
+      final title =
+          ask.tmdb ??
+          (id != null && !movie ? await _tmdbMatch(id) : null) ??
+          await tmdb!.clearSource(
+            withoutYear(ask.title),
+            type: movie ? MediaType.movies : MediaType.shows,
+            year: ask.year,
+          );
+      final rating = title == null ? null : await tmdb!.ratingOf(title);
+      if (rating != null) return rating;
+    }
+    final year = ask.year;
+    final own =
+        id ??
+        (year == null
+            ? null
+            : switch (clearMatch(
+                await _search(ask.title, limit: 5),
+                ask.title,
+                year: year,
+              )) {
+                final hit? => _parse(hit.source),
+                null => null,
+              });
+    if (own == null) return null;
+    final media = (await _query(_scoreQuery, {'id': own}))['Media'];
+    final score = media is Map<String, Object?> ? media['averageScore'] : null;
+    if (score is! num || score <= 0) return null;
+    return PublicRating(score: score / 10, scale: 10, source: name);
   }
 
   static int _parse(String source) {

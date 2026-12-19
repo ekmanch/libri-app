@@ -33,6 +33,8 @@ import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_source.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
+import 'package:library_app/data/lookup/public_rating.dart';
+import 'package:library_app/features/entry/public_rating_line.dart';
 import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
@@ -1277,6 +1279,101 @@ Future<void> walkSeries(WidgetTester tester, {double scale = 1}) async {
   await closeSheet(tester);
 }
 
+/// Entry › Details: movie, game and book with their public rating under
+/// "Rating", and Entry › Details: movie (rating source, long-press): the
+/// tooltip that names the source, for TMDB and for a Steam fallback. In
+/// dark, or in light with [light]; captures are prefixed "light-" and, at
+/// a [scale] above 1, "large-text-".
+Future<void> walkPublicRating(
+  WidgetTester tester, {
+  bool light = false,
+  double scale = 1,
+}) async {
+  final prefix = '${light ? 'light-' : ''}${scale == 1 ? '' : 'large-text-'}';
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        ...fakeLookupOverrides(
+          source: FakeLookupSource(
+            ratingsBySource: const {
+              'Hades': PublicRating(
+                score: 92,
+                scale: 100,
+                source: 'Steam',
+                detail: '92% positive',
+              ),
+            },
+          ),
+        ),
+        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  if (light) {
+    ProviderScope.containerOf(tester.element(find.text('Library').first))
+        .read(displayPreferencesProvider.notifier)
+        .setThemeMode(ThemeMode.light);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> open(String chip, String title) async {
+    await pickChip(tester, chip);
+    await tester.scrollUntilVisible(
+      find.text(title),
+      200,
+      scrollable: homeList(),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(title).last);
+    await tester.pumpAndSettle();
+  }
+
+  /// Holds a finger on the line, captures the tooltip, lets go and waits
+  /// for the tooltip to leave.
+  Future<void> source(String name) async {
+    final press = await tester.startGesture(
+      tester.getCenter(
+        find.descendant(
+          of: find.byType(PublicRatingLine),
+          matching: find.byType(Icon),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump();
+    await capture(tester, name);
+    await press.up();
+    await tester.pump(PublicRatingLine.tipLinger);
+    await tester.pumpAndSettle();
+  }
+
+  await open('Movies', 'The Mummy');
+  await capture(tester, '${prefix}rating-movie');
+  await source('${prefix}rating-movie-source');
+  await closeSheet(tester);
+
+  await open('Games', 'Elden Ring');
+  await capture(tester, '${prefix}rating-game');
+  await closeSheet(tester);
+  await open('Games', 'Hades');
+  await source('${prefix}rating-game-steam-source');
+  await closeSheet(tester);
+
+  await open('Books', 'Dracula');
+  await capture(tester, '${prefix}rating-book');
+  await source('${prefix}rating-book-source');
+  await closeSheet(tester);
+}
+
 /// Library › Book details (page count) at [scale]: a book's details with its
 /// page count under the author, in a photo view as drawn, and the Pages field
 /// in Add / edit entry. Captures are prefixed "large-text-" above 1.
@@ -2043,6 +2140,15 @@ void main() {
     tester,
   ) async {
     await walkGamePlatform(tester, scale: 1.3);
+  });
+
+  testWidgets('public rating in dark and light', (tester) async {
+    await walkPublicRating(tester);
+    await walkPublicRating(tester, light: true);
+  });
+
+  testWidgets('public rating at a larger text size', (tester) async {
+    await walkPublicRating(tester, scale: 1.3);
   });
 
   testWidgets('book page count', (tester) async {

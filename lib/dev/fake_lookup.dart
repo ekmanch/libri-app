@@ -7,6 +7,7 @@ import '../data/lookup/lookup_match.dart';
 import '../data/lookup/lookup_source.dart';
 import '../data/lookup/movie_dates.dart';
 import '../data/lookup/platform_release.dart';
+import '../data/lookup/public_rating.dart';
 import '../data/models/follow_kind.dart';
 import '../data/upcoming/creator_lookup.dart';
 import '../data/upcoming/creator_status.dart';
@@ -49,6 +50,7 @@ class FakeLookupSource extends LookupSource
     this.splitsBySource = const {},
     this.tmdbBySource = const {},
     this.partsBySource = const {},
+    this.ratingsBySource = const {},
     this.searchExtras,
     this.noCovers = const {'gatto'},
     this.noMatches = const {},
@@ -67,6 +69,11 @@ class FakeLookupSource extends LookupSource
   /// (a show named after a followed series of movies); null for the
   /// built-in ones ([fakeFranchiseTitles]).
   final List<LookupMatch>? searchExtras;
+
+  /// The public ratings [publicRating] answers, by lookup id (by title for
+  /// an entry without one), ahead of the built-in ones
+  /// ([fakePublicRating]); null is a title no source has a rating for.
+  final Map<String, PublicRating?> ratingsBySource;
 
   /// The coming parts of seasons [seasonParts] answers, by source.
   final Map<String, List<ComingSeasonPart>> partsBySource;
@@ -297,6 +304,14 @@ class FakeLookupSource extends LookupSource
       platforms,
     );
     return there.listed ? there.released : releasedBySource[source];
+  }
+
+  @override
+  Future<PublicRating?> publicRating(RatingAsk ask) async {
+    final key = ask.source ?? ask.title;
+    await _call('rating:$key');
+    if (ratingsBySource.containsKey(key)) return ratingsBySource[key];
+    return fakePublicRating(ask.type);
   }
 
   @override
@@ -1342,3 +1357,19 @@ Map<String, List<LookupMatch>> fakeCreatorReleases() {
     ],
   };
 }
+
+/// The public rating the fake gives every title of [type], as the mockups
+/// show them (Entry › Details: movie, show, book, game, anime); music has
+/// none.
+PublicRating? fakePublicRating(MediaType type) => switch (type) {
+  MediaType.movies => const PublicRating(score: 7.0, scale: 10, source: 'TMDB'),
+  MediaType.shows => const PublicRating(score: 7.9, scale: 10, source: 'TMDB'),
+  MediaType.anime => const PublicRating(score: 8.7, scale: 10, source: 'TMDB'),
+  MediaType.games => const PublicRating(score: 89, scale: 100, source: 'IGDB'),
+  MediaType.books => const PublicRating(
+    score: 4.3,
+    scale: 5,
+    source: 'Apple Books',
+  ),
+  MediaType.music => null,
+};

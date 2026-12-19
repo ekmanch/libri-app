@@ -13,6 +13,7 @@ import '../operations/operations.dart';
 import '../models/entry_kind.dart';
 import '../lookup/episode_service.dart';
 import '../lookup/series_check.dart';
+import '../lookup/public_rating_service.dart';
 import '../lookup/series_service.dart';
 import '../lookup/track_list_service.dart';
 import '../upcoming/creator_lookup.dart';
@@ -71,6 +72,7 @@ void startArtworkPruner(Ref ref) {
         tracks: ref.read(trackListServiceProvider),
         episodes: ref.read(episodeServiceProvider),
         series: ref.read(seriesServiceProvider),
+        ratings: ref.read(publicRatingServiceProvider),
         upcoming: ref.read(seriesCheckProvider)?.upcoming,
         releases: ref.read(creatorCheckProvider)?.releases,
       ).run(current);
@@ -153,6 +155,7 @@ class ArtworkPruner {
     this.tracks,
     this.episodes,
     this.series,
+    this.ratings,
     this.upcoming,
     this.releases,
   });
@@ -162,6 +165,7 @@ class ArtworkPruner {
   final TrackListService? tracks;
   final EpisodeService? episodes;
   final SeriesService? series;
+  final PublicRatingService? ratings;
   final UpcomingPartsStore? upcoming;
   final FoundReleaseStore? releases;
 
@@ -188,5 +192,6 @@ class ArtworkPruner {
       for (final e in library.entries)
         if (e.series != null) e,
     ]);
+    await ratings?.prune(library.entries);
   }
 }

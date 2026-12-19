@@ -114,6 +114,7 @@ Future<Widget> bootstrap(
       splitChangedProvider.overrideWith(askAgainAfterSplitChange),
       releaseCheckProvider.overrideWith(fileReleaseCheck),
       movieDateStoreProvider.overrideWith(fileMovieDateStore),
+      publicRatingStoreProvider.overrideWith(filePublicRatingStore),
       seriesCheckProvider.overrideWith(fileSeriesCheck),
       creatorCheckProvider.overrideWith(fileCreatorCheck),
       franchiseCheckDayProvider.overrideWith(fileFranchiseCheckDay),

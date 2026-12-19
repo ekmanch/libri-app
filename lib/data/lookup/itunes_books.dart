@@ -102,6 +102,55 @@ class ITunesBooks with LookupHttp {
     return hits.firstOrNull;
   }
 
+  /// The name the public rating is credited to (DESIGN.md 10f).
+  static const name = 'Apple Books';
+
+  /// A result's `averageUserRating`, out of 5; null when nobody rated it.
+  static double? _rating(Map<String, Object?> item) {
+    final average = item['averageUserRating'];
+    final count = item['userRatingCount'];
+    if (average is! num || average <= 0) return null;
+    if (count is num && count <= 0) return null;
+    return average.toDouble();
+  }
+
+  /// The readers' rating of the book with [source], out of 5; null when
+  /// Apple has no such book or it has no ratings.
+  Future<double?> ratingOf(String source) async {
+    final items = await objects('/lookup', {
+      'id': trackId(source),
+      'entity': 'ebook',
+    });
+    return items.isEmpty ? null : _rating(items.first);
+  }
+
+  /// The readers' rating, out of 5, of the first hit for [title] (by
+  /// [author] when known) that [same] takes for the book and that has a
+  /// rating: Apple lists a book once per edition, and not every edition is
+  /// rated. Null when Apple has no such book or none of them is rated.
+  Future<double?> ratingFor(
+    String title, {
+    String? author,
+    required bool Function(LookupMatch hit) same,
+    int limit = 10,
+  }) async {
+    final items = await objects('/search', {
+      'term': [
+        title,
+        if (author != null && author.isNotEmpty) author,
+      ].join(' '),
+      'entity': 'ebook',
+      'media': 'ebook',
+      'limit': '${limit.clamp(1, 200)}',
+    });
+    for (final item in items) {
+      final match = _match(item);
+      if (match == null || !same(match)) continue;
+      if (_rating(item) case final rating?) return rating;
+    }
+    return null;
+  }
+
   /// The track id of "itunes:6756269989".
   static String trackId(String source) {
     final parts = source.split(':');

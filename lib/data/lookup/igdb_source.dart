@@ -13,6 +13,8 @@ import 'lookup_failure.dart';
 import 'lookup_match.dart';
 import 'lookup_source.dart';
 import 'platform_release.dart';
+import 'public_rating.dart';
+import 'steam_reviews.dart';
 import 'text_clean.dart';
 
 /// Games from IGDB, which sits behind Twitch: a client id and secret turn
@@ -28,6 +30,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
     required this.clientSecret,
     required this.tokens,
     this.platformsFile,
+    this.steam,
     Uri? baseUrl,
     Uri? tokenUrl,
     DateTime Function()? now,
@@ -40,6 +43,10 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
   final String clientId;
   final String clientSecret;
   final IgdbTokenStore tokens;
+
+  /// Steam's reviews, the fallback for a game IGDB has no score for
+  /// (DESIGN.md 10f); null in a build without them.
+  final SteamReviews? steam;
 
   /// Where IGDB's platform list is kept between runs (Add / edit entry ›
   /// Platform picker), or null to ask once a session.
@@ -680,6 +687,60 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
       'fields $_collectionFields; where id = ${_parse(source)}; limit 1;',
     );
     return games.firstOrNull;
+  }
+
+  /// IGDB's `total_rating` (critics and users; else `rating`, its users'
+  /// alone), out of 100. Only when IGDB has neither: the share of positive
+  /// user reviews on Steam, for a game IGDB links to its Steam page.
+  @override
+  Future<PublicRating?> publicRating(RatingAsk ask) async {
+    final int? id;
+    if (ask.source case final source?) {
+      id = _parse(source);
+    } else if (ask.year case final year?) {
+      final hit = clearMatch(
+        await _search(ask.title, 10),
+        ask.title,
+        year: year,
+      );
+      id = hit == null ? null : _parse(hit.source);
+    } else {
+      // No year: the same name is a guess.
+      id = null;
+    }
+    if (id == null) return null;
+    final games = await _games(
+      'fields total_rating,rating,websites.url,external_games.url; '
+      'where id = $id; limit 1;',
+    );
+    if (games.isEmpty) return null;
+    final game = games.first;
+    final score = game['total_rating'] ?? game['rating'];
+    if (score is num && score > 0) {
+      return PublicRating(
+        score: score.roundToDouble(),
+        scale: 100,
+        source: name,
+      );
+    }
+    final reviews = steam;
+    if (reviews == null) return null;
+    int? app;
+    for (final link in [
+      ...objectsAt(game, 'websites'),
+      ...objectsAt(game, 'external_games'),
+    ]) {
+      app ??= SteamReviews.appIdIn(stringAt(link, 'url') ?? '');
+    }
+    if (app == null) return null;
+    final share = await reviews.positiveShare(app);
+    if (share == null) return null;
+    return PublicRating(
+      score: share.toDouble(),
+      scale: 100,
+      source: SteamReviews.name,
+      detail: '$share% positive',
+    );
   }
 
   static int _parse(String source) {
