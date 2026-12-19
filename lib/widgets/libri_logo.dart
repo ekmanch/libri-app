@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import 'svg_path.dart';
 
-/// The Libri mark from the canvas (First run › Splash; Welcome): a rounded 7:5
+/// The Libri mark from the mockup (First run › Splash; Welcome): a rounded 7:5
 /// tile, peach on the left with a play triangle, paper on the right with three
 /// lines.
 class LibriLogo extends StatelessWidget {
@@ -27,7 +27,7 @@ class LibriLogo extends StatelessWidget {
 class _LogoPainter extends CustomPainter {
   const _LogoPainter();
 
-  // The mark is drawn on a 1400 by 1000 grid, like the SVG on the canvas.
+  // The mark is drawn on a 1400 by 1000 grid, like the SVG in the mockup.
   static final _triangle = parseSvgPath(
     'M200 350a37 37 0 0 1 57-32l238 150a37 37 0 0 1 0 64L257 682'
     'a37 37 0 0 1-57-32z',

@@ -639,7 +639,7 @@ const _lordOfTheRings = (
   ],
 );
 
-/// 43 volumes; the years are sample data, like the canvas's.
+/// 43 volumes; the years are sample data, like the mockup's.
 final _berserk = (
   name: 'Berserk',
   parts: <SeriesPart>[

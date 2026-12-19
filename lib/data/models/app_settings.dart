@@ -41,7 +41,7 @@ class AppSettings {
   static const defaults = AppSettings();
   static const defaultPlatformDefault = 'PC';
 
-  /// The platforms Settings offers as the default (the canvas's list).
+  /// The platforms Settings offers as the default (the mockup's list).
   static const platformChoices = [
     'PC',
     'PlayStation 5',

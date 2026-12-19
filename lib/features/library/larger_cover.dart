@@ -222,7 +222,7 @@ class _LargerArtistPhotoState extends ConsumerState<_LargerArtistPhoto> {
 }
 
 /// The shape of what [LargerCoverView] shows, and how much of the screen's
-/// width it takes (the canvas draws 260, 290 and 300 of 390).
+/// width it takes (the mockup draws 260, 290 and 300 of 390).
 enum LargerCoverShape {
   /// 2:3, a movie's, a show's, a book's, a game's or an anime's cover.
   poster(260 / 390, 2 / 3),

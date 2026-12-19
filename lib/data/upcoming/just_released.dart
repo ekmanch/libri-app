@@ -14,7 +14,7 @@ import '../models/season.dart';
 import '../operations/settings_operations.dart';
 
 /// The counting rules of Just released (DESIGN.md section 4 and 8; the
-/// canvas note of that name on Library). Pure: the operations
+/// mockup note of that name on Library). Pure: the operations
 /// (`OpenLibri`, `AddJustReleased`, `RemoveJustReleased`) do the writing.
 
 /// The dates only this device holds, which Just released counts by as

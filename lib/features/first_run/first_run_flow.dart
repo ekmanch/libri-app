@@ -100,7 +100,7 @@ String describeGitHubFailure(GitHubException e) => switch (e.failure) {
 
 /// The first run: splash, welcome, connect GitHub, pick a
 /// branch, new or existing library file, create or pick it, all set. One
-/// screen whose content changes with the step, like the canvas template.
+/// screen whose content changes with the step, like the mockup template.
 /// Talks to GitHub through [GitHubApi]; the token and the connection are
 /// stored at the end (First run › All set).
 class FirstRunFlow extends ConsumerStatefulWidget {
@@ -840,7 +840,7 @@ class _FirstRunFlowState extends ConsumerState<FirstRunFlow> {
 }
 
 /// A primary button that reads "Connecting…" or "Creating…" while its
-/// call runs: dimmed rather than disabled, as on the canvas, and a second
+/// call runs: dimmed rather than disabled, as in the mockup, and a second
 /// press is ignored by the caller.
 class _BusyButton extends StatelessWidget {
   const _BusyButton({

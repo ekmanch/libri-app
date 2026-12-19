@@ -458,7 +458,7 @@ class _LibraryHomeScreenState extends ConsumerState<LibraryHomeScreen> {
               tabKeys: _chipKeys,
               tabs: [
                 for (final t in _tabs)
-                  // The first tab reads "Home" (canvas revision of
+                  // The first tab reads "Home" (mockup revision of
                   // 2026-10-28); the state it stands for is still All here.
                   ScrollingTabOption(
                     t,

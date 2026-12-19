@@ -160,7 +160,7 @@ class HomeSectionsPage extends ConsumerWidget {
           onAction: seeAll?.$2,
           // The same height as the heading with the See all button (its
           // 48 px, centered), so the three headings line up with their rows
-          // alike (the canvas's 44 px heading rows).
+          // alike (the mockup's 44 px heading rows).
           padding: seeAll != null
               ? const EdgeInsets.only(top: 10)
               : const EdgeInsets.fromLTRB(0, 26, 0, 16),

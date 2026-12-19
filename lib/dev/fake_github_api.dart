@@ -24,7 +24,7 @@ class FakeGitHubApi implements GitHubApi {
     files.forEach(setFile);
   }
 
-  /// The repo the canvas draws in First run › Pick a branch and Pick an
+  /// The repo the mockup draws in First run › Pick a branch and Pick an
   /// existing file: the branches `main` (the default, updated two days ago),
   /// `app-sync-test` (last week) and `dev` (August), listed out of order; the
   /// fixture as `library.json`, updated two days ago; a smaller copy in

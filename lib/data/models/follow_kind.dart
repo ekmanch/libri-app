@@ -41,7 +41,7 @@ enum FollowKind {
 
   /// Whether a follow of this kind is on until the owner unticks it. Actors
   /// are off until ticked, since a library tags far more actors than anyone
-  /// wants to follow (the canvas's "2 of 221").
+  /// wants to follow (the mockup's "2 of 221").
   bool get defaultOn => this != actors;
 
   /// Whether the follows are people or studios (a creator), rather than

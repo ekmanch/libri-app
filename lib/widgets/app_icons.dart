@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// A stroked line icon drawn on a 24 by 24 grid, matching the icons in the
-/// design canvas (round caps and joins, no fill).
+/// mockup (round caps and joins, no fill).
 @immutable
 class StrokeIconData {
   const StrokeIconData({

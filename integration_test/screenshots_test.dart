@@ -1,4 +1,4 @@
-// Captures the app for a visual check against the design canvas. Writes
+// Captures the app for a visual check against the mockup. Writes
 // screenshots/<name>.png (git-ignored) from the app process. The Linux
 // window is the phone's 360 x 780 dp (Galaxy S25), so a capture is
 // 720 x 1560 px. Run on the Linux dev target:
@@ -80,7 +80,7 @@ import 'package:library_app/widgets/tag_group.dart';
 /// overlay, so a capture shows what the user sees.
 final _root = GlobalKey();
 
-/// The repo the first run talks to: the canvas's three files, in memory.
+/// The repo the first run talks to: the mockup's three files, in memory.
 /// [latency] lets a walk capture the "Connecting…" and "Creating…" states.
 Override _demoGitHub({Duration latency = Duration.zero}) {
   final fixture = File(FixtureLibraryRepository.assetPath).readAsStringSync();
@@ -1379,7 +1379,7 @@ Future<void> walkBook(WidgetTester tester, {double scale = 1}) async {
   await tester.pumpAndSettle();
 }
 
-/// Your own covers (canvas revision of 2026-11-14): Add / edit entry › Pick
+/// Your own covers (mockup revision of 2026-11-14): Add / edit entry › Pick
 /// a cover and the states after it, Fit your cover, Library › Delete
 /// confirmation: with a cover file, and Settings › Your covers: review.
 /// The cover files are drawn on the spot and kept in a temporary folder,

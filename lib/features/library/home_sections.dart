@@ -397,7 +397,7 @@ class HomeRow extends StatelessWidget {
   /// A long press: the entry's cover, larger (Library › Cover, larger).
   final VoidCallback? onLongPress;
 
-  /// 56 on the home, 60 on the Coming soon screen, as the canvas draws them.
+  /// 56 on the home, 60 on the Coming soon screen, as the mockup draws them.
   final double minHeight;
 
   /// A small cover before the text (Library › Home; Library › Coming soon:
@@ -408,7 +408,7 @@ class HomeRow extends StatelessWidget {
   /// 10 on the Coming soon screen.
   final EdgeInsets padding;
 
-  /// The cover's width on the home in List with covers, as the canvas draws
+  /// The cover's width on the home in List with covers, as the mockup draws
   /// it (40 × 60 for a poster, square for an album).
   static const homeCoverWidth = 40.0;
 

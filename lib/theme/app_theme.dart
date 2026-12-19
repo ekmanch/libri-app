@@ -1,7 +1,7 @@
 // Theme for Libri.
 //
-// Colors and fonts come from the design canvas (design/canvas.html) and
-// docs/DESIGN.md. Widgets read colors from Theme.of(context) or from
+// Colors and fonts come from the design file
+// (libri-design/libri-phone.figcraft) and docs/DESIGN.md. Widgets read colors from Theme.of(context) or from
 // LibraryColors.of(context), never from literals.
 //
 // Accent mapping. The stored accent is one [AccentPick]: a color at a
@@ -428,7 +428,7 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   final List<BoxShadow> cardShadow;
 
   /// A card that sits on a page (the active plan on Home, the Just released
-  /// card; the canvas note "Lifted cards" on Library): no gray fill of its
+  /// card; the mockup note "Lifted cards" on Library): no gray fill of its
   /// own, but the page color (3 % toward white on dark), a hairline edge
   /// and a shadow. The desktop's values (`lifted_card` in `libri-kde`'s
   /// `src/theme.rs`); keep them identical. Drawn by `LiftedCard` only.
@@ -611,7 +611,7 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   );
 
   // Values from the Library "Type colors" and "Light theme, the rule" notes
-  // (canvas revision of 2026-11-19). The type colors are bright fills, never
+  // (mockup revision of 2026-11-19). The type colors are bright fills, never
   // text. Grays: dividers and tracks #E1E4E8, raised surfaces #EEF0F2, a gray
   // selection #ECEEF0; the outline of a control stays #D5D9DE (the color
   // scheme's outline), since #E1E4E8 is too faint for an edge outdoors.
@@ -907,7 +907,7 @@ ThemeData buildTheme({
       );
 
   // Headings (screen titles, plan names, dialog titles): Figtree ExtraBold
-  // with -0.03em letter spacing (canvas revision of 2026-10-18).
+  // with -0.03em letter spacing (mockup revision of 2026-10-18).
   TextStyle title(double size, {double? height}) => TextStyle(
     fontFamily: AppFonts.body,
     fontSize: size,
@@ -957,7 +957,7 @@ ThemeData buildTheme({
     brightness: brightness,
     // The same sizes on every platform: Material would shrink buttons and
     // fields by 8 px on desktop, and the Linux build is for checking
-    // screens against the canvas.
+    // screens against the mockup.
     visualDensity: VisualDensity.standard,
     fontFamily: AppFonts.body,
     colorScheme: scheme,

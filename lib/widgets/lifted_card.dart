@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
 /// A card that sits on a page, lifted off it the way the desktop lifts its
-/// cards (the canvas note "Lifted cards" on Library): the page color (3 %
+/// cards (the mockup note "Lifted cards" on Library): the page color (3 %
 /// toward white on dark), a 1 px hairline and a shadow, with no gray fill.
 /// The active plan on Home and the Just released card are the two.
 ///

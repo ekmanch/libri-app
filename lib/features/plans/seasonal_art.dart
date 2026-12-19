@@ -75,7 +75,7 @@ class ArtShape {
 /// What an [ArtShape] draws.
 enum ArtKind { circle, ellipse, rect, path }
 
-/// A small picture made of [ArtShape]s, drawn from the canvas's SVG.
+/// A small picture made of [ArtShape]s, drawn from the mockup's SVG.
 @immutable
 class SeasonalArt {
   const SeasonalArt({

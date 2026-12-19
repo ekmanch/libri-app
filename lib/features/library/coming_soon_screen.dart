@@ -395,7 +395,7 @@ class _UpcomingPage extends StatefulWidget {
   final DateTime today;
   final ValueChanged<UpcomingItem> onOpen;
 
-  /// The cover's width in the list with covers, as the canvas draws it
+  /// The cover's width in the list with covers, as the mockup draws it
   /// (44 × 66 for a poster).
   static const coverWidth = 44.0;
 

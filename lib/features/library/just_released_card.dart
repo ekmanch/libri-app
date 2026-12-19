@@ -124,7 +124,7 @@ class JustReleasedCardFace extends StatelessWidget {
                     height: 51,
                     child: Stack(
                       children: [
-                        // Each cover over the one before it, as the canvas stacks them.
+                        // Each cover over the one before it, as the mockup stacks them.
                         for (var i = 0; i < stack.length; i++)
                           Positioned(
                             left: i * 22.0,

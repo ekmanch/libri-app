@@ -20,7 +20,7 @@ import 'just_released_state.dart';
 import 'release_job.dart';
 
 /// The notification on the day a wanted title comes out (DESIGN.md section
-/// 4, Just released; the canvas note of that name on Library). Phone only:
+/// 4, Just released; the mockup note of that name on Library). Phone only:
 /// everything here does nothing off Android.
 
 /// What a tap on a release notification asks for: the details of

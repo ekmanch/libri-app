@@ -111,7 +111,7 @@ class UpcomingReleasesScreen extends ConsumerWidget {
                       onStop: checks.stop,
                     ),
                   ],
-                  // Just released (the canvas note of that name): both per
+                  // Just released (the mockup note of that name): both per
                   // device, both on by default. They do not need the checks:
                   // a title set Want with an exact date counts either way.
                   const SectionHeading(
@@ -156,7 +156,7 @@ class UpcomingReleasesScreen extends ConsumerWidget {
                         label: kind.label,
                         detail: kind.what,
                         value: follows.countLabel(kind),
-                        // In the text color, as the canvas draws the counts;
+                        // In the text color, as the mockup draws the counts;
                         // muted would read as "nothing followed".
                         emphasizedValue: true,
                         onTap: () => openFollowListScreen(context, kind),
