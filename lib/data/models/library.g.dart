@@ -45,6 +45,7 @@ const _$TagCategoryEnumMap = {
   TagCategory.authors: 'Authors',
   TagCategory.directors: 'Directors',
   TagCategory.actors: 'Actors',
+  TagCategory.composers: 'Composers',
   TagCategory.studios: 'Studios',
   TagCategory.streaming: 'Streaming',
   TagCategory.animationStyle: 'Animation style',

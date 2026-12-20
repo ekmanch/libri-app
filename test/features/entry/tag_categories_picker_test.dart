@@ -170,10 +170,12 @@ void main() {
       of: find.byType(AppDialog),
       matching: find.widgetWithText(PillChip, label),
     );
-    // Every category is a chip: a tag can be in any of them.
-    for (final category in TagCategory.values) {
+    // Every category is a chip: a tag can be in any of them. Composers
+    // is optional and not active here (composers_picker_test.dart).
+    for (final category in TagCategory.shown(composers: false)) {
       expect(dialogChip(category.label), findsOneWidget);
     }
+    expect(dialogChip('Composers'), findsNothing);
     expect(tester.widget<PillChip>(dialogChip('Actors')).selected, isTrue);
     await tester.tap(dialogChip('Actors'));
     await tester.pumpAndSettle();

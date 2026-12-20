@@ -42,7 +42,9 @@ class TagPick {
 /// a tag can be created. The library's categories are folding rows, all folded
 /// when the picker opens except the ones that hold a tag already on the entry;
 /// "New on this entry" is always open. Game genres show only for games, music
-/// genres for music and actors for movies and shows. A search shows the matches
+/// genres and composers for music and actors for movies and shows. Composers
+/// is optional: its chip in the two category dialogs is there only while
+/// the category is active ([TagPickerSheet.composers]). A search shows the matches
 /// from every group, folded or not, and a name that matches nothing exactly can
 /// be created, through the similar-tag check (Add / edit entry › New tag: a
 /// similar one exists) and the category dialog (Add / edit entry › New tag:
@@ -62,6 +64,7 @@ Future<TagPick?> showTagPickerSheet(
   required Library library,
   required List<String> selected,
   required MediaType type,
+  required bool composers,
   Map<String, List<TagCategory>> categories = const {},
   Map<String, List<TagCategory>> created = const {},
   Map<String, List<TagCategory>> recategorized = const {},
@@ -78,6 +81,7 @@ Future<TagPick?> showTagPickerSheet(
       created: created,
       recategorized: recategorized,
       type: type,
+      composers: composers,
     ),
   );
 }
@@ -88,6 +92,7 @@ class TagPickerSheet extends StatefulWidget {
     required this.library,
     required this.selected,
     required this.type,
+    required this.composers,
     this.categories = const {},
     this.created = const {},
     this.recategorized = const {},
@@ -105,6 +110,12 @@ class TagPickerSheet extends StatefulWidget {
   /// The entry's type: picks the categories shown and the new tag's
   /// starting category.
   final MediaType type;
+
+  /// Whether the optional Composers category is active
+  /// (`Library.composersActive`): the setting is on or the library has
+  /// composer tags. When it is not, no dialog here offers it; its group
+  /// needs no check, since it has no tags then.
+  final bool composers;
 
   @override
   State<TagPickerSheet> createState() => _TagPickerSheetState();
@@ -251,6 +262,7 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
       name: tag,
       current: current,
       usage: usage,
+      composers: widget.composers,
     );
     if (!mounted || picked == null) return;
     setState(() => _recategorize(tag, picked));
@@ -280,9 +292,8 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
     if (categories.isEmpty || categories.any((c) => c.isExclusive)) {
       return null;
     }
-    final open = TagCategory.values.any(
-      (c) => !c.isExclusive && !categories.contains(c),
-    );
+    final open = TagCategory.shown(composers: widget.composers)
+        .any((c) => !c.isExclusive && !categories.contains(c));
     return open ? query : null;
   }
 
@@ -298,6 +309,7 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
       name: tag,
       current: before,
       usage: tagUsageLabel(tag, widget.library),
+      composers: widget.composers,
     );
     if (!mounted || picked == null) return;
     setState(() {
@@ -363,6 +375,7 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
       context,
       name: name,
       type: widget.type,
+      composers: widget.composers,
       initial: category ?? TagCategory.defaultFor(widget.type),
     );
     if (!mounted || categories == null) return null;

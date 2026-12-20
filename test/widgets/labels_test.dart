@@ -19,6 +19,7 @@ void main() {
           'Authors': 'Author',
           'Directors': 'Director',
           'Actors': 'Actor',
+          'Composers': 'Composer',
           'Studios': 'Studio',
           'Streaming': 'Streaming',
           'Animation style': 'Animation style',

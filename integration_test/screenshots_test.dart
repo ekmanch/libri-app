@@ -77,6 +77,10 @@ import 'package:library_app/widgets/underline_tabs.dart';
 import 'package:library_app/widgets/entry_row.dart';
 import 'package:library_app/features/entry/tag_picker_sheet.dart';
 import 'package:library_app/widgets/tag_group.dart';
+import 'package:library_app/data/models/library.dart';
+import 'package:library_app/data/models/tag_category.dart';
+import 'package:library_app/features/settings/settings_screen.dart';
+import 'package:library_app/widgets/switch_row.dart';
 
 /// Wraps the whole app, including sheets, dialogs and menus in the root
 /// overlay, so a capture shows what the user sees.
@@ -1755,6 +1759,156 @@ Future<void> walkGamePlatform(WidgetTester tester, {double scale = 1}) async {
   await tester.pumpAndSettle();
 }
 
+/// The optional Composers tag group (owner's decision, 2026-12-20; DESIGN.md
+/// sections 4 and 7): Settings › Music with the switch off, on, and on and
+/// disabled while the library has composer tags; Add / edit entry › Tag
+/// picker on a music entry with the group, and its New tag dialog with the
+/// Composers chip. Captures are prefixed "light-" in the light theme and
+/// "large-text-" above 1.
+Future<void> walkComposers(
+  WidgetTester tester, {
+  double scale = 1,
+  bool light = false,
+}) async {
+  final prefix = '${light ? 'light-' : ''}${scale == 1 ? '' : 'large-text-'}';
+  const dirtId = 'music/dirt-alice-in-chains';
+  final fixture = decodeLibrary(
+    File(FixtureLibraryRepository.assetPath).readAsStringSync(),
+  );
+  const composers = [
+    'bach',
+    'beethoven',
+    'brahms',
+    'chopin',
+    'debussy',
+    'dvořák',
+    'grieg',
+    'handel',
+    'haydn',
+    'mahler',
+    'max-richter',
+    'mozart',
+    'rachmaninoff',
+    'saint-saëns',
+    'schubert',
+    'sibelius',
+    'tchaikovsky',
+    'verdi',
+    'vivaldi',
+  ];
+  final withComposers = fixture.copyWith(
+    tags: {...fixture.tags, TagCategory.composers: composers},
+    entries: [
+      for (final e in fixture.entries)
+        e.id == dirtId ? e.copyWith(tags: [...e.tags, 'saint-saëns']) : e,
+    ],
+  );
+  Future<void> pump(Widget home, Library library) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          ...fakeLookupOverrides(),
+          libraryRepositoryProvider.overrideWithValue(
+            FixtureLibraryRepository(
+              loadJson: () async => encodeLibrary(library),
+            ),
+          ),
+        ],
+        child: RepaintBoundary(
+          key: _root,
+          child: MediaQuery(
+            data: MediaQueryData.fromView(tester.view)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            // A new app for each pump: [_root] is a global key, so without
+            // a key of its own the navigator would be carried over.
+            child: MaterialApp(
+              key: UniqueKey(),
+              debugShowCheckedModeBanner: false,
+              theme: buildTheme(
+                brightness: light ? Brightness.light : Brightness.dark,
+              ),
+              home: home,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  final toggle = find.descendant(
+    of: find.widgetWithText(SwitchRow, 'Composers tag group'),
+    matching: find.byType(Switch),
+  );
+  Future<void> toMusic() async {
+    await tester.scrollUntilVisible(
+      find.text('Release dates'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  await pump(const SettingsScreen(), fixture);
+  await toMusic();
+  await capture(tester, '${prefix}s6-settings-music-off');
+  await tester.tap(toggle);
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}s6-settings-music-on');
+
+  await pump(const SettingsScreen(), withComposers);
+  await toMusic();
+  await capture(tester, '${prefix}s6-settings-music-has-tags');
+
+  await pump(
+    EntryFormScreen.edit(withComposers.entryById(dirtId)!),
+    withComposers,
+  );
+  await scrollFormTo(tester, find.widgetWithText(TagChip, '#saint-saëns'));
+  await capture(tester, '${prefix}a8-edit-music-composer');
+  await tester.tap(find.widgetWithText(TagChip, '#saint-saëns'));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}a8-tag-picker-music');
+  // The group is down the sheet, after Actors' place (not offered on
+  // music) and before Studios.
+  await tester.scrollUntilVisible(
+    find.text('Composers'),
+    120,
+    scrollable: find
+        .descendant(
+          of: find.byType(TagPickerSheet),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tester.pumpAndSettle();
+  // The heading at the top of the sheet's list, its chips under it.
+  await Scrollable.ensureVisible(tester.element(find.text('Composers')));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}a8-tag-picker-composers');
+  await tester.enterText(
+    find.descendant(
+      of: find.byType(TagPickerSheet),
+      matching: find.byType(TextField),
+    ),
+    'satie',
+  );
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}a8-tag-picker-composers-search');
+  await tester.tap(find.bySemanticsLabel('Create #satie'));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}d10-new-tag-music');
+  final chip = find.descendant(
+    of: find.byType(AppDialog),
+    matching: find.widgetWithText(PillChip, 'Composers'),
+  );
+  await tester.ensureVisible(chip);
+  await tester.tap(chip);
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}d10-new-tag-music-composer');
+}
+
 /// The library home's search box.
 Finder searchBox() => find.descendant(
   of: find.byType(SearchField),
@@ -2130,6 +2284,15 @@ void main() {
 
   testWidgets('music search at a larger text size', (tester) async {
     await walkMusicSearch(tester, scale: 1.3);
+  });
+
+  testWidgets('composers tag group in dark and light', (tester) async {
+    await walkComposers(tester);
+    await walkComposers(tester, light: true);
+  });
+
+  testWidgets('composers tag group at a larger text size', (tester) async {
+    await walkComposers(tester, scale: 1.3);
   });
 
   testWidgets('game search on a platform', (tester) async {

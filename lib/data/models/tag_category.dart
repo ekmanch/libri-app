@@ -35,6 +35,16 @@ enum TagCategory {
   /// billed.
   @JsonValue('Actors')
   actors,
+
+  /// The composers of music (#beethoven, #saint-saëns, #max-richter). An
+  /// optional category (owner's decision, 2026-12-20): it exists for the
+  /// user only while it is active, that is while Settings › Music ›
+  /// Composers tag group is on (`music.composers` in `settings.json`) or
+  /// the library holds a tag under it (`Library.composersActive`). Music
+  /// only. Not a creator group, not followable, and no lookup suggests
+  /// into it.
+  @JsonValue('Composers')
+  composers,
   @JsonValue('Studios')
   studios,
 
@@ -51,8 +61,8 @@ enum TagCategory {
 
   /// Whether the tag picker (Add / edit entry › Tag picker) lists this category
   /// for an entry of [type] before anything is typed: game genres only for
-  /// games, music genres only for music, actors and streaming only for movies
-  /// and shows. A search finds every tag.
+  /// games, music genres and composers only for music, actors and streaming
+  /// only for movies and shows. A search finds every tag.
   bool offeredFor(MediaType type) => switch (this) {
     gameGenre => type == MediaType.games,
     musicGenre => type == MediaType.music,
@@ -61,11 +71,26 @@ enum TagCategory {
   };
 
   /// Whether an entry of [type] can have tags of this category at all:
-  /// Streaming is for movies and shows only, so Add / edit entry › New tag:
-  /// confirm and pick a category and Library › Filter sheet leave it out for
-  /// the other types. Every other category is for every type.
-  bool usedFor(MediaType type) =>
-      this != streaming || type == MediaType.movies || type == MediaType.shows;
+  /// Streaming is for movies and shows only and Composers for music only,
+  /// so Add / edit entry › New tag: confirm and pick a category and Library
+  /// › Filter sheet leave them out for the other types. Every other
+  /// category is for every type.
+  bool usedFor(MediaType type) => switch (this) {
+    streaming => type == MediaType.movies || type == MediaType.shows,
+    composers => type == MediaType.music,
+    _ => true,
+  };
+
+  /// The categories that exist for the user, in order: every category, and
+  /// Composers only while it is active ([composers], from
+  /// `Library.composersActive`). Where categories are offered with no
+  /// tags to show for them (the chips of the two category dialogs) this
+  /// is the list to offer; a group of tags needs no check, since an
+  /// inactive Composers has no tags.
+  static List<TagCategory> shown({required bool composers}) => [
+    for (final c in values)
+      if (c != TagCategory.composers || composers) c,
+  ];
 
   /// The category a new tag starts on in Add / edit entry › New tag: confirm
   /// and pick a category.

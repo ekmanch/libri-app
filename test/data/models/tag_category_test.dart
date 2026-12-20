@@ -6,15 +6,19 @@ import 'package:library_app/data/models/tag_category.dart';
 import '../../helpers/pump_app.dart';
 
 void main() {
-  test('Actors sits between Directors and Studios', () {
+  test('Actors sits after Directors; Composers, then Studios follow', () {
     final order = TagCategory.values;
     expect(
       order.indexOf(TagCategory.actors),
       order.indexOf(TagCategory.directors) + 1,
     );
     expect(
-      order.indexOf(TagCategory.studios),
+      order.indexOf(TagCategory.composers),
       order.indexOf(TagCategory.actors) + 1,
+    );
+    expect(
+      order.indexOf(TagCategory.studios),
+      order.indexOf(TagCategory.composers) + 1,
     );
   });
 
@@ -116,7 +120,7 @@ void main() {
     }
   });
 
-  test('a tag holds Season alone, or any of the other twelve', () {
+  test('a tag holds Season alone, or any of the other categories', () {
     expect(TagCategory.canHold(const []), isFalse);
     expect(TagCategory.canHold([TagCategory.season]), isTrue);
     expect(TagCategory.canHold([TagCategory.other]), isTrue);

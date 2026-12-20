@@ -1026,6 +1026,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       context,
       type: _type,
       name: t.tag,
+      composers: _composersActive(library),
       initial: t.category,
     );
     if (categories == null || !mounted) return;
@@ -1063,6 +1064,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       context,
       type: _type,
       name: s.tag,
+      composers: _composersActive(library),
       initial: s.category ?? TagCategory.defaultFor(_type),
     );
     if (categories == null || !mounted) return;
@@ -1244,6 +1246,12 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     if (choice != null && mounted) setState(() => _rating = choice.rating);
   }
 
+  /// Whether the optional Composers tag category is active: switched on
+  /// in Settings › Music, or [library] has composer tags.
+  bool _composersActive(Library library) => library.composersActive(
+    ref.read(appSettingsProvider).value?.composers ?? false,
+  );
+
   Future<void> _pickTags() async {
     final library = await ref.read(libraryRepositoryProvider).load();
     if (!mounted) return;
@@ -1255,6 +1263,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       created: _newTags,
       recategorized: _recategorized,
       type: _type,
+      composers: _composersActive(library),
     );
     if (pick == null || !mounted) return;
     setState(() {
@@ -1525,6 +1534,9 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     final colors = LibraryColors.of(context);
     final editing = widget.isEditing;
     final library = ref.watch(libraryProvider).value;
+    // Kept alive for [_composersActive], which reads it when a dialog or
+    // the tag picker opens.
+    ref.watch(appSettingsProvider.select((s) => s.value?.composers));
     if (library != null && !_suggestionsPrepared) {
       // First build with the library: match the suggested tags. The
       // platform chips are only the ones the game came out on (fetched)

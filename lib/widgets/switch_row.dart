@@ -25,7 +25,10 @@ class SwitchRow extends StatelessWidget {
 
   final String label;
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// Null disables the switch (Settings › Music › Composers tag group while
+  /// the library has composer tags).
+  final ValueChanged<bool>? onChanged;
   final String help;
   final SwitchRowStyle style;
 
@@ -38,7 +41,12 @@ class SwitchRow extends StatelessWidget {
       fontStyle: FontStyle.normal,
       height: 1.4,
     );
-    final toggle = Switch(value: value, onChanged: onChanged);
+    // A switch that cannot be changed is dimmed, like a chip that cannot
+    // be picked in the tag dialogs.
+    final toggle = Opacity(
+      opacity: onChanged == null ? 0.4 : 1,
+      child: Switch(value: value, onChanged: onChanged),
+    );
     return switch (style) {
       SwitchRowStyle.card => Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),

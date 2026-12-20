@@ -70,11 +70,13 @@ Future<SimilarTagChoice?> showSimilarTagDialog(
 
 /// The category chips in Add / edit entry › New tag: confirm and pick a
 /// category, in order, for an entry of [type]: Streaming only for movies and
-/// shows.
-List<TagCategory> newTagCategories(MediaType type) => [
-  for (final c in TagCategory.values)
-    if (c.usedFor(type)) c,
-];
+/// shows, Composers only for music and only while that optional category
+/// is active ([composers], `Library.composersActive`).
+List<TagCategory> newTagCategories(MediaType type, {required bool composers}) =>
+    [
+      for (final c in TagCategory.shown(composers: composers))
+        if (c.usedFor(type)) c,
+    ];
 
 /// "Genres", "Directors and Actors", "Genres, Game genres and Music genres".
 String _categoryList(Iterable<TagCategory> categories) {
@@ -88,17 +90,24 @@ String _categoryList(Iterable<TagCategory> categories) {
 /// except Season, which stands alone (owner's decision, 2026-12-20):
 /// tapping Season starts over with it, and tapping another category while
 /// Season is picked starts over with that one ([TagCategory.tapped]). The
-/// chips are the categories an entry of [type] can use. Null means cancel.
+/// chips are the categories an entry of [type] can use
+/// ([newTagCategories]; [composers] is whether the optional Composers
+/// category is active). Null means cancel.
 Future<List<TagCategory>?> showNewTagDialog(
   BuildContext context, {
   required String name,
   required MediaType type,
+  required bool composers,
   TagCategory initial = TagCategory.genre,
 }) {
   return showAppDialog<List<TagCategory>>(
     context,
-    builder: (context) =>
-        _NewTagDialog(name: name, type: type, initial: initial),
+    builder: (context) => _NewTagDialog(
+      name: name,
+      type: type,
+      composers: composers,
+      initial: initial,
+    ),
   );
 }
 
@@ -106,11 +115,13 @@ class _NewTagDialog extends StatefulWidget {
   const _NewTagDialog({
     required this.name,
     required this.type,
+    required this.composers,
     required this.initial,
   });
 
   final String name;
   final MediaType type;
+  final bool composers;
   final TagCategory initial;
 
   @override
@@ -155,7 +166,10 @@ class _NewTagDialogState extends State<_NewTagDialog> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final category in newTagCategories(widget.type))
+              for (final category in newTagCategories(
+                widget.type,
+                composers: widget.composers,
+              ))
                 // A category that cannot join the picked ones (Season, or
                 // any other while Season is picked) is dimmed: tapping it
                 // starts over.
@@ -202,17 +216,24 @@ class _NewTagDialogState extends State<_NewTagDialog> {
 /// tag (Other to Languages) is picking the new category and unpicking the
 /// old one; the tag stays on all its entries (`SetTagCategories`).
 /// [usage] says where the tag is used ("Used on 6 entries: as an actor on
-/// 4, as a director on 2."). Null means cancel.
+/// 4, as a director on 2."). The optional Composers category has a chip
+/// only while it is active ([composers], `Library.composersActive`), or
+/// when the tag is in it. Null means cancel.
 Future<List<TagCategory>?> showTagCategoriesDialog(
   BuildContext context, {
   required String name,
   required List<TagCategory> current,
   required String usage,
+  required bool composers,
 }) {
   return showAppDialog<List<TagCategory>>(
     context,
-    builder: (context) =>
-        _TagCategoriesDialog(name: name, current: current, usage: usage),
+    builder: (context) => _TagCategoriesDialog(
+      name: name,
+      current: current,
+      usage: usage,
+      composers: composers || current.contains(TagCategory.composers),
+    ),
   );
 }
 
@@ -221,11 +242,13 @@ class _TagCategoriesDialog extends StatefulWidget {
     required this.name,
     required this.current,
     required this.usage,
+    required this.composers,
   });
 
   final String name;
   final List<TagCategory> current;
   final String usage;
+  final bool composers;
 
   @override
   State<_TagCategoriesDialog> createState() => _TagCategoriesDialogState();
@@ -259,7 +282,9 @@ class _TagCategoriesDialogState extends State<_TagCategoriesDialog> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final category in TagCategory.values)
+              for (final category in TagCategory.shown(
+                composers: widget.composers,
+              ))
                 Opacity(
                   opacity: _startsOver(_picked, category) ? 0.4 : 1,
                   child: PillChip(

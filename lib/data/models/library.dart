@@ -53,6 +53,15 @@ abstract class Library with _$Library {
       if (names.contains(tag)) category,
   ];
 
+  /// How many tags the library has under Composers.
+  int get composerCount => tags[TagCategory.composers]?.length ?? 0;
+
+  /// Whether the optional Composers category exists for the user: the
+  /// setting is on ([setting], `music.composers` in `settings.json`), or
+  /// the library holds a tag under it. Data is never hidden, so a library
+  /// with composer tags shows the category whatever the setting says.
+  bool composersActive(bool setting) => setting || composerCount > 0;
+
   /// Whether [tag] is in more than one category.
   bool isMultiCategory(String tag) => categoriesOf(tag).length > 1;
 

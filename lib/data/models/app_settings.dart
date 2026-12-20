@@ -26,6 +26,7 @@ class AppSettings {
     this.seasonalThemeDefault = true,
     this.defaultPlatform = defaultPlatformDefault,
     this.languages,
+    this.composers = false,
     this.releaseDates = ReleaseDates.both,
     this.upcomingEnabled = true,
     this.unfollowed = const {},
@@ -68,6 +69,12 @@ class AppSettings {
   /// every device reads the same list from then on.
   final List<String>? languages;
 
+  /// Whether the optional Composers tag category is switched on (Settings ›
+  /// Music › Composers tag group; `music.composers`). Off by default. The
+  /// category also shows while the library holds a tag under it, whatever
+  /// this says (`Library.composersActive`).
+  final bool composers;
+
   /// Which of a movie's release dates Coming soon and the details show
   /// (Settings › Movies › Release dates). `released` is never changed by it.
   final ReleaseDates releaseDates;
@@ -102,8 +109,8 @@ class AppSettings {
   /// so a save writes them back where they were.
   final List<SettingsExtra> extra;
 
-  /// The keys this build does not know inside `games`, `books`, `movies`
-  /// and `upcoming`, by group, and the kinds of follow it does not know
+  /// The keys this build does not know inside `games`, `books`, `music`,
+  /// `movies` and `upcoming`, by group, and the kinds of follow it does not know
   /// under `upcoming.unfollowed` and `upcoming.followed`; written back
   /// after the group's known keys.
   final Map<String, Map<String, Object?>> groupExtra;
@@ -166,6 +173,7 @@ class AppSettings {
     bool? seasonalThemeDefault,
     Object? defaultPlatform = _keep,
     List<String>? languages,
+    bool? composers,
     ReleaseDates? releaseDates,
     bool? upcomingEnabled,
     Map<FollowKind, Set<String>>? unfollowed,
@@ -180,6 +188,7 @@ class AppSettings {
         ? this.defaultPlatform
         : defaultPlatform as String?,
     languages: languages ?? this.languages,
+    composers: composers ?? this.composers,
     releaseDates: releaseDates ?? this.releaseDates,
     upcomingEnabled: upcomingEnabled ?? this.upcomingEnabled,
     unfollowed: unfollowed ?? this.unfollowed,
@@ -203,6 +212,7 @@ class AppSettings {
     'seasonal_theme_default',
     'games',
     'books',
+    'music',
     'movies',
     'upcoming',
     'last_opened',
@@ -212,6 +222,7 @@ class AppSettings {
   static const _groupKeys = {
     'games': {'default_platform'},
     'books': {'languages'},
+    'music': {'composers'},
     'movies': {'release_dates'},
     'upcoming': {'enabled', 'unfollowed', 'followed', 'not_interested'},
   };
@@ -232,6 +243,10 @@ class AppSettings {
       if (languages case final languages?)
         'languages': [...languages.map((c) => c.toLowerCase()).toSet()]..sort(),
       ...?groupExtra['books'],
+    };
+    final music = <String, Object?>{
+      if (composers != d.composers) 'composers': composers,
+      ...?groupExtra['music'],
     };
     final movies = <String, Object?>{
       if (releaseDates != d.releaseDates) 'release_dates': releaseDates.key,
@@ -258,6 +273,7 @@ class AppSettings {
         'seasonal_theme_default': seasonalThemeDefault,
       if (games.isNotEmpty) 'games': games,
       if (books.isNotEmpty) 'books': books,
+      if (music.isNotEmpty) 'music': music,
       if (movies.isNotEmpty) 'movies': movies,
       if (upcoming.isNotEmpty) 'upcoming': upcoming,
       if (lastOpened case final day?)
@@ -306,6 +322,7 @@ class AppSettings {
     const d = defaults;
     final games = json['games'];
     final books = json['books'];
+    final music = json['music'];
     final movies = json['movies'];
     final upcoming = json['upcoming'];
     final gamesMap = games is Map<String, Object?>
@@ -313,6 +330,9 @@ class AppSettings {
         : const <String, Object?>{};
     final booksMap = books is Map<String, Object?>
         ? books
+        : const <String, Object?>{};
+    final musicMap = music is Map<String, Object?>
+        ? music
         : const <String, Object?>{};
     final moviesMap = movies is Map<String, Object?>
         ? movies
@@ -388,6 +408,10 @@ class AppSettings {
         ],
         _ => null,
       },
+      composers: switch (musicMap['composers']) {
+        final bool on => on,
+        _ => d.composers,
+      },
       releaseDates:
           ReleaseDates.byKey(moviesMap['release_dates'] as String?) ??
           d.releaseDates,
@@ -414,6 +438,7 @@ class AppSettings {
       other.seasonalThemeDefault == seasonalThemeDefault &&
       other.defaultPlatform == defaultPlatform &&
       listEquals(other.languages, languages) &&
+      other.composers == composers &&
       other.releaseDates == releaseDates &&
       other.upcomingEnabled == upcomingEnabled &&
       _sameIds(other.unfollowed, unfollowed) &&
@@ -447,6 +472,7 @@ class AppSettings {
     seasonalThemeDefault,
     defaultPlatform,
     languages == null ? null : Object.hashAll(languages!),
+    composers,
     releaseDates,
     upcomingEnabled,
     _idsHash(unfollowed),

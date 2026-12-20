@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/release_dates.dart';
+import 'package:library_app/data/models/tag_category.dart';
 import 'package:library_app/features/settings/about_screen.dart';
 import 'package:library_app/features/settings/connection_screen.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
@@ -12,6 +13,7 @@ import 'package:library_app/features/settings/settings_screen.dart';
 import 'package:library_app/theme/app_theme.dart';
 import 'package:library_app/widgets/app_icons.dart';
 import 'package:library_app/widgets/setting_row.dart';
+import 'package:library_app/widgets/switch_row.dart';
 
 import '../../helpers/pump.dart';
 import '../../helpers/pump_app.dart';
@@ -55,6 +57,81 @@ void main() {
     expect(find.text('DATA'), findsOneWidget);
     expect(find.text('Libri'), findsOneWidget);
     expect(find.text('Version 0.1.0'), findsOneWidget);
+  });
+
+  group('Music › Composers tag group', () {
+    Finder composersSwitch() => find.descendant(
+      of: find.widgetWithText(SwitchRow, 'Composers tag group'),
+      matching: find.byType(Switch),
+    );
+
+    testWidgets('off by default; the switch turns the category on and off', (
+      tester,
+    ) async {
+      final container = await pumpApp(tester, const SettingsScreen());
+      Future<AppSettings> settings() =>
+          container.read(libraryRepositoryProvider).loadSettings();
+      await tester.scrollUntilVisible(find.text('MUSIC'), 150);
+      expect(find.text('MUSIC'), findsOneWidget);
+      await tester.scrollUntilVisible(composersSwitch(), 150);
+      await tester.pumpAndSettle();
+      const help =
+          'A tag group for composers, on music. For libraries with '
+          'classical music.';
+      expect(find.text(help), findsOneWidget);
+      expect(tester.widget<Switch>(composersSwitch()).value, isFalse);
+      expect(tester.widget<Switch>(composersSwitch()).onChanged, isNotNull);
+
+      await tester.tap(composersSwitch());
+      await tester.pumpAndSettle();
+      expect((await settings()).composers, isTrue);
+      expect(tester.widget<Switch>(composersSwitch()).value, isTrue);
+      // The same help in both positions.
+      expect(find.text(help), findsOneWidget);
+
+      // No composer tags: off just hides the category again.
+      await tester.tap(composersSwitch());
+      await tester.pumpAndSettle();
+      expect((await settings()).composers, isFalse);
+      expect(tester.widget<Switch>(composersSwitch()).value, isFalse);
+    });
+
+    for (final (tags, help) in [
+      (
+        ['beethoven'],
+        '1 composer in your library. The group stays while it has tags.',
+      ),
+      (
+        [for (var i = 1; i <= 19; i++) 'composer-$i'],
+        '19 composers in your library. The group stays while it has tags.',
+      ),
+    ]) {
+      testWidgets('with ${tags.length} composer tags the switch is on and '
+          'disabled, whatever the setting says', (tester) async {
+        final fixture = loadFixture();
+        final container = await pumpApp(
+          tester,
+          const SettingsScreen(),
+          library: fixture.copyWith(
+            tags: {...fixture.tags, TagCategory.composers: tags},
+          ),
+        );
+        await tester.scrollUntilVisible(find.text('MUSIC'), 150);
+        await tester.scrollUntilVisible(composersSwitch(), 150);
+        await tester.pumpAndSettle();
+        expect(find.text(help), findsOneWidget);
+        expect(tester.widget<Switch>(composersSwitch()).value, isTrue);
+        expect(tester.widget<Switch>(composersSwitch()).onChanged, isNull);
+        await tester.tap(composersSwitch(), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        // Nothing was written: the setting itself is still off.
+        expect(
+          (await container.read(libraryRepositoryProvider).loadSettings())
+              .composers,
+          isFalse,
+        );
+      });
+    }
   });
 
   testWidgets(

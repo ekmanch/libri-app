@@ -124,6 +124,29 @@ class SetReadingLanguages extends SettingsOperation {
   Map<String, Object?> toJson() => {'codes': codes};
 }
 
+/// The optional Composers tag category switched [on] or off (Settings ›
+/// Music › Composers tag group). Changes nothing in `library.json`: off
+/// only hides a category that has no tags.
+@immutable
+class SetComposersGroup extends SettingsOperation {
+  const SetComposersGroup(this.on);
+
+  final bool on;
+
+  factory SetComposersGroup.fromJson(Map<String, Object?> json) =>
+      SetComposersGroup(json['on'] == true);
+
+  @override
+  AppSettings apply(AppSettings settings) => settings.copyWith(composers: on);
+
+  @override
+  String summary(AppSettings before) =>
+      'Turn ${on ? 'on' : 'off'} the Composers tag group';
+
+  @override
+  Map<String, Object?> toJson() => {'on': on};
+}
+
 /// Which release date Coming soon and the details show for a movie
 /// (Settings › Movies › Release dates). Changes nothing in `library.json`.
 @immutable

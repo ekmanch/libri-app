@@ -148,6 +148,8 @@ void main() {
       const SetDefaultPlatform(null),
       SetReadingLanguages(const ['sv', 'en']),
       const SetReleaseDates(ReleaseDates.digital),
+      const SetComposersGroup(true),
+      const SetComposersGroup(false),
       const SetUpcomingEnabled(false),
       const SetFollow(
         FollowKind.studios,

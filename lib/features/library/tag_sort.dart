@@ -33,7 +33,8 @@ List<String> sortedTags(Iterable<String> tags) {
   return list;
 }
 
-/// "author", "authors" for the creator groups, "tag", "tags" for the rest: the
+/// "author", "authors" for the creator groups, the actors and the composers,
+/// "tag", "tags" for the rest: the
 /// noun Library › Filter: all Authors counts in ("64 authors · 1 selected",
 /// "Search authors").
 String tagGroupNoun(TagCategory category, int count) {
@@ -41,6 +42,7 @@ String tagGroupNoun(TagCategory category, int count) {
     TagCategory.authors => 'author',
     TagCategory.directors => 'director',
     TagCategory.actors => 'actor',
+    TagCategory.composers => 'composer',
     TagCategory.studios => 'studio',
     _ => 'tag',
   };

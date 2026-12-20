@@ -37,7 +37,8 @@ Future<void> openSettingsScreen(BuildContext context) {
 
 /// Settings: a preview of the accent, theme, accent color in the Vivid and
 /// Pastel groups, the defaults for new plans, the default game platform, the
-/// languages read (Books), the release dates shown for movies (Movies), the
+/// languages read (Books), the optional Composers tag group (Music), the
+/// release dates shown for movies (Movies), the
 /// library connection and the About row that opens Settings › About Libri.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -45,6 +46,17 @@ class SettingsScreen extends ConsumerWidget {
   static const languagesHelp =
       'Books and manga. Only editions in these languages show under Coming '
       'soon, and they come first when you add a book.';
+
+  static const composersLabel = 'Composers tag group';
+
+  /// The help line under Composers tag group: what it is, or, while the
+  /// library has [count] composer tags, why the switch cannot be turned
+  /// off.
+  static String composersHelp(int count) => count == 0
+      ? 'A tag group for composers, on music. For libraries with classical '
+            'music.'
+      : '$count ${count == 1 ? 'composer' : 'composers'} in your library. '
+            'The group stays while it has tags.';
 
   /// The help line under Release dates, for the pick.
   static String releaseDatesHelp(ReleaseDates dates) => switch (dates) {
@@ -78,6 +90,11 @@ class SettingsScreen extends ConsumerWidget {
       fontSize: 13,
       fontStyle: FontStyle.normal,
       height: 1.4,
+    );
+    // The tags under Composers: while there are any, the group shows
+    // whatever the setting says, so the switch is on and disabled.
+    final composerCount = ref.watch(
+      libraryProvider.select((l) => l.value?.composerCount ?? 0),
     );
     final languages = ref.watch(readingLanguagesProvider);
     final chosen = [for (final c in languages) ?isoLanguage(c)]
@@ -213,6 +230,16 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
+                  ),
+                  const SectionHeading('Music', padding: _laterLineHeading),
+                  SwitchRow(
+                    label: composersLabel,
+                    value: settings.composers || composerCount > 0,
+                    onChanged: composerCount > 0
+                        ? null
+                        : (on) => set(SetComposersGroup(on)),
+                    style: SwitchRowStyle.line,
+                    help: composersHelp(composerCount),
                   ),
                   const SectionHeading('Movies', padding: _laterLineHeading),
                   Container(
