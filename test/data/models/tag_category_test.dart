@@ -71,8 +71,39 @@ void main() {
     }
   });
 
-  test('the one-category groups are the ones with no kind', () {
-    expect(TagCategory.singleCategoryGroups, [
+  test('every category shares its tags with every other, except Season', () {
+    for (final a in TagCategory.values) {
+      expect(a.isExclusive, a == TagCategory.season, reason: a.name);
+      for (final b in TagCategory.values) {
+        expect(
+          a.canShareWith(b),
+          a != b && a != TagCategory.season && b != TagCategory.season,
+          reason: '${a.name} with ${b.name}',
+        );
+      }
+    }
+    expect(
+      TagCategory.musicGenre.canJoin([TagCategory.languages]),
+      isTrue,
+      reason: '#spanish, a language, as a music genre too',
+    );
+    expect(TagCategory.musicGenre.canJoin([TagCategory.musicGenre]), isFalse);
+    expect(TagCategory.musicGenre.canJoin([TagCategory.season]), isFalse);
+    expect(TagCategory.season.canJoin([TagCategory.other]), isFalse);
+    expect(TagCategory.musicGenre.canJoin(const []), isFalse);
+  });
+
+  test('the picker offers a row of its own among people and among genres '
+      'only', () {
+    expect(TagCategory.actors.addToGroups, [
+      TagCategory.authors,
+      TagCategory.directors,
+    ]);
+    expect(TagCategory.genre.addToGroups, [
+      TagCategory.gameGenre,
+      TagCategory.musicGenre,
+    ]);
+    for (final c in [
       TagCategory.mood,
       TagCategory.season,
       TagCategory.languages,
@@ -80,9 +111,41 @@ void main() {
       TagCategory.streaming,
       TagCategory.animationStyle,
       TagCategory.other,
-    ]);
-    expect(TagCategory.languages.kind, isNull);
-    expect(TagCategory.languages.family, [TagCategory.languages]);
+    ]) {
+      expect(c.addToGroups, isEmpty, reason: c.name);
+    }
+  });
+
+  test('a tag holds Season alone, or any of the other twelve', () {
+    expect(TagCategory.canHold(const []), isFalse);
+    expect(TagCategory.canHold([TagCategory.season]), isTrue);
+    expect(TagCategory.canHold([TagCategory.other]), isTrue);
+    expect(
+      TagCategory.canHold([
+        for (final c in TagCategory.values)
+          if (c != TagCategory.season) c,
+      ]),
+      isTrue,
+    );
+    expect(
+      TagCategory.canHold([TagCategory.season, TagCategory.mood]),
+      isFalse,
+    );
+    expect(TagCategory.canHold(TagCategory.values), isFalse);
+  });
+
+  test('a tap on a category chip: Season starts over, the rest add up', () {
+    const languages = TagCategory.languages;
+    const music = TagCategory.musicGenre;
+    const season = TagCategory.season;
+    expect(TagCategory.tapped({languages}, music), {languages, music});
+    expect(TagCategory.tapped({languages, music}, music), {languages});
+    expect(TagCategory.tapped({languages}, languages), isEmpty);
+    // Picking Season unpicks everything else.
+    expect(TagCategory.tapped({languages, music}, season), {season});
+    // Picking any other category unpicks Season.
+    expect(TagCategory.tapped({season}, music), {music});
+    expect(TagCategory.tapped({season}, season), isEmpty);
   });
 
   test('Streaming sits after Studios, written as "Streaming"', () {
@@ -102,7 +165,6 @@ void main() {
       'netflix',
       'apple-tv',
     ]);
-    expect(TagCategory.streaming.kind, isNull);
   });
 
   test('Streaming is for movies and shows only', () {

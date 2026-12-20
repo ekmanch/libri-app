@@ -2487,7 +2487,8 @@ void main() {
     await capture(tester, 'd16-tag-categories');
     await tester.tap(dialogText('Cancel'));
     await tester.pumpAndSettle();
-    // A one-category tag's long press moves it to another such group.
+    // A one-category tag's long press: the same dialog, where picking
+    // another category and unpicking this one moves it.
     final otherGroup = find.descendant(
       of: find.byType(TagPickerSheet),
       matching: find.text('Other'),
@@ -2508,13 +2509,21 @@ void main() {
     await tester.ensureVisible(find.text('Add to Directors'));
     await tester.pumpAndSettle();
     await capture(tester, 'a8-tag-picker-add-to');
+    // The tag's whole name: "Add to another category", the last row.
+    await tester.enterText(find.byType(TextField).last, 'favorite');
+    await tester.pumpAndSettle();
+    await capture(tester, 'a8-tag-picker-add-to-another');
     await tester.enterText(find.byType(TextField).last, 'sergio-leone');
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsLabel('Create #sergio-leone'));
     await tester.pumpAndSettle();
+    // Genres, the type's default, starts picked: Directors and Actors
+    // instead of it.
     await tester.tap(dialogChip('Directors'));
     await tester.pumpAndSettle();
     await tester.tap(dialogChip('Actors'));
+    await tester.pumpAndSettle();
+    await tester.tap(dialogChip('Genres'));
     await tester.pumpAndSettle();
     await capture(tester, 'd10-new-tag-two-cat');
     await tester.tap(dialogText('Cancel'));

@@ -129,6 +129,25 @@ extension TagCategoryLabel on TagCategory {
     TagCategory.animationStyle => 'Animation style',
     TagCategory.other => 'Other',
   };
+
+  /// The role with its article, mid-sentence: "an actor", "a music genre",
+  /// "a language".
+  String get _aRole {
+    final role = roleLabel.toLowerCase();
+    return '${'aeiou'.contains(role[0]) ? 'an' : 'a'} $role';
+  }
+
+  /// How a tag is on an entry in this category, in the usage line of the
+  /// tag's categories dialog: "as an actor", "as a language"; Streaming
+  /// and Other take no article: "as streaming", "as other".
+  String get asRole =>
+      this == TagCategory.streaming || this == TagCategory.other
+      ? 'as ${roleLabel.toLowerCase()}'
+      : 'as $_aRole';
+
+  /// Under a tag the picker offers to this category: "Not an actor tag
+  /// yet", "Not a music genre tag yet".
+  String get notYetLabel => 'Not $_aRole tag yet';
 }
 
 /// "#clint-eastwood · Director, Actor": a tag with the roles it has here.

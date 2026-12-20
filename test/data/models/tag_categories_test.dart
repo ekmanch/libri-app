@@ -7,9 +7,9 @@ import '../../helpers/pump_app.dart';
 import '../../helpers/sample_library.dart';
 
 /// A tag in more than one category (Add / edit entry › Tag in two
-/// categories): the tag list keeps one list per category, so a person or a
-/// genre in several of its kind is listed in each; an entry says which it
-/// has in `tag_categories`.
+/// categories): the tag list keeps one list per category, so a tag in
+/// several is listed in each; an entry says which it has in
+/// `tag_categories`.
 void main() {
   final fixture = loadFixture();
 
@@ -76,27 +76,84 @@ void main() {
       },
     );
 
-    test('people and genres are the kinds that share categories', () {
-      expect(TagCategory.directors.kind, TagKind.people);
-      expect(TagCategory.gameGenre.kind, TagKind.genres);
-      expect(TagCategory.mood.kind, isNull);
-      expect(TagCategory.directors.sharesKindWith(TagCategory.actors), isTrue);
-      expect(TagCategory.directors.sharesKindWith(TagCategory.genre), isFalse);
-      expect(
-        TagCategory.directors.sharesKindWith(TagCategory.directors),
-        isFalse,
-      );
-      expect(TagCategory.actors.family, [
-        TagCategory.authors,
-        TagCategory.directors,
-        TagCategory.actors,
-      ]);
-      expect(TagCategory.musicGenre.family, [
-        TagCategory.genre,
-        TagCategory.gameGenre,
+    test('a tag in categories of different sorts round-trips unchanged', () {
+      // #spanish as a language (a Spanish film) and as a music genre (a
+      // salsa song): the same form as a person in two roles, so the file
+      // needs nothing new.
+      const text = '''
+{
+  "version": 2,
+  "tags": {
+    "Music genres": [
+      "spanish"
+    ],
+    "Languages": [
+      "spanish"
+    ]
+  },
+  "entries": [
+    {
+      "id": "movies/x-2000",
+      "type": "movies",
+      "title": "X",
+      "released": "2000",
+      "creator": null,
+      "status": "want",
+      "rating": null,
+      "tags": [
+        "spanish"
+      ],
+      "tag_categories": {
+        "spanish": [
+          "Languages"
+        ]
+      },
+      "note": "",
+      "description": "",
+      "seasonal_only": false,
+      "added": "2026-12-20",
+      "source": null
+    },
+    {
+      "id": "music/y-z",
+      "type": "music",
+      "title": "Y",
+      "released": "2001",
+      "creator": "Z",
+      "status": "done",
+      "rating": null,
+      "tags": [
+        "spanish"
+      ],
+      "tag_categories": {
+        "spanish": [
+          "Music genres"
+        ]
+      },
+      "note": "",
+      "description": "",
+      "seasonal_only": false,
+      "added": "2026-12-20",
+      "source": null,
+      "kind": "song"
+    }
+  ],
+  "plans": []
+}
+''';
+      final library = decodeLibrary(text);
+      expect(encodeLibrary(library), text);
+      expect(library.categoriesOf('spanish'), [
         TagCategory.musicGenre,
+        TagCategory.languages,
       ]);
-      expect(TagCategory.season.family, [TagCategory.season]);
+      final [film, song] = library.entries;
+      expect(library.categoriesOn(film, 'spanish'), [TagCategory.languages]);
+      expect(library.categoriesOn(song, 'spanish'), [TagCategory.musicGenre]);
+      expect(film.hasTagAs('spanish', TagCategory.musicGenre), isFalse);
+      expect(song.hasTagAs('spanish', TagCategory.musicGenre), isTrue);
+      expect(library.countTagAs('spanish', TagCategory.languages), 1);
+      expect(library.countTagAs('spanish', TagCategory.musicGenre), 1);
     });
   });
 
@@ -193,10 +250,14 @@ void main() {
         'x': [TagCategory.actors, TagCategory.authors],
       },
     );
-    expect(entry.categoriesOf('x', TagCategory.actors.family), [
-      TagCategory.authors,
-      TagCategory.actors,
-    ]);
+    expect(
+      entry.categoriesOf('x', [
+        TagCategory.authors,
+        TagCategory.directors,
+        TagCategory.actors,
+      ]),
+      [TagCategory.authors, TagCategory.actors],
+    );
     expect(
       entry.categoriesOf('x', [TagCategory.directors, TagCategory.actors]),
       [TagCategory.actors],

@@ -1742,6 +1742,16 @@ void main() {
       await tester.tap(find.widgetWithText(PillChip, 'Mood'));
       await tester.pumpAndSettle();
       expect(
+        find.textContaining(
+          'It will be added to your tag list under Genres and Mood.',
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.widgetWithText(PillChip, 'Genres'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PillChip, 'Genres'));
+      await tester.pumpAndSettle();
+      expect(
         find.textContaining('It will be added to your tag list under Mood.'),
         findsOneWidget,
       );

@@ -84,10 +84,11 @@ String _categoryList(Iterable<TagCategory> categories) {
 }
 
 /// Confirms a new tag and picks its categories (Add / edit entry › New tag:
-/// confirm and pick a category): one, or several of one kind (people:
-/// Authors, Directors, Actors; genres: Genres, Game genres, Music genres);
-/// tapping a category of another kind starts over with it. The chips are
-/// the categories an entry of [type] can use. Null means cancel.
+/// confirm and pick a category): one or several, any of them together
+/// except Season, which stands alone (owner's decision, 2026-12-20):
+/// tapping Season starts over with it, and tapping another category while
+/// Season is picked starts over with that one ([TagCategory.tapped]). The
+/// chips are the categories an entry of [type] can use. Null means cancel.
 Future<List<TagCategory>?> showNewTagDialog(
   BuildContext context, {
   required String name,
@@ -117,22 +118,10 @@ class _NewTagDialog extends StatefulWidget {
 }
 
 class _NewTagDialogState extends State<_NewTagDialog> {
-  late final Set<TagCategory> _picked = {widget.initial};
+  late Set<TagCategory> _picked = {widget.initial};
 
-  void _tap(TagCategory category) {
-    setState(() {
-      if (_picked.contains(category)) {
-        _picked.remove(category);
-      } else if (_picked.any((c) => !c.sharesKindWith(category))) {
-        // Another kind: start over with it.
-        _picked
-          ..clear()
-          ..add(category);
-      } else {
-        _picked.add(category);
-      }
-    });
-  }
+  void _tap(TagCategory category) =>
+      setState(() => _picked = TagCategory.tapped(_picked, category));
 
   @override
   Widget build(BuildContext context) {
@@ -167,15 +156,11 @@ class _NewTagDialogState extends State<_NewTagDialog> {
             runSpacing: 8,
             children: [
               for (final category in newTagCategories(widget.type))
-                // A category of another kind than the picked ones is dimmed:
-                // tapping it starts over.
+                // A category that cannot join the picked ones (Season, or
+                // any other while Season is picked) is dimmed: tapping it
+                // starts over.
                 Opacity(
-                  opacity:
-                      picked.isEmpty ||
-                          _picked.contains(category) ||
-                          picked.first.sharesKindWith(category)
-                      ? 1
-                      : 0.4,
+                  opacity: _startsOver(_picked, category) ? 0.4 : 1,
                   child: PillChip(
                     label: category.label,
                     selected: _picked.contains(category),
@@ -190,9 +175,9 @@ class _NewTagDialogState extends State<_NewTagDialog> {
       ),
       note: picked.isEmpty
           ? 'Pick at least one category.'
-          : 'People can be in more than one people category, genres in more '
-                'than one genre category. It will be added to your tag list '
-                'under ${_categoryList(picked)}.',
+          : 'A tag can be in several categories; only Season stands alone. '
+                'It will be added to your tag list under '
+                '${_categoryList(picked)}.',
       actions: [
         AppButton(
           label: 'Cancel',
@@ -211,10 +196,11 @@ class _NewTagDialogState extends State<_NewTagDialog> {
 }
 
 /// Edits the categories of an existing tag (Add / edit entry › Tag picker, a
-/// long press on a tag): the categories of its kind as chips, at least one
-/// picked. A tag of a kind that has one category (Mood, Season, Languages,
-/// Studios, Animation style, Other) picks exactly one of those groups
-/// instead, to move it (Other to Languages); it stays on all its entries.
+/// long press on a tag): every category as a chip, several may be picked,
+/// at least one stays. Season stands alone, as in the new-tag dialog:
+/// picking it unpicks the rest, and picking another unpicks it. Moving a
+/// tag (Other to Languages) is picking the new category and unpicking the
+/// old one; the tag stays on all its entries (`SetTagCategories`).
 /// [usage] says where the tag is used ("Used on 6 entries: as an actor on
 /// 4, as a director on 2."). Null means cancel.
 Future<List<TagCategory>?> showTagCategoriesDialog(
@@ -246,32 +232,19 @@ class _TagCategoriesDialog extends StatefulWidget {
 }
 
 class _TagCategoriesDialogState extends State<_TagCategoriesDialog> {
-  late final Set<TagCategory> _picked = {...widget.current};
+  late Set<TagCategory> _picked = {...widget.current};
 
-  void _tap(TagCategory category, {required bool single}) {
-    setState(() {
-      if (single) {
-        _picked
-          ..clear()
-          ..add(category);
-      } else if (!_picked.contains(category)) {
-        _picked.add(category);
-      } else if (_picked.length > 1) {
-        _picked.remove(category);
-      }
-    });
+  void _tap(TagCategory category) {
+    // At least one stays: the last one picked cannot be unpicked.
+    final next = TagCategory.tapped(_picked, category);
+    if (next.isNotEmpty) setState(() => _picked = next);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final kind = widget.current.first.kind;
-    final single = kind == null;
-    final family = single
-        ? TagCategory.singleCategoryGroups
-        : widget.current.first.family;
     final picked = [
-      for (final c in family)
+      for (final c in TagCategory.values)
         if (_picked.contains(c)) c,
     ];
     return AppDialog(
@@ -280,38 +253,30 @@ class _TagCategoriesDialogState extends State<_TagCategoriesDialog> {
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            single ? 'CATEGORY' : 'CATEGORIES',
-            style: theme.textTheme.labelSmall,
-          ),
+          Text('CATEGORIES', style: theme.textTheme.labelSmall),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final category in family)
-                PillChip(
-                  label: category.label,
-                  selected: _picked.contains(category),
-                  style: PillChipStyle.accent,
-                  horizontalPadding: 13,
-                  onTap: () => _tap(category, single: single),
+              for (final category in TagCategory.values)
+                Opacity(
+                  opacity: _startsOver(_picked, category) ? 0.4 : 1,
+                  child: PillChip(
+                    label: category.label,
+                    selected: _picked.contains(category),
+                    style: PillChipStyle.accent,
+                    horizontalPadding: 13,
+                    onTap: () => _tap(category),
+                  ),
                 ),
             ],
           ),
         ],
       ),
-      note: switch (kind) {
-        TagKind.people =>
-          'People can be in Authors, Directors and Actors. At least one '
-              'stays picked.',
-        TagKind.genres =>
-          'Genres can be in Genres, Game genres and Music genres. At least '
-              'one stays picked.',
-        null =>
-          'This kind of tag is in one category. Moving it keeps it on all '
-              'its entries.',
-      },
+      note:
+          'A tag can be in several categories; only Season stands alone. At '
+          'least one stays picked.',
       actions: [
         AppButton(
           label: 'Cancel',
@@ -328,8 +293,9 @@ class _TagCategoriesDialogState extends State<_TagCategoriesDialog> {
 }
 
 /// "Used on 6 entries: as an actor on 4, as a director on 2." for a tag in
-/// more than one category of [library], "Used on 3 entries." otherwise. The
-/// roles go by count, largest first.
+/// more than one category of [library] ("as a language on 3, as a music
+/// genre on 1, as other on 1"), "Used on 3 entries." otherwise. The roles
+/// go by count, largest first.
 String tagUsageLabel(String name, Library library) {
   final total = library.entries.where((e) => e.tags.contains(name)).length;
   final head = 'Used on $total ${total == 1 ? 'entry' : 'entries'}';
@@ -339,13 +305,15 @@ String tagUsageLabel(String name, Library library) {
     ..sort((a, b) => b.$2.compareTo(a.$2));
   final parts = [
     for (final (category, count) in counts)
-      if (count > 0) 'as ${_article(category.roleLabel)} on $count',
+      if (count > 0) '${category.asRole} on $count',
   ];
   return parts.isEmpty ? '$head.' : '$head: ${parts.join(', ')}.';
 }
 
-/// "an actor", "a director", "a game genre".
-String _article(String role) {
-  final lower = role.toLowerCase();
-  return '${'aeiou'.contains(lower[0]) ? 'an' : 'a'} $lower';
-}
+/// Whether a tap on [category] would start the dialog's picks over instead
+/// of adding to them: Season while others are picked, or any other while
+/// Season is.
+bool _startsOver(Set<TagCategory> picked, TagCategory category) =>
+    picked.isNotEmpty &&
+    !picked.contains(category) &&
+    !category.canJoin(picked);

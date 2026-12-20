@@ -37,7 +37,7 @@ void main() {
   );
 
   group('AddTag', () {
-    test('adds a tag under several categories of one kind', () {
+    test('adds a tag under several categories', () {
       final added = const AddTag('sergio-leone', [
         TagCategory.actors,
         TagCategory.directors,
@@ -53,6 +53,42 @@ void main() {
       expect(
         const AddTag('sergio-leone', [TagCategory.actors]).summary(added),
         'Add the tag #sergio-leone',
+      );
+    });
+
+    test('adds a tag under categories of different sorts', () {
+      final added = const AddTag('spanish', [
+        TagCategory.languages,
+        TagCategory.musicGenre,
+      ]).apply(eastwood());
+      expect(added.categoriesOf('spanish'), [
+        TagCategory.musicGenre,
+        TagCategory.languages,
+      ]);
+      // In category order in the map too.
+      expect(added.tags.keys.toList(), [
+        TagCategory.genre,
+        TagCategory.musicGenre,
+        TagCategory.languages,
+        TagCategory.directors,
+        TagCategory.actors,
+      ]);
+    });
+
+    test('Season stands alone: with another category nothing is added', () {
+      final library = eastwood();
+      expect(
+        const AddTag('easter', [
+          TagCategory.season,
+          TagCategory.mood,
+        ]).apply(library),
+        library,
+      );
+      expect(
+        const AddTag('easter', [
+          TagCategory.season,
+        ]).apply(library).categoriesOf('easter'),
+        [TagCategory.season],
       );
     });
 
@@ -172,7 +208,123 @@ void main() {
     );
   });
 
-  group('SetTagCategories: a move between one-category groups', () {
+  group('SetTagCategories: categories of different sorts', () {
+    /// #spanish under Languages only, on a film and on a song.
+    Library spanish() => sampleLibrary().copyWith(
+      tags: {
+        TagCategory.genre: ['adventure', 'grunge'],
+        TagCategory.mood: ['lighthearted'],
+        TagCategory.season: ['halloween'],
+        TagCategory.languages: ['spanish'],
+      },
+      entries: [
+        mummy.copyWith(tags: [...mummy.tags, 'spanish']),
+        dirt.copyWith(tags: [...dirt.tags, 'spanish']),
+      ],
+      plans: [halloweenPlan],
+    );
+
+    test('#spanish joins Music genres and is ticked per entry', () {
+      final both = const SetTagCategories('spanish', [
+        TagCategory.languages,
+        TagCategory.musicGenre,
+      ]).apply(spanish());
+      expect(both.categoriesOf('spanish'), [
+        TagCategory.musicGenre,
+        TagCategory.languages,
+      ]);
+      expect(both.tags.keys.toList(), [
+        TagCategory.genre,
+        TagCategory.musicGenre,
+        TagCategory.mood,
+        TagCategory.season,
+        TagCategory.languages,
+      ]);
+      // Both entries keep the meaning they had: the language.
+      for (final entry in both.entries) {
+        expect(entry.tagCategories, {
+          'spanish': [TagCategory.languages],
+        }, reason: entry.id);
+      }
+      // The song is a salsa song, not a song in Spanish: ticked on its own.
+      final ticked = UpdateEntry(
+        both
+            .entryById(dirt.id)!
+            .copyWith(
+              tagCategories: {
+                'spanish': [TagCategory.musicGenre],
+              },
+            ),
+      ).apply(both);
+      expect(ticked.entryById(dirt.id)!.tagCategories, {
+        'spanish': [TagCategory.musicGenre],
+      });
+      expect(ticked.entryById(mummy.id)!.tagCategories, {
+        'spanish': [TagCategory.languages],
+      });
+      expect(ticked.countTagAs('spanish', TagCategory.languages), 1);
+      expect(ticked.countTagAs('spanish', TagCategory.musicGenre), 1);
+      expect(
+        tagUsageLabel('spanish', ticked),
+        'Used on 2 entries: as a music genre on 1, as a language on 1.',
+      );
+      // Taking Languages away again: the film loses the tag, the song
+      // keeps it, and no pick is left.
+      final genreOnly = const SetTagCategories('spanish', [
+        TagCategory.musicGenre,
+      ]).apply(ticked);
+      expect(genreOnly.entryById(mummy.id)!.tags, mummy.tags);
+      expect(genreOnly.entryById(dirt.id)!.tags, [...dirt.tags, 'spanish']);
+      expect(genreOnly.entryById(dirt.id)!.tagCategories, isNull);
+    });
+
+    test('Season stands alone: it cannot be added to a tag, nor a tag '
+        'to it', () {
+      final library = spanish();
+      expect(
+        const SetTagCategories('spanish', [
+          TagCategory.languages,
+          TagCategory.season,
+        ]).apply(library),
+        library,
+      );
+      expect(
+        const SetTagCategories('halloween', [
+          TagCategory.season,
+          TagCategory.mood,
+        ]).apply(library),
+        library,
+      );
+      // Season instead of the rest is a move, and so is the way back.
+      final moved = const SetTagCategories('spanish', [
+        TagCategory.season,
+      ]).apply(library);
+      expect(moved.categoriesOf('spanish'), [TagCategory.season]);
+      expect(moved.entryById(mummy.id)!.tags, contains('spanish'));
+    });
+
+    test('the usage line names every sort of role', () {
+      final library = const SetTagCategories('spanish', [
+        TagCategory.languages,
+        TagCategory.other,
+      ]).apply(spanish());
+      final ticked = UpdateEntry(
+        library
+            .entryById(dirt.id)!
+            .copyWith(
+              tagCategories: {
+                'spanish': [TagCategory.languages, TagCategory.other],
+              },
+            ),
+      ).apply(library);
+      expect(
+        tagUsageLabel('spanish', ticked),
+        'Used on 2 entries: as a language on 2, as other on 1.',
+      );
+    });
+  });
+
+  group('SetTagCategories: a move from one category to one other', () {
     test('keeps the tag on every entry and relists it', () {
       final library = sampleLibrary();
       // #halloween is on The Mummy and on a plan, under Season.

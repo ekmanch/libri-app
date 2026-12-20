@@ -44,9 +44,10 @@ abstract class Library with _$Library {
   Set<String> get allTags => {for (final names in tags.values) ...names};
 
   /// The categories [tag] is in, in category order: one for most tags,
-  /// several for a person or a genre listed in more than one category of
-  /// its kind (#clint-eastwood under Directors and Actors). Empty for a tag
-  /// the map does not have.
+  /// several for a tag listed in more than one (#clint-eastwood under
+  /// Directors and Actors, #spanish under Music genres and Languages; any
+  /// categories but Season, [TagCategory.canHold]). Empty for a tag the map
+  /// does not have.
   List<TagCategory> categoriesOf(String tag) => [
     for (final MapEntry(key: category, value: names) in tags.entries)
       if (names.contains(tag)) category,

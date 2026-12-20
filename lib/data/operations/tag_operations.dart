@@ -12,8 +12,9 @@ part 'tag_operations.g.dart';
 /// created from the entry form's tag picker (Add / edit entry › New tag:
 /// confirm and pick a category), right before the entry that uses them is
 /// saved; a tag no entry or plan uses is pruned on the next edit. A tag can
-/// be in several categories of one kind (people: Authors, Directors, Actors;
-/// genres: Genres, Game genres, Music genres); the dialog sees to that.
+/// be in any of the categories at once, except that Season stands alone
+/// ([TagCategory.canHold]; owner's decision, 2026-12-20): the dialog sees to
+/// that, and categories that break the rule add nothing.
 @JsonSerializable()
 class AddTag extends LibraryOperation {
   const AddTag(this.name, this.categories);
@@ -39,7 +40,9 @@ class AddTag extends LibraryOperation {
 
   @override
   Library apply(Library library) {
-    if (library.allTags.contains(name) || categories.isEmpty) return library;
+    if (library.allTags.contains(name) || !TagCategory.canHold(categories)) {
+      return library;
+    }
     final tags = {
       for (final MapEntry(key: k, value: v) in library.tags.entries) k: [...v],
     };
@@ -58,12 +61,13 @@ class AddTag extends LibraryOperation {
 
 /// Puts an existing tag in exactly [categories] (Add / edit entry › Tag
 /// picker: a long-press on a tag, or "+ Add to Actors" on a search hit from
-/// another category of the same kind). Every entry carrying the tag keeps
-/// the categories it had that remain; an entry that had the tag only in a
-/// category taken away loses the tag. A move from one category to one
-/// other (Other to Languages: a tag of a kind that has one category) keeps
-/// the tag on every entry. Picks are written only while the tag is in more
-/// than one category. An unknown tag, or no category, changes nothing.
+/// another category). Every entry carrying the tag keeps the categories it
+/// had that remain; an entry that had the tag only in a category taken away
+/// loses the tag. A move from one category to one other (Other to
+/// Languages, Season to Mood) keeps the tag on every entry. Picks are
+/// written only while the tag is in more than one category. An unknown
+/// tag, no category, or Season together with another category
+/// ([TagCategory.canHold]) changes nothing.
 @JsonSerializable()
 class SetTagCategories extends LibraryOperation {
   const SetTagCategories(this.name, this.categories);
@@ -83,7 +87,9 @@ class SetTagCategories extends LibraryOperation {
       for (final c in TagCategory.values)
         if (categories.contains(c)) c,
     ];
-    if (before.isEmpty || after.isEmpty || listEquals(before, after)) {
+    if (before.isEmpty ||
+        !TagCategory.canHold(after) ||
+        listEquals(before, after)) {
       return library;
     }
     final tags = {

@@ -50,11 +50,13 @@ class TagPick {
 ///
 /// A tag in more than one category (Add / edit entry › Tag in two
 /// categories: tag picker) appears in each of its groups and is ticked per
-/// group. A long press on a tag opens its categories (for a tag of a kind
-/// that has one category, the group to move it to: Other to Languages); a
-/// search for a person or genre that another category of the same kind has
-/// offers "+ Add to Actors", which adds the category and ticks it. Resolves
-/// with null when dismissed.
+/// group. A long press on a tag opens its categories, to add, remove or
+/// move them (Other to Languages). A search for a person or a genre that
+/// another people or genre category has offers "+ Add to Actors", which
+/// adds the category and ticks it; a search that is exactly a tag's name
+/// offers "+ Add to another category" after the matches, which opens the
+/// tag's categories and ticks the ones added (never for a Season tag,
+/// which shares no category). Resolves with null when dismissed.
 Future<TagPick?> showTagPickerSheet(
   BuildContext context, {
   required Library library,
@@ -108,7 +110,7 @@ class TagPickerSheet extends StatefulWidget {
   State<TagPickerSheet> createState() => _TagPickerSheetState();
 }
 
-/// A search hit from another category of the same kind, offered to [group]
+/// A search hit from another people or genre category, offered to [group]
 /// ("+ Add to Actors").
 typedef _AddRow = ({TagCategory group, String tag});
 
@@ -268,6 +270,59 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
     });
   }
 
+  /// The tag the search names exactly, when it can get another category:
+  /// an existing tag (not one created here, not a Season tag) that is not
+  /// in every category it could be in. It gets the "+ Add to another
+  /// category" row after the matches.
+  String? _exactTag(String query) {
+    if (query.isEmpty || _created.containsKey(query)) return null;
+    final categories = _categoriesOf(query);
+    if (categories.isEmpty || categories.any((c) => c.isExclusive)) {
+      return null;
+    }
+    final open = TagCategory.values.any(
+      (c) => !c.isExclusive && !categories.contains(c),
+    );
+    return open ? query : null;
+  }
+
+  /// "+ Add to another category": the tag's categories dialog (the long
+  /// press); each category added there is ticked for the tag on this
+  /// entry. A tag already on the entry keeps the categories it was ticked
+  /// in; one that was not goes on in the added ones alone (#spanish added
+  /// to Music genres for a salsa song is not ticked as its language too).
+  Future<void> _addToAnother(String tag) async {
+    final before = _categoriesOf(tag);
+    final picked = await showTagCategoriesDialog(
+      context,
+      name: tag,
+      current: before,
+      usage: tagUsageLabel(tag, widget.library),
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      final wasOn = _selected.contains(tag);
+      final had = wasOn ? _picks[tag] ?? {...before} : <TagCategory>{};
+      _recategorize(tag, picked);
+      final after = _categoriesOf(tag);
+      final added = [
+        for (final c in after)
+          if (!before.contains(c)) c,
+      ];
+      if (added.isEmpty) return;
+      if (after.length > 1) {
+        _picks[tag] = {
+          for (final c in after)
+            if (had.contains(c) || added.contains(c)) c,
+        };
+      } else {
+        _picks.remove(tag);
+      }
+      if (!_selected.contains(tag)) _selected.add(tag);
+      _query.clear();
+    });
+  }
+
   /// Whether [name], already normalized, can be offered as a new tag: it
   /// is a name, and no tag of the library or of this picker has it.
   bool _canCreate(String name) => name.isNotEmpty && !_allNames.contains(name);
@@ -370,17 +425,20 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
     );
   }
 
-  /// The search hits from another category of the same kind, for the
+  /// The search hits from another category of the same sort, for the
   /// groups none of whose own tags match: a person found under Directors
-  /// can be added to Actors (Add / edit entry › Tag picker note).
+  /// can be added to Actors, a genre found under Genres to Game genres
+  /// (Add / edit entry › Tag picker note). Only among the three people
+  /// groups and among the three genre groups ([TagCategory.addToGroups]):
+  /// with every category shareable, a row per category would be a wall.
   List<_AddRow> _addRows(String query) {
     if (query.isEmpty) return const [];
     final rows = <_AddRow>[];
     for (final group in TagCategory.values) {
-      if (group.kind == null) continue;
+      if (group.addToGroups.isEmpty) continue;
       if (_tagsIn(group).any((t) => t.contains(query))) continue;
-      for (final other in group.family) {
-        if (other == group) continue;
+      for (final other in TagCategory.values) {
+        if (!group.addToGroups.contains(other)) continue;
         for (final tag in _tagsIn(other)) {
           if (!tag.contains(query) ||
               rows.any((r) => r.tag == tag && r.group == group)) {
@@ -417,6 +475,7 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
           ),
     ].where((g) => g.$3.isNotEmpty).toList();
     final addRows = _addRows(query);
+    final exact = _exactTag(query);
 
     return SheetFrame(
       scrollable: true,
@@ -484,7 +543,24 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
                 chipPadding: 12,
               ),
           for (final row in addRows)
-            _AddToRow(row: row, onAdd: () => _addTo(row)),
+            _AddToRow(
+              heading: row.group.label,
+              tag: row.tag,
+              note: row.group.notYetLabel,
+              label: 'Add to ${row.group.label}',
+              semanticsLabel: 'Add #${row.tag} to ${row.group.label}',
+              onAdd: () => _addTo(row),
+            ),
+          // The tag the search names, last: its other categories are a tap
+          // away, without a row for each.
+          if (exact != null)
+            _AddToRow(
+              tag: exact,
+              note: 'In ${_categoriesOf(exact).map((c) => c.label).join(', ')}',
+              label: 'Add to another category',
+              semanticsLabel: 'Add #$exact to another category',
+              onAdd: () => _addToAnother(exact),
+            ),
           if (query.isNotEmpty && groups.isEmpty && addRows.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 16),
@@ -503,13 +579,26 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
   }
 }
 
-/// A search hit from another category of the same kind under the group it
-/// can join: the group's name, the tag with "Not an actor tag yet" and a
-/// dashed "+ Add to Actors" (Add / edit entry › Tag picker note).
+/// A search hit that can get another category: under the heading of the
+/// group it can join, the tag with "Not an actor tag yet" and a dashed
+/// "+ Add to Actors" (Add / edit entry › Tag picker note); or, with no
+/// heading, the tag the search names with "In Languages" and a dashed
+/// "+ Add to another category".
 class _AddToRow extends StatelessWidget {
-  const _AddToRow({required this.row, required this.onAdd});
+  const _AddToRow({
+    this.heading,
+    required this.tag,
+    required this.note,
+    required this.label,
+    required this.semanticsLabel,
+    required this.onAdd,
+  });
 
-  final _AddRow row;
+  final String? heading;
+  final String tag;
+  final String note;
+  final String label;
+  final String semanticsLabel;
   final VoidCallback onAdd;
 
   /// Room the tag keeps however long the chip's label is.
@@ -519,8 +608,6 @@ class _AddToRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
-    final role = row.group.roleLabel.toLowerCase();
-    final article = 'aeiou'.contains(role[0]) ? 'an' : 'a';
     return Container(
       padding: const EdgeInsets.fromLTRB(0, 12, 0, 10),
       decoration: BoxDecoration(
@@ -529,8 +616,10 @@ class _AddToRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(row.group.label, style: theme.textTheme.labelLarge),
-          const SizedBox(height: 8),
+          if (heading != null) ...[
+            Text(heading!, style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+          ],
           // The chip keeps its natural width up to what leaves the tag
           // [_minTagWidth]; a long tag or group name gives way with an
           // ellipsis, as in a long group's row.
@@ -542,14 +631,14 @@ class _AddToRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text.rich(
-                        tagLabelSpan(context, '#${row.tag}'),
+                        tagLabelSpan(context, '#$tag'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyLarge,
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Not $article $role tag yet',
+                        note,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall!.copyWith(
@@ -568,8 +657,8 @@ class _AddToRow extends StatelessWidget {
                     ),
                   ),
                   child: DashedChip(
-                    label: 'Add to ${row.group.label}',
-                    semanticsLabel: 'Add #${row.tag} to ${row.group.label}',
+                    label: label,
+                    semanticsLabel: semanticsLabel,
                     onTap: onAdd,
                   ),
                 ),

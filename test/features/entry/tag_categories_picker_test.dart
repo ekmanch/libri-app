@@ -3,13 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
+import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/tag_category.dart';
+import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/features/entry/entry_form_screen.dart';
 import 'package:library_app/features/entry/tag_picker_sheet.dart';
 import 'package:library_app/widgets/app_dialog.dart';
 import 'package:library_app/widgets/chips.dart';
+import 'package:library_app/widgets/labels.dart';
 import 'package:library_app/widgets/tag_group.dart';
 
 import '../../helpers/pump_app.dart';
@@ -158,8 +161,8 @@ void main() {
     );
     expect(
       find.text(
-        'People can be in Authors, Directors and Actors. At least one stays '
-        'picked.',
+        'A tag can be in several categories; only Season stands alone. At '
+        'least one stays picked.',
       ),
       findsOneWidget,
     );
@@ -167,8 +170,10 @@ void main() {
       of: find.byType(AppDialog),
       matching: find.widgetWithText(PillChip, label),
     );
-    expect(dialogChip('Authors'), findsOneWidget);
-    expect(dialogChip('Genres'), findsNothing);
+    // Every category is a chip: a tag can be in any of them.
+    for (final category in TagCategory.values) {
+      expect(dialogChip(category.label), findsOneWidget);
+    }
     expect(tester.widget<PillChip>(dialogChip('Actors')).selected, isTrue);
     await tester.tap(dialogChip('Actors'));
     await tester.pumpAndSettle();
@@ -176,6 +181,10 @@ void main() {
     await tester.tap(dialogChip('Directors'));
     await tester.pumpAndSettle();
     expect(tester.widget<PillChip>(dialogChip('Directors')).selected, isTrue);
+    await tester.ensureVisible(
+      find.descendant(of: find.byType(AppDialog), matching: find.text('Save')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: find.byType(AppDialog), matching: find.text('Save')),
     );
@@ -194,34 +203,54 @@ void main() {
     expect(library.entryById(westernId)!.tags, ['adventure', 'classic']);
   });
 
-  testWidgets('a long press on a one-category tag moves it to another '
-      'one-category group, and it stays on all its entries', (tester) async {
+  testWidgets('a long press moves a tag to another category, and it stays '
+      'on all its entries; Season stands alone', (tester) async {
     final container = await openPicker(tester);
     // Other is folded: nothing of it is on this entry.
     await press(tester, find.text('Other'));
     await press(tester, chipIn('Other', '#favorite'), long: true);
-    expect(find.text('CATEGORY'), findsOneWidget);
-    expect(
-      find.text(
-        'This kind of tag is in one category. Moving it keeps it on all its '
-        'entries.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('CATEGORIES'), findsOneWidget);
     Finder dialogChip(String label) => find.descendant(
       of: find.byType(AppDialog),
       matching: find.widgetWithText(PillChip, label),
     );
-    expect(dialogChip('Languages'), findsOneWidget);
-    expect(dialogChip('Mood'), findsOneWidget);
-    expect(dialogChip('Genres'), findsNothing);
-    expect(dialogChip('Directors'), findsNothing);
-    expect(tester.widget<PillChip>(dialogChip('Other')).selected, isTrue);
-    await tester.tap(dialogChip('Languages'));
+    bool on(String label) =>
+        tester.widget<PillChip>(dialogChip(label)).selected;
+    Future<void> tapChip(String label) async {
+      await tester.ensureVisible(dialogChip(label));
+      await tester.tap(dialogChip(label));
+      await tester.pumpAndSettle();
+    }
+
+    expect(on('Other'), isTrue);
+    // Any category can be added to the one it has.
+    await tapChip('Languages');
+    await tapChip('Music genres');
+    expect([
+      on('Other'),
+      on('Languages'),
+      on('Music genres'),
+    ], everyElement(isTrue));
+    // Season stands alone: picking it unpicks everything else.
+    await tapChip('Season');
+    expect(on('Season'), isTrue);
+    expect([
+      on('Other'),
+      on('Languages'),
+      on('Music genres'),
+    ], everyElement(isFalse));
+    // The last one picked cannot be unpicked.
+    await tapChip('Season');
+    expect(on('Season'), isTrue);
+    // And picking any other category unpicks Season.
+    await tapChip('Languages');
+    expect(on('Season'), isFalse);
+    expect(on('Languages'), isTrue);
+    expect(on('Other'), isFalse);
+    await tester.ensureVisible(
+      find.descendant(of: find.byType(AppDialog), matching: find.text('Save')),
+    );
     await tester.pumpAndSettle();
-    // Exactly one: picking Languages unpicks Other.
-    expect(tester.widget<PillChip>(dialogChip('Other')).selected, isFalse);
-    expect(tester.widget<PillChip>(dialogChip('Languages')).selected, isTrue);
     await tester.tap(
       find.descendant(of: find.byType(AppDialog), matching: find.text('Save')),
     );
@@ -245,7 +274,7 @@ void main() {
     }
   });
 
-  testWidgets('a search offers "Add to" another category of the kind', (
+  testWidgets('a search offers "Add to" the other people categories only', (
     tester,
   ) async {
     final container = await openPicker(tester);
@@ -254,7 +283,29 @@ void main() {
     expect(chipIn('Actors', '#hilary-swank'), findsOneWidget);
     expect(find.text('Not a director tag yet'), findsOneWidget);
     expect(find.text('Not an author tag yet'), findsOneWidget);
-    expect(find.text('Add to Directors'), findsOneWidget);
+    // A row for each of the other people categories and for no other: not
+    // one per category the tag could join. The search is not the tag's
+    // whole name, so there is no "Add to another category" either.
+    expect(
+      tester
+          .widgetList<DashedChip>(find.byType(DashedChip))
+          .map((c) => c.label)
+          .toList(),
+      ['Add to Authors', 'Add to Directors'],
+    );
+    // The tag's whole name adds the one row to its other categories, last.
+    await tester.enterText(pickerField(), 'Hilary Swank');
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<DashedChip>(find.byType(DashedChip))
+          .map((c) => c.label)
+          .toList(),
+      ['Add to Authors', 'Add to Directors', 'Add to another category'],
+    );
+    expect(find.text('In Actors'), findsOneWidget);
+    await tester.enterText(pickerField(), 'hilary');
+    await tester.pumpAndSettle();
     await press(
       tester,
       find.bySemanticsLabel('Add #hilary-swank to Directors'),
@@ -278,6 +329,195 @@ void main() {
       TagCategory.directors,
       TagCategory.actors,
     ]);
+  });
+
+  group('#spanish, a language and a music genre', () {
+    const albumId = 'music/discovery-daft-punk';
+    const filmId = 'movies/the-mummy-1999';
+
+    /// The fixture with #spanish under Languages, on The Mummy.
+    Library spanishFilm() {
+      final fixture = loadFixture();
+      return fixture.copyWith(
+        tags: {
+          ...fixture.tags,
+          TagCategory.languages: [
+            ...fixture.tags[TagCategory.languages]!,
+            'spanish',
+          ],
+        },
+        entries: [
+          for (final e in fixture.entries)
+            e.id == filmId ? e.copyWith(tags: [...e.tags, 'spanish']) : e,
+        ],
+      );
+    }
+
+    Future<ProviderContainer> openAlbumPicker(
+      WidgetTester tester,
+      Library library,
+    ) async {
+      final container = await pumpApp(
+        tester,
+        EntryFormScreen.edit(library.entryById(albumId)!),
+        library: library,
+      );
+      await scrollTo(tester, find.text('Tags'));
+      await tester.tap(find.widgetWithText(TagChip, '#electronic'));
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('its whole name offers "Add to another category", and the '
+        'album gets it as a genre only', (tester) async {
+      final container = await openAlbumPicker(tester, spanishFilm());
+      // Part of the name: the match, and no row for any category.
+      await tester.enterText(pickerField(), 'spani');
+      await tester.pumpAndSettle();
+      expect(chipIn('Languages', '#spanish'), findsOneWidget);
+      expect(find.byType(DashedChip), findsNothing);
+      // The whole name: one row after the match, whatever the categories.
+      await tester.enterText(pickerField(), 'Spanish');
+      await tester.pumpAndSettle();
+      expect(chipIn('Languages', '#spanish'), findsOneWidget);
+      expect(find.text('In Languages'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<DashedChip>(find.byType(DashedChip))
+            .map((c) => c.label)
+            .toList(),
+        ['Add to another category'],
+      );
+      expect(
+        tester.getTopLeft(chipIn('Languages', '#spanish')).dy,
+        lessThan(tester.getTopLeft(find.text('In Languages')).dy),
+      );
+      await press(
+        tester,
+        find.bySemanticsLabel('Add #spanish to another category'),
+      );
+      // The tag's categories, as on a long press.
+      expect(find.text('Used on 1 entry.'), findsOneWidget);
+      Finder dialogChip(String label) => find.descendant(
+        of: find.byType(AppDialog),
+        matching: find.widgetWithText(PillChip, label),
+      );
+      expect(tester.widget<PillChip>(dialogChip('Languages')).selected, isTrue);
+      await tester.tap(dialogChip('Music genres'));
+      await tester.pumpAndSettle();
+      final saveButton = find.descendant(
+        of: find.byType(AppDialog),
+        matching: find.text('Save'),
+      );
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      // The search is cleared; the added category is ticked, the one the
+      // tag had is not.
+      expect(find.byType(DashedChip), findsNothing);
+      expect(
+        tester.widget<PillChip>(chipIn('Music genres', '#spanish')).selected,
+        isTrue,
+      );
+      await press(tester, find.text('Languages'));
+      expect(
+        tester.widget<PillChip>(chipIn('Languages', '#spanish')).selected,
+        isFalse,
+      );
+      await done(tester);
+      // On the album as the genre, not as its language.
+      expect(find.text('#spanish · Music genre'), findsOneWidget);
+      expect(find.text('#spanish · Language'), findsNothing);
+      await save(tester, 'Save');
+      final library = repo(container).current!;
+      expect(library.categoriesOf('spanish'), [
+        TagCategory.musicGenre,
+        TagCategory.languages,
+      ]);
+      expect(library.entryById(albumId)!.tagCategories, {
+        'spanish': [TagCategory.musicGenre],
+      });
+      // The film keeps the meaning it had.
+      expect(library.entryById(filmId)!.tagCategories, {
+        'spanish': [TagCategory.languages],
+      });
+    });
+
+    testWidgets('a Season tag is offered to no other category', (tester) async {
+      await openAlbumPicker(tester, spanishFilm());
+      await tester.enterText(pickerField(), 'halloween');
+      await tester.pumpAndSettle();
+      expect(chipIn('Season', '#halloween'), findsOneWidget);
+      expect(find.byType(DashedChip), findsNothing);
+    });
+
+    testWidgets('a tag already on the entry keeps its tick and gets the '
+        'added one', (tester) async {
+      final container = await openAlbumPicker(tester, spanishFilm());
+      await tester.enterText(pickerField(), 'electronic');
+      await tester.pumpAndSettle();
+      expect(find.text('In Music genres'), findsOneWidget);
+      await press(
+        tester,
+        find.bySemanticsLabel('Add #electronic to another category'),
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AppDialog),
+          matching: find.widgetWithText(PillChip, 'Mood'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final saveButton = find.descendant(
+        of: find.byType(AppDialog),
+        matching: find.text('Save'),
+      );
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      await done(tester);
+      expect(find.text('#electronic · Music genre'), findsOneWidget);
+      expect(find.text('#electronic · Mood'), findsOneWidget);
+      await save(tester, 'Save');
+      final library = repo(container).current!;
+      expect(library.categoriesOf('electronic'), [
+        TagCategory.musicGenre,
+        TagCategory.mood,
+      ]);
+      expect(library.entryById(albumId)!.tagCategories, {
+        'electronic': [TagCategory.musicGenre, TagCategory.mood],
+      });
+    });
+
+    testWidgets('once in both, it is ticked per group', (tester) async {
+      final both = const SetTagCategories('spanish', [
+        TagCategory.languages,
+        TagCategory.musicGenre,
+      ]).apply(spanishFilm());
+      final container = await openAlbumPicker(tester, both);
+      await press(tester, find.text('Languages'));
+      expect(
+        tester.widget<PillChip>(chipIn('Languages', '#spanish')).selected,
+        isFalse,
+      );
+      await press(tester, chipIn('Music genres', '#spanish'));
+      expect(
+        tester.widget<PillChip>(chipIn('Languages', '#spanish')).selected,
+        isFalse,
+      );
+      await done(tester);
+      expect(find.text('#spanish · Music genre'), findsOneWidget);
+      await save(tester, 'Save');
+      final library = repo(container).current!;
+      expect(library.entryById(albumId)!.tagCategories, {
+        'spanish': [TagCategory.musicGenre],
+      });
+      expect(library.entryById(filmId)!.tagCategories, {
+        'spanish': [TagCategory.languages],
+      });
+    });
   });
 
   for (final (type, shown) in [
@@ -308,8 +548,8 @@ void main() {
     });
   }
 
-  testWidgets('a new tag takes several categories of one kind; another kind '
-      'starts over', (tester) async {
+  testWidgets('a new tag takes several categories; Season starts '
+      'over', (tester) async {
     final container = await pumpApp(
       tester,
       const EntryFormScreen.create(type: MediaType.movies),
@@ -332,15 +572,25 @@ void main() {
       matching: find.widgetWithText(PillChip, label),
     );
     expect(find.textContaining('under Genres.'), findsOneWidget);
-    await tester.tap(chip('Directors')); // Another kind: starts over.
+    await tester.tap(chip('Languages')); // Any category joins the first.
     await tester.pumpAndSettle();
-    expect(find.textContaining('under Directors.'), findsOneWidget);
+    expect(find.textContaining('under Genres and Languages.'), findsOneWidget);
     await tester.tap(chip('Actors'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('under Directors and Actors.'), findsOneWidget);
+    expect(
+      find.textContaining('under Genres, Languages and Actors.'),
+      findsOneWidget,
+    );
+    // Season stands alone: picking it unpicks everything else.
+    await tester.tap(chip('Season'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('under Season.'), findsOneWidget);
+    expect(tester.widget<PillChip>(chip('Genres')).selected, isFalse);
+    // And picking any other category unpicks Season.
     await tester.tap(chip('Mood'));
     await tester.pumpAndSettle();
     expect(find.textContaining('under Mood.'), findsOneWidget);
+    expect(tester.widget<PillChip>(chip('Season')).selected, isFalse);
     await tester.tap(chip('Mood'));
     await tester.pumpAndSettle();
     expect(find.text('Pick at least one category.'), findsOneWidget);
@@ -369,6 +619,183 @@ void main() {
     ]);
     expect(library.entries.last.tagCategories, {
       'sergio-leone': [TagCategory.directors, TagCategory.actors],
+    });
+  });
+
+  group('a lookup ticks a genre and a language under their own meaning', () {
+    testWidgets('a tag in one category is ticked as it is, whatever the '
+        'suggestion is for', (tester) async {
+      final container = await pumpApp(
+        tester,
+        const EntryFormScreen.create(
+          match: LookupMatch(
+            type: MediaType.games,
+            title: 'Dead Space',
+            source: 'igdb:1',
+            tags: ['Horror', 'Puzzle', 'Epic', 'Classic'],
+          ),
+        ),
+      );
+      await scrollTo(tester, find.text('Tags'));
+      // #horror is a genre of movies and books, #epic a mood, #classic in
+      // Other: a game's lookup ticks each as it is, with no role and no
+      // offer to make it a game genre.
+      for (final tag in ['#horror', '#puzzle', '#epic', '#classic']) {
+        expect(find.widgetWithText(TagChip, tag), findsOneWidget);
+      }
+      expect(find.text('Suggested · tap to add'), findsNothing);
+      expect(find.textContaining('Game genre'), findsNothing);
+      await save(tester, 'Add');
+      final library = repo(container).current!;
+      expect(library.categoriesOf('horror'), [TagCategory.genre]);
+      expect(library.categoriesOf('epic'), [TagCategory.mood]);
+      expect(library.entries.last.tags, [
+        'horror',
+        'puzzle',
+        'epic',
+        'classic',
+      ]);
+      expect(library.entries.last.tagCategories, isNull);
+    });
+
+    testWidgets('a tag in several categories, none of them the one the '
+        'suggestion is for, goes on as it is', (tester) async {
+      final fixture = loadFixture();
+      final container = await pumpApp(
+        tester,
+        const EntryFormScreen.create(
+          match: LookupMatch(
+            type: MediaType.music,
+            title: 'Buena Vista Social Club',
+            source: 'deezer:album:1',
+            creator: 'Buena Vista Social Club',
+            tags: ['French'],
+          ),
+        ),
+        library: fixture.copyWith(
+          tags: {
+            ...fixture.tags,
+            TagCategory.other: [...fixture.tags[TagCategory.other]!, 'french'],
+          },
+        ),
+      );
+      await scrollTo(tester, find.text('Tags'));
+      // Languages and Other, and the album's genre is neither: no offer.
+      expect(find.text('#french · Language'), findsOneWidget);
+      expect(find.text('#french · Other'), findsOneWidget);
+      expect(find.textContaining('Music genre'), findsNothing);
+      await save(tester, 'Add');
+      final library = repo(container).current!;
+      expect(library.categoriesOf('french'), [
+        TagCategory.languages,
+        TagCategory.other,
+      ]);
+      expect(library.entries.last.tagCategories, {
+        'french': [TagCategory.languages, TagCategory.other],
+      });
+    });
+
+    testWidgets('a genre in several genre categories but not the type\'s is '
+        'offered with the new role', (tester) async {
+      final fixture = loadFixture();
+      await pumpApp(
+        tester,
+        const EntryFormScreen.create(
+          match: LookupMatch(
+            type: MediaType.music,
+            title: 'Jock Jams',
+            source: 'deezer:album:2',
+            creator: 'Various Artists',
+            tags: ['Horror'],
+          ),
+        ),
+        library: fixture.copyWith(
+          tags: {
+            ...fixture.tags,
+            TagCategory.gameGenre: [
+              ...fixture.tags[TagCategory.gameGenre]!,
+              'horror',
+            ],
+          },
+        ),
+      );
+      await scrollTo(tester, find.text('Suggested · tap to add'));
+      // As a known director who turns up in the cast.
+      expect(
+        find.widgetWithText(DashedChip, '#horror · Music genre'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(TagChip),
+          matching: find.textContaining('#horror'),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a tag in both is ticked as the genre of the type, and the '
+        'language as a language', (tester) async {
+      final fixture = loadFixture();
+      final container = await pumpApp(
+        tester,
+        const EntryFormScreen.create(
+          match: LookupMatch(
+            type: MediaType.music,
+            title: 'Buena Vista Social Club',
+            source: 'deezer:album:1',
+            creator: 'Buena Vista Social Club',
+            tags: ['French'],
+          ),
+        ),
+        library: fixture.copyWith(
+          tags: {
+            ...fixture.tags,
+            TagCategory.musicGenre: [
+              ...fixture.tags[TagCategory.musicGenre]!,
+              'french',
+            ],
+          },
+        ),
+      );
+      await scrollTo(tester, find.text('Tags'));
+      expect(find.text('#french · Music genre'), findsOneWidget);
+      expect(find.text('#french · Language'), findsNothing);
+      await save(tester, 'Add');
+      expect(repo(container).current!.entries.last.tagCategories, {
+        'french': [TagCategory.musicGenre],
+      });
+    });
+
+    testWidgets('the original language ticks Languages', (tester) async {
+      final fixture = loadFixture();
+      final container = await pumpApp(
+        tester,
+        const EntryFormScreen.create(
+          match: LookupMatch(
+            type: MediaType.movies,
+            title: 'Amélie',
+            source: 'tmdb:movie:194',
+            language: 'fr',
+          ),
+        ),
+        library: fixture.copyWith(
+          tags: {
+            ...fixture.tags,
+            TagCategory.musicGenre: [
+              ...fixture.tags[TagCategory.musicGenre]!,
+              'french',
+            ],
+          },
+        ),
+      );
+      await scrollTo(tester, find.text('Tags'));
+      expect(find.text('#french · Language'), findsOneWidget);
+      expect(find.text('#french · Music genre'), findsNothing);
+      await save(tester, 'Add');
+      expect(repo(container).current!.entries.last.tagCategories, {
+        'french': [TagCategory.languages],
+      });
     });
   });
 

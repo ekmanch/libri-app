@@ -1,9 +1,53 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/tag_category.dart';
 import 'package:library_app/widgets/labels.dart';
 
 void main() {
+  group('a category as a role', () {
+    test('every category has a singular role', () {
+      expect(
+        {for (final c in TagCategory.values) c.label: c.roleLabel},
+        {
+          'Genres': 'Genre',
+          'Game genres': 'Game genre',
+          'Music genres': 'Music genre',
+          'Mood': 'Mood',
+          'Season': 'Season',
+          'Languages': 'Language',
+          'Authors': 'Author',
+          'Directors': 'Director',
+          'Actors': 'Actor',
+          'Studios': 'Studio',
+          'Streaming': 'Streaming',
+          'Animation style': 'Animation style',
+          'Other': 'Other',
+        },
+      );
+      expect(
+        tagLabel('spanish', [TagCategory.musicGenre, TagCategory.languages]),
+        '#spanish · Music genre, Language',
+      );
+      expect(tagLabel('spanish'), '#spanish');
+    });
+
+    test('the usage line: an article, except for Streaming and Other', () {
+      expect(TagCategory.actors.asRole, 'as an actor');
+      expect(TagCategory.musicGenre.asRole, 'as a music genre');
+      expect(TagCategory.languages.asRole, 'as a language');
+      expect(TagCategory.animationStyle.asRole, 'as an animation style');
+      expect(TagCategory.mood.asRole, 'as a mood');
+      expect(TagCategory.streaming.asRole, 'as streaming');
+      expect(TagCategory.other.asRole, 'as other');
+    });
+
+    test('the picker row of a people or genre category', () {
+      expect(TagCategory.actors.notYetLabel, 'Not an actor tag yet');
+      expect(TagCategory.musicGenre.notYetLabel, 'Not a music genre tag yet');
+    });
+  });
+
   group('status words per type', () {
     test('In progress reads Reading, Watching or Playing by type', () {
       const inProgress = EntryStatus.inProgress;
