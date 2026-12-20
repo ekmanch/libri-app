@@ -399,7 +399,7 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
     final colors = LibraryColors.of(context);
     final query = normalizeTag(_query.text);
     final canCreate = _canCreate(query);
-    bool matches(String tag) => query.isEmpty || tag.contains(query);
+    bool matches(String tag) => query.isEmpty || tagContains(tag, query);
 
     // "New on this entry" first, then the library's categories, each A to Z. A
     // long group is a row that opens Library › Filter: all Authors

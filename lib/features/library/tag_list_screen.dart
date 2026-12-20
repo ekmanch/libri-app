@@ -168,7 +168,7 @@ class _TagListScreenState extends State<TagListScreen> {
             for (final tag in _sorted)
               if (tagContains(tag, q) ||
                   _names[tag]!.toLowerCase().contains(q) ||
-                  (name.isNotEmpty && tag.contains(name)))
+                  (name.isNotEmpty && tagContains(tag, name)))
                 tag,
           ];
     final sections = sectionsByTitle(shown, tagSortKey);

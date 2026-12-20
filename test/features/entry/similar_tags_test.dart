@@ -15,8 +15,46 @@ void main() {
     expect(normalizeTag('sci.fi'), 'sci-fi');
     expect(normalizeTag('2..5d'), '2-5d');
     expect(normalizeTag('v2.'), 'v2');
-    expect(normalizeTag('Nesbø'), 'nesbo');
     expect(normalizeTag("Hitchcock's"), 'hitchcocks');
+  });
+
+  group('a tag with accents', () {
+    test('what is typed keeps its accents', () {
+      expect(normalizeTag('Saint-Saëns'), 'saint-saëns');
+      expect(normalizeTag('#Duruflé'), 'duruflé');
+      expect(normalizeTag('Nesbø'), 'nesbø');
+      expect(normalizeTag('ÉMILE  ZOLA'), 'émile-zola');
+      expect(normalizeTag('Dvořák’s'), 'dvořáks');
+      // Letters of any script are letters.
+      expect(normalizeTag('Чайковский'), 'чайковский');
+      expect(normalizeTag('久石 譲'), '久石-譲');
+      // A valid accented tag is kept as it is.
+      for (final tag in ['saint-saëns', 'duruflé', 'señor&señora']) {
+        expect(normalizeTag(tag), tag);
+      }
+    });
+
+    test('the same tag with and without accents is a look-alike', () {
+      expect(findSimilarTag('saint-saens', ['saint-saëns']), 'saint-saëns');
+      expect(findSimilarTag('Saint-Saëns', ['saint-saens']), 'saint-saens');
+      expect(findSimilarTag('saintsaens', ['saint-saëns']), 'saint-saëns');
+      // The same spelling is the same tag, not a similar one.
+      expect(findSimilarTag('Saint-Saëns', ['saint-saëns']), isNull);
+      // The fold match wins over an edit.
+      expect(findSimilarTag('durufle', ['durufla', 'duruflé']), 'duruflé');
+    });
+
+    test('a search finds it with or without the accents', () {
+      expect(tagContains('saint-saëns', 'saens'), isTrue);
+      expect(tagContains('saint-saëns', 'saëns'), isTrue);
+      expect(tagContains('saint-saens', 'saëns'), isTrue);
+      expect(tagContains('saint-saëns', 'sains'), isFalse);
+    });
+
+    test('a lookup\'s name still suggests a tag without accents', () {
+      expect(canonicalTag('Música Clásica'), 'musica-clasica');
+      expect(libraryTags('Animé', {'anime'}), ['anime']);
+    });
   });
 
   group('a tag with "&"', () {

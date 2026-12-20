@@ -6,6 +6,7 @@
 /// chips.
 library;
 
+import '../../data/models/entry_id.dart';
 import '../../data/models/tag_category.dart';
 
 export '../../data/models/creator_names.dart'
@@ -15,9 +16,12 @@ export '../../data/models/creator_names.dart'
 /// Filter: all Authors.
 const longTagGroup = 24;
 
-/// The key a tag sorts by: the tag without a leading "the-".
-String tagSortKey(String tag) =>
-    tag.startsWith('the-') ? tag.substring(4) : tag;
+/// The key a tag sorts by: the tag with its accents folded, so
+/// "saint-saëns" sorts beside "saint-saens", and without a leading "the-".
+String tagSortKey(String tag) {
+  final plain = foldToAscii(tag);
+  return plain.startsWith('the-') ? plain.substring(4) : plain;
+}
 
 /// [tags] in display order.
 List<String> sortedTags(Iterable<String> tags) {

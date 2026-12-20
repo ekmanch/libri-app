@@ -22,6 +22,14 @@ void main() {
       'zz',
     ]);
     expect(tagSortKey('the-cramps'), 'cramps');
+    // Accents are folded, so a tag sorts by its plain letters.
+    expect(tagSortKey('émile-zola'), 'emile-zola');
+    expect(sortedTags(['zz', 'saint-saëns', 'satie', 'saint-saens']), [
+      'saint-saens',
+      'saint-saëns',
+      'satie',
+      'zz',
+    ]);
     expect(tagSortKey('theory'), 'theory');
   });
 

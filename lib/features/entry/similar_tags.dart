@@ -4,20 +4,26 @@ library;
 
 import '../../data/models/entry_id.dart';
 
-/// A tag is lowercase ASCII letters, digits and hyphens; a dot only
-/// between two digits ("2.5d"); and "&" only between two letters or digits
-/// ("r&b", "drum&bass"), so never at an end, doubled, or beside a hyphen
-/// or a dot. The data repo's `library.py` checks the same rule.
+/// A tag is lowercase letters, digits and hyphens; a dot only between two
+/// digits ("2.5d"); and "&" only between two letters or digits ("r&b",
+/// "drum&bass"), so never at an end, doubled, or beside a hyphen or a
+/// dot. A letter is one of any script, accented ones included
+/// ("saint-saëns"): Unicode's Alphabetic property, as `char::is_alphabetic`
+/// on the desktop; a digit is 0 to 9. The data repo's `library.py`
+/// checks the same rule.
 ///
-/// Drops a leading "#", lowercases, folds diacritics, drops apostrophes,
-/// turns every run of other characters into one hyphen and trims the
-/// ends. What the "&" rule forbids is cleaned up rather than refused: the
+/// Drops a leading "#", lowercases, drops apostrophes, turns every run of
+/// other characters into one hyphen and trims the ends. Accents are kept
+/// as typed; tags are compared without them ([foldToAscii]) wherever they
+/// are searched, sorted or checked for a look-alike. What the "&" rule forbids is cleaned up rather than refused: the
 /// spaces and hyphens around an "&" go ("R & B" is "r&b", "rock -&- roll"
 /// is "rock&roll"), "&&" is one "&", and an "&" at an end is dropped.
 String normalizeTag(String raw) {
   var name = raw.trim();
   if (name.startsWith('#')) name = name.substring(1);
-  return foldToAscii(name)
+  return name
+      .toLowerCase()
+      .replaceAll(_apostrophes, '')
       .replaceAll(_outsideTag, '-')
       .replaceAll(_aroundAmpersand, '&')
       .replaceAll(_tagEnds, '');
@@ -25,7 +31,12 @@ String normalizeTag(String raw) {
 
 /// A run of characters a tag cannot hold: anything but a letter, a digit,
 /// an "&" or a dot, and a dot not between two digits.
-final _outsideTag = RegExp(r'(?:[^a-z0-9.&]|(?<![0-9])\.|\.(?![0-9]))+');
+final _outsideTag = RegExp(
+  r'(?:[^\p{Alphabetic}0-9.&]|(?<![0-9])\.|\.(?![0-9]))+',
+  unicode: true,
+);
+
+final _apostrophes = RegExp("['’`]");
 
 /// An "&" with the hyphens and further "&"s around it.
 final _aroundAmpersand = RegExp('-*&[-&]*');
@@ -33,9 +44,13 @@ final _aroundAmpersand = RegExp('-*&[-&]*');
 final _tagEnds = RegExp(r'^[-&]+|[-&]+$');
 
 /// Whether [tag] holds [q], a query in lower case: as typed, or with the
-/// spaces around an "&" dropped, so "r & b" finds "r&b". The one way a
-/// tag's name is searched, wherever tags are listed.
+/// spaces around an "&" dropped, so "r & b" finds "r&b". Accents count
+/// for nothing on either side: "saens" finds "saint-saëns", and "saëns"
+/// finds "saint-saens". The one way a tag's name is searched, wherever
+/// tags are listed.
 bool tagContains(String tag, String q) {
+  tag = foldToAscii(tag);
+  q = foldToAscii(q);
   if (tag.contains(q)) return true;
   if (!q.contains('&')) return false;
   final joined = q
@@ -84,10 +99,14 @@ const tagAliases = <String, String>{
   'electro': 'electronic',
 };
 
-/// [normalizeTag] with any brackets dropped ("Role-playing (RPG)"), then
-/// the library's spelling when [tagAliases] has one.
+/// [normalizeTag] with any brackets dropped ("Role-playing (RPG)") and
+/// accents folded, then the library's spelling when [tagAliases] has one.
+/// A lookup's name never suggests an accented tag: only what is typed
+/// keeps its accents.
 String canonicalTag(String raw) {
-  final name = normalizeTag(raw.replaceAll(RegExp(r'[()\[\]]'), ' '));
+  final name = normalizeTag(
+    foldToAscii(raw.replaceAll(RegExp(r'[()\[\]]'), ' ')),
+  );
   // The aliases are spelled with hyphens: "Rap & Hip Hop" is "rap-hip-hop".
   return tagAliases[name] ?? tagAliases[name.replaceAll('&', '-')] ?? name;
 }
@@ -135,7 +154,9 @@ List<String> libraryTags(String raw, Set<String> existing) {
 /// or "r-b", see [_readings]), when one is the plural of the other, or
 /// when they are one edit apart (two for a candidate of six letters or
 /// more): a letter changed, added or dropped, or two neighboring letters
-/// swapped. An exact match is not similar, it is the same tag.
+/// swapped. Accents are folded first, so "saint-saens" and "saint-saëns"
+/// are the closest kind of similar. An exact match is not similar, it is
+/// the same tag.
 String? findSimilarTag(String candidate, Iterable<String> existing) {
   final name = normalizeTag(candidate);
   if (name.isEmpty) return null;
@@ -143,7 +164,7 @@ String? findSimilarTag(String candidate, Iterable<String> existing) {
   var bestRank = 1 << 30;
   for (final other in existing) {
     if (other == name) continue;
-    final rank = _similarityRank(name, other);
+    final rank = _similarityRank(foldToAscii(name), foldToAscii(other));
     if (rank != null && rank < bestRank) {
       best = other;
       bestRank = rank;
