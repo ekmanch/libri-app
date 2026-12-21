@@ -118,9 +118,10 @@ const dataSources = [
   ),
 ];
 
-/// About (Settings › About Libri): the app icon, the name, the version and
-/// build from the build itself, the open-source licenses, and a credit per data
-/// source that opens its website.
+/// About (Settings › About): the app icon, the name, the version and build
+/// from the build itself, the copyright line, the open-source licenses of the
+/// packages (Settings › Licenses), and a credit per data source that opens
+/// its website.
 class AboutScreen extends ConsumerWidget {
   const AboutScreen({super.key, this.openUrl});
 
@@ -198,6 +199,15 @@ class AboutScreen extends ConsumerWidget {
                             color: colors.muted,
                           ),
                         ),
+                        const SizedBox(height: 6),
+                        Text(
+                          appCopyright,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium!.copyWith(
+                            fontSize: 13.5,
+                            color: colors.muted,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -210,6 +220,7 @@ class AboutScreen extends ConsumerWidget {
                       applicationVersion: version == null
                           ? null
                           : 'Version $version',
+                      applicationLegalese: appCopyright,
                       applicationIcon: const Padding(
                         padding: EdgeInsets.only(top: 16),
                         child: LibriLogo(width: 84),

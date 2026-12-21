@@ -25,6 +25,7 @@ import 'dev/long_lists.dart';
 import 'features/first_run/first_run_flow.dart';
 import 'features/library/recent_changes.dart';
 import 'features/settings/display_preferences.dart';
+import 'features/settings/third_party_licenses.dart';
 import 'features/shell/app_shell.dart';
 import 'features/shell/shell_session.dart';
 import 'features/sync/sync_state.dart';
@@ -33,6 +34,7 @@ import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  listThirdPartyLicensesOnly();
   // Phone-first and portrait only; the manifest locks Android the same way.
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   lookupUserAgent = userAgentFor((await PackageInfo.fromPlatform()).version);

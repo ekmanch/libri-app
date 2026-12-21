@@ -51,6 +51,17 @@ void main() {
     expect(find.byType(LibriLogo), findsOneWidget);
     expect(find.text('Libri'), findsOneWidget);
     expect(find.text('Version 0.1.0 (build 1)'), findsOneWidget);
+    // The copyright line sits right under the version, as muted and smaller.
+    const copyright = '© 2026 Christian Ekman. All rights reserved.';
+    final line = tester.widget<Text>(find.text(copyright));
+    final version = tester.widget<Text>(find.text('Version 0.1.0 (build 1)'));
+    expect(line.style!.fontSize, 13.5);
+    expect(line.style!.color, version.style!.color);
+    expect(
+      tester.getTopLeft(find.text(copyright)).dy -
+          tester.getBottomLeft(find.text('Version 0.1.0 (build 1)')).dy,
+      6,
+    );
     expect(find.text('APP'), findsOneWidget);
     expect(find.text('Open-source licenses'), findsOneWidget);
     expect(find.text('DATA SOURCES'), findsOneWidget);
@@ -141,6 +152,11 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(LicensePage), findsOneWidget);
     expect(find.text('Version 0.1.0'), findsOneWidget);
+    // The legalese: under the version, above "Powered by Flutter".
+    const copyright = '© 2026 Christian Ekman. All rights reserved.';
+    final at = tester.getCenter(find.text(copyright)).dy;
+    expect(at, greaterThan(tester.getCenter(find.text('Version 0.1.0')).dy));
+    expect(at, lessThan(tester.getCenter(find.text('Powered by Flutter')).dy));
   });
 
   testWidgets('the light theme and a large text size render without '
