@@ -26,9 +26,11 @@ mixin _$Entry {
 @JsonKey(name: 'tag_categories', includeIfNull: false) Map<String, List<TagCategory>>? get tagCategories; String get note; String get description;@JsonKey(name: 'seasonal_only') bool get seasonalOnly;@DateOnlyConverter() DateTime get added;/// The lookup id, "tmdb:movie:603", "deezer:album:302127",
 /// "openlibrary:OL45804W", or null until a match is picked in
 /// Add / edit entry › New entry: pick a match or "Look up again". Always
-/// written, like `rating`. Covers and track lists for entries without one
-/// are matched on the device and never stored here. Changing the type
-/// clears it; editing the title never does.
+/// written, like `rating`. Covers for entries without one are matched on
+/// the device and never stored here; an album without one is never
+/// matched by itself, only suggested a match that the owner connects
+/// (section 10c). Changing the type clears it; editing the title never
+/// does.
  String? get source;/// For an anime that is not a movie: the TMDB show its episode titles
 /// come from, "tmdb:tv:209867" (section 10c), so every device reads
 /// the same show. Found when the anime is picked or looked up again,
@@ -340,9 +342,11 @@ class _Entry extends Entry {
 /// The lookup id, "tmdb:movie:603", "deezer:album:302127",
 /// "openlibrary:OL45804W", or null until a match is picked in
 /// Add / edit entry › New entry: pick a match or "Look up again". Always
-/// written, like `rating`. Covers and track lists for entries without one
-/// are matched on the device and never stored here. Changing the type
-/// clears it; editing the title never does.
+/// written, like `rating`. Covers for entries without one are matched on
+/// the device and never stored here; an album without one is never
+/// matched by itself, only suggested a match that the owner connects
+/// (section 10c). Changing the type clears it; editing the title never
+/// does.
 @override final  String? source;
 /// For an anime that is not a movie: the TMDB show its episode titles
 /// come from, "tmdb:tv:209867" (section 10c), so every device reads

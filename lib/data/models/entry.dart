@@ -50,9 +50,11 @@ abstract class Entry with _$Entry {
     /// The lookup id, "tmdb:movie:603", "deezer:album:302127",
     /// "openlibrary:OL45804W", or null until a match is picked in
     /// Add / edit entry › New entry: pick a match or "Look up again". Always
-    /// written, like `rating`. Covers and track lists for entries without one
-    /// are matched on the device and never stored here. Changing the type
-    /// clears it; editing the title never does.
+    /// written, like `rating`. Covers for entries without one are matched on
+    /// the device and never stored here; an album without one is never
+    /// matched by itself, only suggested a match that the owner connects
+    /// (section 10c). Changing the type clears it; editing the title never
+    /// does.
     String? source,
 
     /// For an anime that is not a movie: the TMDB show its episode titles
@@ -112,6 +114,18 @@ abstract class Entry with _$Entry {
   /// The release year. A show counts from its first season, so sorting
   /// and the decade filter place it where it began.
   int? get year => firstSeason?.released?.year ?? released?.year;
+
+  /// Whether the album's tracks are its own list, made by hand: every track
+  /// has its number. It wins over the online match's, whether the album has
+  /// a match or not; the stored tracks of any other album are only its rated
+  /// ones.
+  bool get hasOwnTracks =>
+      tracks != null && tracks!.isNotEmpty && tracks!.every((t) => t.n != null);
+
+  /// An album no online match was connected to: the only entries a match is
+  /// suggested for (section 10c).
+  bool get isUnlinkedAlbum =>
+      type == MediaType.music && kind != EntryKind.song && source == null;
 
   Season? get firstSeason =>
       seasons == null || seasons!.isEmpty ? null : seasons!.first;
