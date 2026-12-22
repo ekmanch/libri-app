@@ -27,6 +27,11 @@ import '../../helpers/fonts.dart';
 import '../../helpers/pump_app.dart';
 
 void main() {
+  // Real glyph widths: the test font's square glyphs would never fit a
+  // plan's name. Before any widget is up: loaded inside a test, the engine's
+  // "fonts changed" message leaves a callback behind when the test ends.
+  setUpAll(loadAppFonts);
+
   FixtureLibraryRepository repo(ProviderContainer c) =>
       c.read(libraryRepositoryProvider) as FixtureLibraryRepository;
 
@@ -167,8 +172,6 @@ void main() {
     ('christmas-2026', 'Christmas'),
   ]) {
     testWidgets('$name fits in full on a narrow phone', (tester) async {
-      // Real glyph widths: the test font's square glyphs would never fit.
-      await loadAppFonts();
       await pumpApp(
         tester,
         PlanScreen(planId: planId, tab: ShellTab.plans),
@@ -184,7 +187,6 @@ void main() {
   testWidgets('at text scale 1.3 the name still fits on one line', (
     tester,
   ) async {
-    await loadAppFonts();
     await tester.binding.setSurfaceSize(const Size(360, 780));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
@@ -204,7 +206,6 @@ void main() {
   testWidgets('a longer name steps down, the longest is cut off', (
     tester,
   ) async {
-    await loadAppFonts();
     final fixture = loadFixture();
     Future<Text> titled(String name) async {
       await pumpApp(
@@ -234,7 +235,6 @@ void main() {
   testWidgets('the longest names are cut off at the smallest size', (
     tester,
   ) async {
-    await loadAppFonts();
     final fixture = loadFixture();
     const name = 'Christmas movies, books and albums for the whole family';
     await pumpApp(
@@ -407,6 +407,9 @@ void main() {
     testWidgets('the rail is one continuous line through the gaps', (
       tester,
     ) async {
+      // Fixed, so there are three groups with a rail whatever the date.
+      seasonClock = () => DateTime(2026, 10, 15);
+      addTearDown(() => seasonClock = DateTime.now);
       await open(tester, 'halloween-2026');
       final rails = find.byWidgetPredicate(
         (w) =>

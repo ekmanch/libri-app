@@ -9,6 +9,7 @@ import '../../data/models/media_type.dart';
 import '../../data/models/entry_kind.dart';
 import '../../data/models/plan.dart';
 import '../../data/models/plan_item.dart';
+import '../../data/models/season.dart';
 import '../../data/operations/operations.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
@@ -808,6 +809,7 @@ class _Timeline extends StatelessWidget {
     final colors = LibraryColors.of(context);
     final groups = timelineGroups(
       plan,
+      today: seasonClock(),
       typeRank: (item) =>
           library.entryById(item.entry)?.type.index ?? MediaType.values.length,
     );

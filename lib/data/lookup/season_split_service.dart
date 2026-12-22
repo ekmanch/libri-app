@@ -66,7 +66,7 @@ class SeasonSplitService {
     final source = await sourceOf(entry);
     if (source == null) return null;
     final key = keyFor(source, entry.tmdb);
-    final now = DateTime.now();
+    final now = seasonClock();
     final stored = await store.read(key);
     if (stored != null &&
         !refresh &&
