@@ -28,6 +28,13 @@ import 'package:library_app/dev/fake_covers.dart';
 import 'package:library_app/features/music/artist_photo_sheet.dart';
 import 'package:library_app/features/music/artist_screen.dart';
 import 'package:library_app/dev/fake_images.dart';
+import 'package:library_app/dev/fake_music.dart';
+import 'package:library_app/data/images/cover_size.dart';
+import 'package:library_app/features/entry/album_match_review_screen.dart';
+import 'package:library_app/features/entry/entry_details_sheet.dart';
+import 'package:library_app/features/music/music_tab.dart';
+import 'package:library_app/features/settings/entry_view.dart';
+import 'package:library_app/features/shell/app_shell.dart';
 import 'package:library_app/features/settings/connection_screen.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
@@ -42,6 +49,7 @@ import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/dev/fake_github_api.dart';
 import 'package:library_app/dev/fake_lookup.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
+import 'package:library_app/dev/linked_albums.dart';
 import 'package:library_app/dev/long_lists.dart';
 import 'package:library_app/features/library/sort_sheet.dart';
 import 'package:library_app/features/music/artist_index.dart';
@@ -135,8 +143,10 @@ Future<void> scrollFormTo(WidgetTester tester, Finder finder) async {
 Future<void> walkTagListCreate(WidgetTester tester, {double scale = 1}) async {
   final prefix = scale == 1 ? '' : 'large-text-';
   final long = padForLongLists(
-    decodeLibrary(
-      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    withLinkedAlbums(
+      decodeLibrary(
+        await File(FixtureLibraryRepository.assetPath).readAsString(),
+      ),
     ),
   );
   await tester.pumpWidget(
@@ -312,8 +322,10 @@ Future<void> walkArtistPhotos(WidgetTester tester, {double scale = 1}) async {
     clipboard: fakeCoverPng('copied', square: true),
   );
   final pictures = FakeCoverPictures(size: (1000, 1000));
-  final fixture = decodeLibrary(
-    await rootBundle.loadString(FixtureLibraryRepository.assetPath),
+  final fixture = withLinkedAlbums(
+    decodeLibrary(
+      await rootBundle.loadString(FixtureLibraryRepository.assetPath),
+    ),
   );
   final library = fixture.copyWith(
     entries: [
@@ -322,6 +334,7 @@ Future<void> walkArtistPhotos(WidgetTester tester, {double scale = 1}) async {
         id: 'music/impera-ghost',
         type: MediaType.music,
         title: 'Impera',
+        source: 'fake:impera',
         released: const Released(2022),
         creator: 'Ghost',
         status: EntryStatus.done,
@@ -588,7 +601,9 @@ Future<void> walkSeasons(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -832,8 +847,10 @@ Future<void> walkSeriesRows(WidgetTester tester, {double scale = 1}) async {
   final prefix = scale == 1 ? '' : 'large-text-';
   final source = _FlakySeries();
   final long = padForLongLists(
-    decodeLibrary(
-      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    withLinkedAlbums(
+      decodeLibrary(
+        await File(FixtureLibraryRepository.assetPath).readAsString(),
+      ),
     ),
   );
   await tester.pumpWidget(
@@ -965,7 +982,9 @@ Future<void> walkPlanActions(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -1063,7 +1082,9 @@ Future<void> walkPlanDates(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -1142,8 +1163,10 @@ Future<void> walkPlanDates(WidgetTester tester, {double scale = 1}) async {
 
 Future<void> walkLargerCover(WidgetTester tester, {double scale = 1}) async {
   final prefix = scale == 1 ? '' : 'large-text-';
-  final fixture = decodeLibrary(
-    await File(FixtureLibraryRepository.assetPath).readAsString(),
+  final fixture = withLinkedAlbums(
+    decodeLibrary(
+      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    ),
   );
   final long = padForLongLists(fixture);
   final mummy = fixture.entries.firstWhere((e) => e.title == 'The Mummy');
@@ -1292,7 +1315,9 @@ Future<void> walkSeries(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -1396,7 +1421,9 @@ Future<void> walkPublicRating(
             },
           ),
         ),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -1474,7 +1501,9 @@ Future<void> walkBook(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -1589,8 +1618,10 @@ Future<void> walkOwnCovers(WidgetTester tester, {double scale = 1}) async {
     clipboard: fakeCoverPng('copied'),
   );
   final pictures = FakeCoverPictures();
-  final fixture = decodeLibrary(
-    await rootBundle.loadString(FixtureLibraryRepository.assetPath),
+  final fixture = withLinkedAlbums(
+    decodeLibrary(
+      await rootBundle.loadString(FixtureLibraryRepository.assetPath),
+    ),
   );
   final mummyCover = repoCoverFrom(demoCoverPath(mummyId));
   final rooster = Entry(
@@ -1796,7 +1827,9 @@ Future<void> walkGamePlatform(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -1859,8 +1892,8 @@ Future<void> walkComposers(
 }) async {
   final prefix = '${light ? 'light-' : ''}${scale == 1 ? '' : 'large-text-'}';
   const dirtId = 'music/dirt-alice-in-chains';
-  final fixture = decodeLibrary(
-    File(FixtureLibraryRepository.assetPath).readAsStringSync(),
+  final fixture = withLinkedAlbums(
+    decodeLibrary(File(FixtureLibraryRepository.assetPath).readAsStringSync()),
   );
   const composers = [
     'bach',
@@ -2013,7 +2046,9 @@ Future<void> walkLibrarySearch(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -2092,7 +2127,9 @@ Future<void> walkMusicSort(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -2129,8 +2166,10 @@ Future<void> walkMusicSort(WidgetTester tester, {double scale = 1}) async {
   // A long artist list: every sort has its headings and the rail (the
   // n_musicsort and n_rail notes).
   final long = padForLongLists(
-    decodeLibrary(
-      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    withLinkedAlbums(
+      decodeLibrary(
+        await File(FixtureLibraryRepository.assetPath).readAsString(),
+      ),
     ),
   );
   await tester.pumpWidget(const SizedBox());
@@ -2178,7 +2217,9 @@ Future<void> walkMusicSearch(WidgetTester tester, {double scale = 1}) async {
     ProviderScope(
       overrides: [
         ...fakeLookupOverrides(),
-        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
       ],
       child: RepaintBoundary(
         key: _root,
@@ -2255,7 +2296,7 @@ Future<void> _walkSongVersions(
         overrides: [
           ...fakeLookupOverrides(source: fake),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
         ],
         child: RepaintBoundary(
@@ -2358,7 +2399,10 @@ Future<void> walkTracks(
         overrides: [
           ...fakeLookupOverrides(source: source),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            // Kind of Blue is not linked, so its tracks are its owner's.
+            FixtureLibraryRepository(
+              loadJson: failed ? linkedFixtureJson : null,
+            ),
           ),
         ],
         child: RepaintBoundary(
@@ -2446,8 +2490,132 @@ Future<void> walkTracks(
   await capture(tester, '${prefix}a53-tracks-own');
 }
 
+/// Entry › Details: album, possible match; Entry › Album match review, its
+/// tracks open, scrolled, and with a rating that cannot be moved; Entry ›
+/// Details: album, no suggestion; and the lookup behind "Look for another…".
+/// The album is the mockups': Irish Pub Songs, with its cover in the library
+/// repo and one rated track. The fake's covers are small, so the sizes the
+/// screen names are given.
+Future<void> walkAlbumMatch(
+  WidgetTester tester, {
+  double scale = 1,
+  bool light = false,
+}) async {
+  final prefix = '${scale == 1 ? '' : 'large-text-'}${light ? 'light-' : ''}';
+  const id = 'music/irish-pub-songs-various-artists';
+  final directory = Directory.systemTemp.createTempSync('libri-walk-match');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  final store = fakeCoverStore(
+    directory: directory,
+    files: {demoCoverPath(id): fakeCoverPng(id, square: true)},
+  );
+  await tester.runAsync(store.refresh);
+  final library = Library(
+    entries: [
+      irishPubSongs(
+        coverFrom: repoCoverFrom(demoCoverPath(id)),
+        ratings: const {'The Parting Glass': 9},
+      ),
+    ],
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        ...fakeLookupOverrides(),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(
+            loadJson: () async => encodeLibrary(library),
+          ),
+        ),
+        coverStoreProvider.overrideWithValue(store),
+        coverSizeProvider.overrideWith(
+          (ref, url) => isRepoCover(url)
+              ? (width: 1400, height: 1400)
+              : (width: 600, height: 600),
+        ),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  final preferences = ProviderScope.containerOf(
+    tester.element(find.byType(LibraryApp)),
+  ).read(displayPreferencesProvider.notifier);
+  preferences.replace(
+    DisplayPreferences(
+      themeMode: light ? ThemeMode.light : ThemeMode.dark,
+      musicViewByTab: const {MusicTab.albums: EntryView.grid},
+    ),
+  );
+  await tester.pumpAndSettle();
+  unawaited(showEntryDetailsSheet(tester.element(find.byType(AppShell)), id));
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 2);
+  await capture(tester, '${prefix}album-match-card');
+
+  await tester.tap(find.text('Review…'));
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 2);
+  await capture(tester, '${prefix}album-match-review');
+  final list = find
+      .descendant(
+        of: find.byType(AlbumMatchReviewScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  Future<void> scroll(double by) async {
+    await tester.drag(list, Offset(0, -by));
+    await tester.pumpAndSettle();
+  }
+
+  await scroll(2000);
+  await capture(tester, '${prefix}album-match-review-scrolled');
+  await tester.tap(find.text('Keep my track list and ratings'));
+  await tester.pumpAndSettle();
+  await scroll(2000);
+  await capture(tester, '${prefix}album-match-review-rating-lost');
+  await tester.tap(find.text('Keep my track list and ratings'));
+  await tester.pumpAndSettle();
+  await scroll(-2000);
+  await tester.scrollUntilVisible(find.text('12 more'), 80, scrollable: list);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('12 more'));
+  await tester.pumpAndSettle();
+  await scroll(300);
+  await capture(tester, '${prefix}album-match-review-all-tracks');
+
+  await tester.tap(find.text('Look for another…'));
+  await tester.pumpAndSettle();
+  await waitForImages(tester);
+  await capture(tester, '${prefix}album-match-lookup');
+  await tester.tap(find.byTooltip('Back'));
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.text('Stop suggesting'));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}album-match-none');
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('album match in dark and light', (tester) async {
+    await walkAlbumMatch(tester);
+    // The root key would carry the open sheet over into the next scope.
+    await tester.pumpWidget(const SizedBox());
+    await walkAlbumMatch(tester, light: true);
+  });
+
+  testWidgets('album match at a larger text size', (tester) async {
+    await walkAlbumMatch(tester, scale: 1.3);
+  });
 
   testWidgets('album tracks by hand', (tester) async {
     await walkTracks(tester);
@@ -2604,7 +2772,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
         ],
         child: RepaintBoundary(key: _root, child: const LibraryApp()),
@@ -3095,7 +3263,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
         ],
         child: RepaintBoundary(key: _root, child: const LibraryApp()),
@@ -3236,7 +3404,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
           _demoGitHub(),
         ],
@@ -3556,7 +3724,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
           _syncedRecently,
           _demoGitHub(latency: _demoLatency),
@@ -3739,7 +3907,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
           initialConnectionProvider.overrideWithValue(
             const LibraryConnection(connected: false, keptLocally: true),
@@ -3822,7 +3990,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
           syncStatusProvider.overrideWithValue(
             AsyncValue.data(
@@ -3882,7 +4050,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
           syncStatus ?? _syncedRecently,
           _demoGitHub(),
@@ -3918,7 +4086,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
         ],
         child: RepaintBoundary(key: _root, child: const LibraryApp()),
@@ -4010,7 +4178,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
           _syncedRecently,
           _demoGitHub(),
@@ -4341,7 +4509,7 @@ void main() {
         overrides: [
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
-            FixtureLibraryRepository(),
+            FixtureLibraryRepository(loadJson: linkedFixtureJson),
           ),
         ],
         child: RepaintBoundary(key: _root, child: const LibraryApp()),
@@ -4449,8 +4617,10 @@ void main() {
   testWidgets('the home with nothing to show', (tester) async {
     // Library › Home: nothing to show. No release ahead, nothing In progress
     // and nothing added in the last 30 days; the plan card stays.
-    final fixture = decodeLibrary(
-      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    final fixture = withLinkedAlbums(
+      decodeLibrary(
+        await File(FixtureLibraryRepository.assetPath).readAsString(),
+      ),
     );
     final quiet = fixture.copyWith(
       entries: [
@@ -4496,8 +4666,10 @@ void main() {
     // Library › Home: just released and Home: just released, opened, in
     // dark and light and at a larger text size; then Settings › Upcoming
     // releases with the When something comes out group.
-    final fixture = decodeLibrary(
-      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    final fixture = withLinkedAlbums(
+      decodeLibrary(
+        await File(FixtureLibraryRepository.assetPath).readAsString(),
+      ),
     );
     Entry wanted(String id, String title, MediaType type, String released) =>
         Entry(
@@ -4623,8 +4795,10 @@ void main() {
     // movie carries #adventure, a tag no other type has, so a filter on it
     // alone gives Library › Filtered results, one type.
     final padded = padForLongLists(
-      decodeLibrary(
-        await File(FixtureLibraryRepository.assetPath).readAsString(),
+      withLinkedAlbums(
+        decodeLibrary(
+          await File(FixtureLibraryRepository.assetPath).readAsString(),
+        ),
       ),
     );
     final long = padded.copyWith(
@@ -4769,8 +4943,10 @@ void main() {
     tester,
   ) async {
     final long = padForLongLists(
-      decodeLibrary(
-        await File(FixtureLibraryRepository.assetPath).readAsString(),
+      withLinkedAlbums(
+        decodeLibrary(
+          await File(FixtureLibraryRepository.assetPath).readAsString(),
+        ),
       ),
     );
     await tester.pumpWidget(
@@ -4825,7 +5001,7 @@ void main() {
           key: UniqueKey(),
           overrides: [
             libraryRepositoryProvider.overrideWithValue(
-              FixtureLibraryRepository(),
+              FixtureLibraryRepository(loadJson: linkedFixtureJson),
             ),
             ...overrides,
           ],

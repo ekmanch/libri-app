@@ -358,6 +358,7 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     required this.skeleton,
     required this.buttonOutline,
     required this.caution,
+    required this.differs,
     required this.track,
     required this.rail,
     required this.typeColorsAreFills,
@@ -488,6 +489,10 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   /// Its field is this at 14% alpha.
   final Color caution;
 
+  /// What differs between an album and its possible online match (Entry ›
+  /// Album match review), as text.
+  final Color differs;
+
   /// The track of a progress bar.
   final Color track;
 
@@ -608,6 +613,7 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     skeleton: Color(0xFF1D1F22),
     buttonOutline: Color(0xFF4A4F57),
     caution: Color(0xFFF2B544),
+    differs: Color(0xFFF08A3C),
     track: Color(0x24FFFFFF),
     rail: Color(0xFF3A3E44),
     typeColorsAreFills: false,
@@ -676,6 +682,7 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     buttonOutline: Color(0xFFC9CED4),
     // The amber of the dark theme darkened for white: 4.5:1.
     caution: Color(0xFF8A5A00),
+    differs: Color(0xFFC9611A),
     track: Color(0xFFE1E4E8),
     rail: Color(0xFFE1E4E8),
     typeColorsAreFills: true,

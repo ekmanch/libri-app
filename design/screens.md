@@ -122,6 +122,7 @@ covers for all six, then in the other two views.
 - [ ] Cover fit sheet, cover file sheet, delete own cover file dialog. *Need a photo picked or an uploaded cover tapped; the system photo picker was not opened.*
 - [ ] "Search for more covers" and "Extended search" results. *Not pressed; each is one more lookup with the same layout.*
 - [ ] Tracks editor (Edit tracks) and its "Discard your changes?" dialog. *Needs an album with a hand-made track list or no online match.*
+- [ ] Entry details of an album with a possible online match, the Review screen "Is this the same album?" and its lookup. *New on 2026-12-22, after these captures.*
 - [ ] Replace dialogs (saving an album whose songs are saved; saving a song whose album is saved). *Appear only on Save / Add.*
 - [ ] Lookup notices: not set up, failed, offline, "Looking up". *Error and loading states.*
 - [ ] Form validation (Add with no title). *Add was never pressed.*

@@ -76,6 +76,27 @@ Future<LookupMatch?> openMatchPicker(
   );
 }
 
+/// The lookup to pick an album's online match by hand ("Look for another…"
+/// on Entry › Album match review, and "Find online match…" without a clear
+/// one): the same screen on albums alone, started on [query], with the
+/// extended search. Resolves with null when nothing was picked.
+Future<LookupMatch?> openAlbumMatchPicker(
+  BuildContext context, {
+  required String query,
+}) {
+  return Navigator.of(context, rootNavigator: true).push<LookupMatch>(
+    MaterialPageRoute(
+      builder: (_) => NewEntryScreen(
+        initialType: MediaType.music,
+        initialTitle: query,
+        initialKind: EntryKind.album,
+        pick: true,
+        albumsOnly: true,
+      ),
+    ),
+  );
+}
+
 /// Add / edit entry › New entry: pick a match. The title typed here is looked
 /// up online once typing pauses; a match is fetched in full and opens the form
 /// prefilled, "Fill in the details myself" opens it with just the title and
@@ -99,6 +120,7 @@ class NewEntryScreen extends ConsumerStatefulWidget {
     this.initialPlatform,
     this.initialKind,
     this.pick = false,
+    this.albumsOnly = false,
   });
 
   final MediaType? initialType;
@@ -113,6 +135,9 @@ class NewEntryScreen extends ConsumerStatefulWidget {
   /// Album or song, for music: a song opens the music lookup on Songs.
   final EntryKind? initialKind;
   final bool pick;
+
+  /// An album's online match is picked: no type tabs and no Albums | Songs.
+  final bool albumsOnly;
 
   /// How long typing pauses before the lookup runs.
   static const debounce = Duration(milliseconds: 400);
@@ -371,7 +396,11 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageHeader(
-                title: widget.pick ? 'Look up again' : 'New entry',
+                title: widget.albumsOnly
+                    ? 'Find online match'
+                    : widget.pick
+                    ? 'Look up again'
+                    : 'New entry',
                 onBack: () => Navigator.maybePop(context),
               ),
               Padding(
@@ -396,26 +425,27 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
                   ],
                 ),
               ),
-              Padding(
-                // The tabs are 48 dp, the mockup's 44 plus the touch area, so
-                // the row starts 4 dp higher than its 8 dp gap.
-                padding: const EdgeInsets.only(top: 4),
-                child: ScrollingTabs<MediaType?>(
-                  tabKeys: _tabKeys,
-                  tabs: [
-                    const ScrollingTabOption(null, 'All'),
-                    for (final t in MediaType.values)
-                      ScrollingTabOption(
-                        t,
-                        t.label,
-                        dotColor: colors.forType(t),
-                        lineColor: colors.forType(t),
-                      ),
-                  ],
-                  selected: _type,
-                  onChanged: _pickType,
+              if (!widget.albumsOnly)
+                Padding(
+                  // The tabs are 48 dp, the mockup's 44 plus the touch area, so
+                  // the row starts 4 dp higher than its 8 dp gap.
+                  padding: const EdgeInsets.only(top: 4),
+                  child: ScrollingTabs<MediaType?>(
+                    tabKeys: _tabKeys,
+                    tabs: [
+                      const ScrollingTabOption(null, 'All'),
+                      for (final t in MediaType.values)
+                        ScrollingTabOption(
+                          t,
+                          t.label,
+                          dotColor: colors.forType(t),
+                          lineColor: colors.forType(t),
+                        ),
+                    ],
+                    selected: _type,
+                    onChanged: _pickType,
+                  ),
                 ),
-              ),
               if (_type == MediaType.games)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
@@ -425,7 +455,7 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
                     onClear: () => _setPlatform(null),
                   ),
                 ),
-              if (_isMusic)
+              if (_isMusic && !widget.albumsOnly)
                 ChoiceChips<MusicScope>(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   options: [

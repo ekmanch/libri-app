@@ -9,6 +9,7 @@ import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/library_codec.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/models/entry_status.dart';
+import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/features/entry/entry_details_sheet.dart';
@@ -53,11 +54,13 @@ void main() {
     WidgetTester tester, {
     String entryId = _mummy,
     List<Override>? lookupOverrides,
+    Library? library,
   }) async {
     final container = await pumpApp(
       tester,
       _Opener(entryId),
       lookupOverrides: lookupOverrides,
+      library: library,
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
@@ -311,9 +314,7 @@ void main() {
       final container = await open(
         tester,
         entryId: album,
-        lookupOverrides: fakeLookupOverrides(
-          source: FakeLookupSource(noMatches: const {'kind of blue'}),
-        ),
+        library: loadFixture(),
       );
       expect(
         find.text(
@@ -359,7 +360,7 @@ void main() {
         (2, 'Freddie Freeloader', '9:46', null),
         (3, 'Blue in Green', '5:37', null),
       ]);
-      expect(find.text('0 of 3 rated'), findsOneWidget);
+      expect(find.text('3 · added by hand'), findsOneWidget);
       expect(find.text('5:37'), findsOneWidget);
 
       // A rating sits on its track and follows a rename.

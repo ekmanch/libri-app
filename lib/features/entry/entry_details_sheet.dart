@@ -31,6 +31,8 @@ import '../settings/follow_list_screen.dart';
 import '../settings/entry_view.dart';
 import '../../widgets/bordered_row.dart';
 import 'add_to_plan_sheet.dart';
+import 'album_match_card.dart';
+import 'album_match_review_screen.dart';
 import 'entry_header.dart';
 import 'public_rating_line.dart';
 import 'delete_entry_dialog.dart';
@@ -57,7 +59,9 @@ Future<void> showEntryDetailsSheet(BuildContext context, String entryId) {
 /// (Carrie)). An entry in a series gets a Series section after Rating
 /// (Library › Movie in a series); another part opened from it takes the
 /// sheet over, scrolled back to the top. An album also gets its track list
-/// with track ratings (Music › Album with track ratings). Watches the
+/// with track ratings (Music › Album with track ratings), and one without a
+/// `source` its possible online match over Status (Entry › Details: album,
+/// possible match) or "Not linked online." Watches the
 /// library, so a change made here or in the edit form shows at once. Status
 /// and rating apply immediately.
 class EntryDetailsSheet extends ConsumerStatefulWidget {
@@ -94,6 +98,66 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// The album whose suggestion was answered "Not this one" here: a later
+  /// look may find another match, but not before the details are opened
+  /// again, so the card that went away is not replaced under the finger.
+  String? _declinedFor;
+
+  /// "Find online match…" is looking.
+  bool _finding = false;
+
+  void _answered(Entry album, AlbumMatchAnswer? answer) {
+    if (answer == AlbumMatchAnswer.declined && mounted) {
+      setState(() => _declinedFor = album.id);
+    }
+  }
+
+  Future<void> _findMatch(Entry album) async {
+    setState(() => _finding = true);
+    try {
+      _answered(album, await findOnlineMatch(context, ref, album));
+    } finally {
+      if (mounted) setState(() => _finding = false);
+    }
+  }
+
+  /// Under the header of an album without a `source`: the match Libri
+  /// suggests, or the line that says it is not linked. The cover above stays
+  /// the album's own.
+  Widget _onlineMatch(Entry album) {
+    final found = _declinedFor == album.id
+        ? null
+        : ref.watch(albumSuggestionProvider(album.id)).value;
+    if (found == null) {
+      // Its link is a 48 dp target: that alone keeps the mockup's distance to
+      // the header and to Status.
+      return NotLinkedLine(onFind: _finding ? null : () => _findMatch(album));
+    }
+    final repository = ref.read(libraryRepositoryProvider);
+    return Padding(
+      padding: const EdgeInsets.only(top: 13, bottom: 14),
+      child: AlbumMatchCard(
+        album: album,
+        match: found,
+        onReview: () async => _answered(
+          album,
+          await openAlbumMatchReview(
+            context,
+            entryId: album.id,
+            candidate: found.candidate,
+          ),
+        ),
+        onDecline: () {
+          setState(() => _declinedFor = album.id);
+          repository.applyMatches(
+            DeclineMatch(album.id, found.candidate.source),
+          );
+        },
+        onStop: () => repository.applyMatches(StopSuggesting(album.id)),
+      ),
+    );
   }
 
   /// Another part of the series: the sheet shows it, from the top.
@@ -210,7 +274,10 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
                 (ref.watch(appSettingsProvider).value ?? AppSettings.defaults)
                     .releaseDates,
           ),
-          const SizedBox(height: 13),
+          if (entry.isUnlinkedAlbum)
+            _onlineMatch(entry)
+          else
+            const SizedBox(height: 13),
           if (entry.hasSeasonList)
             // The seasons set the status (Show & seasons › Show with seasons
             // (Haunted Hotel)): a row, then Rating.
@@ -408,9 +475,10 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
 /// the source has none, only the rated tracks are listed and a line says
 /// why; when it could not be loaded (Music › Album: track list couldn't
 /// load) the line says so over them, with Retry. An album
-/// without an online match is never looked up: it lists its own tracks
-/// (`Entry.tracks`, made in Music › Edit tracks) with their lengths and
-/// "Edit tracks", or says so with "Add tracks manually".
+/// with a list made by hand (`Entry.tracks`, Music › Edit tracks) shows that
+/// one, linked or not, with its lengths and "Edit tracks"; one that is not
+/// linked is never looked up and lists the tracks it has, or says so with
+/// "Add tracks manually".
 class _TrackList extends StatefulWidget {
   const _TrackList({
     required this.album,
@@ -460,7 +528,9 @@ class _TrackListState extends State<_TrackList> {
     ];
     final value = widget.trackList;
     final failed = value.hasError && !value.isLoading;
-    final own = !failed && (value.value?.unmatched ?? false);
+    final own = !failed && (value.value?.own ?? false);
+    // Rated tracks alone are no list: their places on the album are unknown.
+    final list = widget.album.hasOwnTracks;
     final full = own || failed ? null : value.value?.tracks;
     // The number, the track, its length and its stored rating.
     final List<(int?, TrackInfo, String?, Track?)> all;
@@ -468,8 +538,8 @@ class _TrackListState extends State<_TrackList> {
       all = [
         for (final (i, track) in stored.indexed)
           (
-            i + 1,
-            (id: track.id ?? '', title: track.title),
+            list ? i + 1 : null,
+            TrackInfo(id: track.id ?? '', title: track.title),
             track.length,
             track,
           ),
@@ -477,7 +547,12 @@ class _TrackListState extends State<_TrackList> {
     } else if (full == null) {
       all = [
         for (final track in rated)
-          (null, (id: track.id ?? '', title: track.title), null, track),
+          (
+            null,
+            TrackInfo(id: track.id ?? '', title: track.title),
+            null,
+            track,
+          ),
       ];
     } else {
       all = [
@@ -485,7 +560,7 @@ class _TrackListState extends State<_TrackList> {
           (i + 1, info, null, _ratingOf(info)),
       ];
     }
-    final numbered = own || full != null;
+    final numbered = own ? list : full != null;
     final collapsed =
         numbered && !_expanded && all.length > _TrackList.collapsedCount;
     final rows = collapsed ? all.sublist(0, _TrackList.collapsedCount) : all;
@@ -516,6 +591,8 @@ class _TrackListState extends State<_TrackList> {
           padding: EdgeInsets.zero,
           trailing: own && stored.isEmpty
               ? null
+              : own && list && rated.isEmpty
+              ? '${all.length} · added by hand'
               : numbered
               ? '${rated.length} of ${all.length} rated'
               : '${rated.length} rated',
@@ -599,7 +676,7 @@ class _TrackListState extends State<_TrackList> {
             kind: AppButtonKind.outline,
             onPressed: widget.onEdit,
           ),
-        ] else if (!numbered && !failed) ...[
+        ] else if (!numbered && !failed && !own) ...[
           const SizedBox(height: 8),
           Text(
             rated.isNotEmpty ? why : 'No tracks rated yet. $why',
@@ -607,7 +684,11 @@ class _TrackListState extends State<_TrackList> {
           ),
         ],
         if (collapsed || (own && stored.isNotEmpty))
-          Row(
+          // Side by side where they fit, else one above the other.
+          OverflowBar(
+            alignment: collapsed
+                ? MainAxisAlignment.spaceBetween
+                : MainAxisAlignment.end,
             children: [
               if (collapsed)
                 TextButton(
@@ -615,7 +696,6 @@ class _TrackListState extends State<_TrackList> {
                   style: link,
                   child: Text('Show all ${all.length} tracks'),
                 ),
-              const Spacer(),
               if (own)
                 TextButton(
                   onPressed: widget.onEdit,

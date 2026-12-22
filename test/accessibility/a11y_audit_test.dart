@@ -18,6 +18,9 @@ import 'package:library_app/dev/fake_covers.dart';
 import 'package:library_app/dev/fake_github_api.dart';
 import 'package:library_app/dev/fake_images.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
+import 'package:library_app/features/entry/entry_details_sheet.dart';
+import 'package:library_app/data/models/library.dart';
+import 'package:library_app/dev/fake_music.dart';
 import 'package:library_app/dev/long_lists.dart';
 import 'package:library_app/features/entry/new_entry_screen.dart';
 import 'package:library_app/features/entry/platform_picker_sheet.dart';
@@ -676,12 +679,12 @@ void main() {
           ...fakeLookupOverrides(),
           libraryRepositoryProvider.overrideWithValue(
             FixtureLibraryRepository(
-              loadJson: () async => encodeLibrary(loadFixture()),
+              loadJson: () async => encodeLibrary(loadLinkedFixture()),
             ),
           ),
           gitHubApiFactoryProvider.overrideWithValue(
             ({required token, required repository}) =>
-                FakeGitHubApi.demo(encodeLibrary(loadFixture())),
+                FakeGitHubApi.demo(encodeLibrary(loadLinkedFixture())),
           ),
         ],
       );
@@ -712,7 +715,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     final handle = tester.ensureSemantics();
-    final long = padForLongLists(loadFixture());
+    final long = padForLongLists(loadLinkedFixture());
     final container = ProviderContainer(
       overrides: [
         ...fakeLookupOverrides(),
@@ -802,6 +805,73 @@ void main() {
     failures.addAll(audit.failures);
   });
 
+  // The match Libri suggests for an album needs one of a compilation's
+  // tracks, which the fixture has not.
+  for (final (label, mode, scale) in [
+    ('dark', ThemeMode.dark, 1.0),
+    ('light', ThemeMode.light, 1.0),
+    ('dark x1.3', ThemeMode.dark, 1.3),
+  ]) {
+    testWidgets('audit an album match $label', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 780);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      final handle = tester.ensureSemantics();
+      final album = irishPubSongs(
+        coverFrom: 'repo:music/irish-pub-songs-various-artists.jpg',
+        ratings: const {'The Parting Glass': 9},
+      );
+      final container = ProviderContainer(
+        overrides: [
+          ...fakeLookupOverrides(),
+          libraryRepositoryProvider.overrideWithValue(
+            FixtureLibraryRepository(
+              loadJson: () async => encodeLibrary(Library(entries: [album])),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(displayPreferencesProvider.notifier).setThemeMode(mode);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const LibraryApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final audit = _Audit(tester, label);
+      await audit.step('an album match', () async {
+        unawaited(
+          showEntryDetailsSheet(
+            tester.element(find.byType(AppShell)),
+            album.id,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await audit.check('Entry › Details: album, possible match');
+        await audit.tapText('Review…');
+        await audit.check('Entry › Album match review');
+        await audit.tap(find.text('Keep my track list and ratings'));
+        await audit.check('Entry › Album match review (scrolled)');
+        await audit.tapText('Stop suggesting');
+        // The sheet was scrolled to the card's button.
+        Scrollable.of(tester.element(find.text('Not linked online.'))).position
+            .jumpTo(0);
+        await tester.pumpAndSettle();
+        await audit.check('Entry › Details: album, no suggestion');
+      });
+      handle.dispose();
+      report.addAll(audit.findings);
+      failures.addAll(audit.failures);
+    });
+  }
+
   // Your own covers need cover files in the library repo, which the fixture
   // has not: The Mummy shows one of its own, uploaded when the lookup had no
   // cover for it.
@@ -821,7 +891,7 @@ void main() {
       });
       final handle = tester.ensureSemantics();
       const mummyId = 'movies/the-mummy-1999';
-      final fixture = loadFixture();
+      final fixture = loadLinkedFixture();
       final library = fixture.copyWith(
         entries: [
           for (final entry in fixture.entries)

@@ -15,7 +15,7 @@ import '../../widgets/page_header.dart';
 import '../../widgets/section_heading.dart';
 import 'track_paste.dart';
 
-/// Opens Music › Edit tracks on [album], an album without an online match.
+/// Opens Music › Edit tracks on [album].
 Future<void> openTracksEditor(BuildContext context, Entry album) {
   return Navigator.of(context)
       .push<void>(MaterialPageRoute(builder: (_) => TracksEditorScreen(album)));
@@ -70,8 +70,9 @@ class _Row {
   }
 }
 
-/// Music › Edit tracks: an album's own track list, made by hand. Only an
-/// album without an online match has one. A row per track (the handle to
+/// Music › Edit tracks: an album's own track list, made by hand. An album
+/// without an online match has one, and one that was connected to its match
+/// may keep it. A row per track (the handle to
 /// drag it by, its number, a title, a length, a button to remove it), "+ Add
 /// track", and Paste a list, where every line becomes a track
 /// ([parseTrackList]). Save stores the rows that have a title, none when
@@ -272,8 +273,7 @@ class _TracksEditorScreenState extends ConsumerState<TracksEditorScreen> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
                       '${album.title}${artist == null ? '' : ' · $artist'}. '
-                      'This album has no online match, so the list is yours '
-                      'to keep.',
+                      '${album.source == null ? 'This album has no online match, so the list is yours to keep.' : 'This list is your own, so it shows instead of the online one.'}',
                       style: muted,
                     ),
                   ),
