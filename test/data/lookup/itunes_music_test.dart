@@ -277,6 +277,108 @@ void main() {
     });
   });
 
+  group('extended results in place of the standard ones', () {
+    Map<String, Object> by(Map<String, Object> row, int id, String name) => {
+      ...row,
+      'artistId': id,
+      'artistName': name,
+      'trackTimeMillis': 242000,
+    };
+
+    test('a song search: undated songs, as Apple dates a best-of\'s song by '
+        'its first recording, and the artists its words name', () async {
+      final music = apple(
+        (request) async => results([
+          by(song(1, 'Musik non stop'), 7, 'Kent'),
+          by(song(2, 'Kent'), 8, 'Someone Else'),
+        ]),
+      );
+      final page = await music.extendedPage(
+        const MusicRequest(
+          list: MusicSearch('musik kent'),
+          scope: MusicScope.songs,
+          catalog: MusicCatalog.extended,
+        ),
+      );
+      expect(page.matches.map((m) => m.source), [
+        'itunes:track:1',
+        'itunes:track:2',
+      ]);
+      expect(page.matches.first.released, isNull);
+      expect(page.matches.first.duration, const Duration(seconds: 242));
+      expect(page.total, 2);
+      expect(page.next, isNull);
+      expect(page.artists.map((a) => (a.source, a.name)), [
+        ('itunes:artist:7', 'Kent'),
+      ]);
+      expect(sent, hasLength(2), reason: 'the two stores, once each');
+
+      // Picked before its album was checked, it is dated by the album.
+      sent.clear();
+      final music2 = apple(
+        (request) async => results([album(10, 'Vapen & ammunition')]),
+      );
+      final full = await music2.details(page.matches.first);
+      expect(full.released, const Released(2002, 4, 15));
+      expect(sent.single.url.queryParameters['id'], '10');
+    });
+
+    test('an artist by id, one of the standard catalog by name', () async {
+      final music = apple(
+        (request) async => results([
+          by(song(1, 'Musik non stop'), 7, 'Kent'),
+          by(song(2, 'Duet'), 9, 'Kent Brockman'),
+        ]),
+      );
+      Future<MusicPage> songsOf(String source) => music.extendedPage(
+        MusicRequest(
+          list: MusicArtist(source: source, name: 'Kent'),
+          scope: MusicScope.songs,
+          catalog: MusicCatalog.extended,
+        ),
+      );
+      expect((await songsOf('itunes:artist:7')).matches, hasLength(2));
+      expect(sent.single.url.path, '/lookup');
+      expect(sent.single.url.queryParameters['id'], '7');
+      expect(sent.single.url.queryParameters['entity'], 'song');
+      sent.clear();
+      final named = await songsOf('deezer:artist:7');
+      expect(named.matches.single.title, 'Musik non stop');
+      expect(sent.first.url.queryParameters['term'], 'Kent');
+      expect(sent.first.url.queryParameters['attribute'], 'artistTerm');
+    });
+
+    test('albums are asked about together, what one store lacks from the '
+        'next', () async {
+      final music = apple(
+        (request) async => results(
+          request.url.queryParameters['country'] == 'SE'
+              ? [album(10, 'Isola')]
+              : [
+                  album(11, 'Musik non stop - Single'),
+                  album(12, 'Hits', artist: 'Various Artists'),
+                ],
+        ),
+      );
+      const dated = Released(2002, 4, 15);
+      expect(
+        await music.albumFacts([
+          for (var n = 10; n <= 13; n++) 'itunes:album:$n',
+        ]),
+        {
+          'itunes:album:10': (released: dated, recordType: 'album'),
+          'itunes:album:11': (released: dated, recordType: 'single'),
+          'itunes:album:12': (released: dated, recordType: 'compile'),
+          'itunes:album:13': (released: null, recordType: null),
+        },
+      );
+      expect(sent.map((r) => r.url.queryParameters['id']), [
+        '10,11,12,13',
+        '11,12,13',
+      ]);
+    });
+  });
+
   test('more covers: albums of that title by that artist, editions '
       'included, each with a cover', () async {
     final music = apple(

@@ -9,7 +9,9 @@ import 'fake_lookup.dart';
 /// mockup's "ghost" search: three artists, 412 albums and 2,960 songs (the
 /// mockup's rows first, generated ones after, so the paging has pages to
 /// ask), and Ghost's 38 records newest first. Any other search answers
-/// from [fakeCatalog], and its artists are the catalog's.
+/// from [fakeCatalog], and its artists are the catalog's. "the hills
+/// weeknd" is the mockup's song search with versions (New entry: song
+/// results, versions grouped, and the frames after it), standard and extended.
 
 /// The mockup's artists with their album counts, most fans first.
 const _ghostArtists = [
@@ -172,8 +174,180 @@ List<LookupMatch> _artistSongs(String name) {
   ];
 }
 
+/// The Weeknd's records in the "the hills weeknd" search, by a short name:
+/// (id, title, record type, date). The search names no date, as Deezer's
+/// does not; [fakeAlbumFacts] knows them.
+const _weekndRecords = {
+  'madness': (
+    'weeknd-madness',
+    'Beauty Behind the Madness',
+    'album',
+    Released(2015, 8, 28),
+  ),
+  'highlights': (
+    'weeknd-highlights',
+    'The Highlights',
+    'album',
+    Released(2021, 2, 5),
+  ),
+  'deluxe': (
+    'weeknd-highlights-deluxe',
+    'The Highlights (Deluxe)',
+    'album',
+    Released(2024, 2, 9),
+  ),
+  'remixes': (
+    'weeknd-hills-remixes',
+    'The Hills (Remixes)',
+    'single',
+    Released(2015, 10, 9),
+  ),
+  'hills': ('lana-hills', 'Hills', 'single', Released(2020)),
+  'nights': ('weeknd-nights', 'Night Drives', 'single', Released(2012)),
+};
+
+/// What [FakeLookupSource.albumFacts] answers, by album id.
+final fakeAlbumFacts = <String, AlbumFacts>{
+  for (final (id, _, type, released) in _weekndRecords.values)
+    for (final album in ['fake:album:$id', 'itunes:album:$id'])
+      album: (released: released, recordType: type),
+};
+
+/// A song hit on one of [_weekndRecords], undated as a search's are.
+LookupMatch _hit(
+  String title,
+  String record, {
+  String artist = 'The Weeknd',
+  String provider = 'fake',
+  int seconds = 242,
+}) {
+  final (id, album, _, _) = _weekndRecords[record]!;
+  return LookupMatch(
+    type: MediaType.music,
+    title: title,
+    source: '$provider:track:${slugify('$title $id')}',
+    creator: artist,
+    album: album,
+    albumSource: '$provider:album:$id',
+    duration: Duration(seconds: seconds),
+    coverUrl: 'fake://cover/square/fake:album:$id',
+  );
+}
+
+List<LookupMatch> _nightDrives(int count, {String provider = 'fake'}) => [
+  for (var n = 1; n <= count; n++)
+    _hit('Night Drive $n', 'nights', provider: provider),
+];
+
+/// "the hills weeknd": 24 songs, the best-of's copy of The Hills found
+/// before the original.
+List<LookupMatch> _hillsHits() => [
+  _hit('The Hills', 'highlights'),
+  _hit('The Hills', 'deluxe'),
+  _hit('The Hills', 'madness'),
+  _hit('The Hills (Remix)', 'remixes', artist: 'The Weeknd, Eminem'),
+  _hit("Can't Feel My Face", 'madness', seconds: 213),
+  _hit("Can't Feel My Face", 'highlights', seconds: 213),
+  _hit('Hills', 'hills', artist: 'Lana Del Rey'),
+  ..._nightDrives(20),
+];
+
+/// The Weeknd's 412 songs, dated and typed as an artist's list is, 180 on
+/// the first page.
+List<LookupMatch> _weekndSongs() => [
+  for (final hit in [
+    _hit('The Hills', 'madness'),
+    _hit("Can't Feel My Face", 'madness', seconds: 213),
+    ..._nightDrives(_weekndFirstPage - 2),
+    _hit('The Hills', 'highlights'),
+    _hit('The Hills', 'deluxe'),
+    _hit('The Hills (Remix)', 'remixes'),
+    ..._nightDrives(_weekndTotal - 3).skip(_weekndFirstPage - 2),
+  ])
+    hit.copyWith(
+      released: fakeAlbumFacts[hit.albumSource]!.released,
+      recordType: fakeAlbumFacts[hit.albumSource]!.recordType,
+    ),
+];
+
+const _weekndFirstPage = 180;
+const _weekndTotal = 412;
+
+/// The Weeknd's songs, or the "the hills…" song search: with "weeknd" typed
+/// all in one page, without it the original only on the second. Null for
+/// any other list.
+MusicPage? _hillsPage(MusicRequest request) {
+  if (request.scope != MusicScope.songs) return null;
+  final first = request.cursor == 0;
+  switch (request.list) {
+    case MusicArtist(name: 'The Weeknd'):
+      final songs = _weekndSongs();
+      return MusicPage(
+        matches: first
+            ? songs.take(_weekndFirstPage).toList()
+            : songs.skip(_weekndFirstPage).toList(),
+        total: _weekndTotal,
+        next: first ? _weekndFirstPage : null,
+      );
+    case MusicSearch(:final query) when query.toLowerCase() == 'the hills':
+      return first
+          ? MusicPage(
+              matches: _hillsHits().take(2).toList(),
+              total: 5,
+              next: musicPageSize,
+              artists: [_artist('The Weeknd', 87)],
+            )
+          : MusicPage(matches: _hillsHits().skip(2).take(3).toList(), total: 5);
+    case MusicSearch(:final query)
+        when query.toLowerCase().startsWith('the hills week'):
+      final hits = _hillsHits();
+      return MusicPage(
+        matches: hits,
+        total: hits.length,
+        artists: [_artist('The Weeknd', 87)],
+      );
+    default:
+      return null;
+  }
+}
+
+/// The second catalog's songs for "the hills weeknd" (18 of them) and for
+/// The Weeknd; null for any other list.
+MusicPage? fakeExtendedPage(MusicRequest request) {
+  if (request.scope != MusicScope.songs) return null;
+  final hits = [
+    _hit('The Hills', 'highlights', provider: 'itunes'),
+    _hit('The Hills', 'madness', provider: 'itunes'),
+    _hit(
+      'The Hills (Remix)',
+      'remixes',
+      artist: 'The Weeknd, Eminem',
+      provider: 'itunes',
+    ),
+    _hit('Often', 'madness', provider: 'itunes', seconds: 249),
+    ..._nightDrives(15, provider: 'itunes'),
+  ];
+  return switch (request.list) {
+    MusicArtist(name: 'The Weeknd') => MusicPage(
+      matches: hits,
+      total: hits.length,
+    ),
+    MusicSearch(:final query)
+        when query.toLowerCase().startsWith('the hills week') =>
+      MusicPage(
+        matches: hits,
+        total: hits.length,
+        artists: const [
+          ArtistHit(source: 'itunes:artist:479756766', name: 'The Weeknd'),
+        ],
+      ),
+    _ => null,
+  };
+}
+
 /// A music page of the fake.
 MusicPage fakeMusicPage(MusicRequest request, {int limit = musicPageSize}) {
+  if (_hillsPage(request) case final page?) return page;
   final cursor = request.cursor;
   final songs = request.scope == MusicScope.songs;
   MusicPage slice(

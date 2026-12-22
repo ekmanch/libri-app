@@ -7,6 +7,7 @@ import 'lookup_match.dart';
 import 'lookup_source.dart';
 import 'music_lookup.dart';
 import 'music_source.dart';
+import 'song_groups.dart';
 import 'text_clean.dart';
 import 'track_info.dart';
 
@@ -33,6 +34,9 @@ class ITunesMusicSource extends LookupSource
 
   /// How many rows one store is asked for.
   static const searchLimit = 50;
+
+  /// The most rows Apple gives for one request.
+  static const _mostRows = 200;
 
   @override
   String get id => ITunesBooks.id;
@@ -86,11 +90,20 @@ class ITunesMusicSource extends LookupSource
   /// Apple titles a single "Boss Bitch - Single" and an EP "… - EP".
   static final _recordNote = RegExp(r'\s+-\s+(Single|EP)$');
 
+  /// "single" of "Boss Bitch - Single"; a record by various artists is a
+  /// compilation.
+  static String _recordType(Map<String, Object?> item, String name) =>
+      switch (_recordNote.firstMatch(name)?.group(1)) {
+        'Single' => 'single',
+        'EP' => 'ep',
+        _ when stringAt(item, 'artistName') == 'Various Artists' => 'compile',
+        _ => 'album',
+      };
+
   static LookupMatch? _album(Map<String, Object?> item) {
     final id = item['collectionId'];
     final name = stringAt(item, 'collectionName');
     if (id is! num || name == null) return null;
-    final note = _recordNote.firstMatch(name)?.group(1);
     final artwork = stringAt(item, 'artworkUrl100');
     return LookupMatch(
       type: MediaType.music,
@@ -98,11 +111,7 @@ class ITunesMusicSource extends LookupSource
       source: '${ITunesBooks.id}:album:${id.toInt()}',
       creator: stringAt(item, 'artistName'),
       released: _released(item),
-      recordType: switch (note) {
-        'Single' => 'single',
-        'EP' => 'ep',
-        _ => 'album',
-      },
+      recordType: _recordType(item, name),
       tags: [?stringAt(item, 'primaryGenreName')],
       coverUrl: artwork == null
           ? null
@@ -113,22 +122,27 @@ class ITunesMusicSource extends LookupSource
     );
   }
 
-  static LookupMatch? _track(Map<String, Object?> item) {
+  /// A song's own date is its first recording's, on a best-of too; with
+  /// [dated] false it is left out, for the album's to be asked
+  /// ([albumFacts]).
+  static LookupMatch? _track(Map<String, Object?> item, {bool dated = true}) {
     final id = item['trackId'];
     final title = stringAt(item, 'trackName');
     if (id is! num || title == null) return null;
     final albumId = item['collectionId'];
+    final millis = item['trackTimeMillis'];
     final artwork = stringAt(item, 'artworkUrl100');
     return LookupMatch(
       type: MediaType.music,
       title: title,
       source: '${ITunesBooks.id}:track:${id.toInt()}',
       creator: stringAt(item, 'artistName'),
-      released: _released(item),
+      released: dated ? _released(item) : null,
       album: stringAt(item, 'collectionName')?.replaceFirst(_recordNote, ''),
       albumSource: albumId is num
           ? '${ITunesBooks.id}:album:${albumId.toInt()}'
           : null,
+      duration: millis is num ? Duration(milliseconds: millis.toInt()) : null,
       tags: [?stringAt(item, 'primaryGenreName')],
       coverUrl: artwork == null
           ? null
@@ -182,15 +196,55 @@ class ITunesMusicSource extends LookupSource
     return null;
   }
 
-  /// The search rows already carry the date and the genre.
+  /// The search rows already carry the genre, and the date but for a song
+  /// of the extended results picked before its album was checked.
   @override
-  Future<LookupMatch> details(LookupMatch match) async => match;
+  Future<LookupMatch> details(LookupMatch match) async => match.released != null
+      ? match
+      : match.copyWith(
+          released: await releaseDate(match.albumSource ?? match.source),
+        );
 
   @override
   Future<Released?> releaseDate(
     String source, {
     List<String> platforms = const [],
   }) async => (await _record(source))?.released;
+
+  /// Apple answers many ids in one request; what a store does not have the
+  /// next one is asked for.
+  @override
+  Future<Map<String, AlbumFacts>> albumFacts(List<String> albumSources) async {
+    final facts = <String, AlbumFacts>{};
+    for (final store in stores) {
+      final missing = [
+        for (final source in albumSources)
+          if (!facts.containsKey(source)) _parsed(source).$2,
+      ];
+      if (missing.isEmpty) break;
+      final items = await api.objects('/lookup', {
+        'id': missing.join(','),
+        'country': store,
+        'limit': '$_mostRows',
+      });
+      for (final item in items) {
+        if (!_isAlbum(item)) continue;
+        if (_album(item) case final album?) {
+          facts[album.source] = (
+            released: album.released,
+            recordType: album.recordType,
+          );
+        }
+      }
+    }
+    return {
+      for (final source in albumSources)
+        source: facts[source] ?? (released: null, recordType: null),
+    };
+  }
+
+  @override
+  int get factsAtOnce => 100;
 
   @override
   Future<String?> coverUrl(String source, {required MediaType type}) async =>
@@ -230,13 +284,19 @@ class ITunesMusicSource extends LookupSource
     ];
   }
 
-  /// [term] in every store, merged by id in the stores' order. A store that
-  /// fails after another answered is passed over; when none answered the
-  /// failure is thrown.
-  Future<List<LookupMatch>> _searchStores(String term, MusicScope scope) async {
+  /// Apple's rows for [term] in every store, each once in the stores'
+  /// order; [byArtist] matches the artist's name only. A store that fails
+  /// after another answered is passed over; when none answered the failure
+  /// is thrown.
+  Future<List<Map<String, Object?>>> _storeRows(
+    String term,
+    MusicScope scope, {
+    int limit = searchLimit,
+    bool byArtist = false,
+  }) async {
     final songs = scope == MusicScope.songs;
-    final seen = <String>{};
-    final out = <LookupMatch>[];
+    final seen = <num>{};
+    final out = <Map<String, Object?>>[];
     LookupException? failure;
     var answered = false;
     for (final store in stores) {
@@ -246,8 +306,9 @@ class ITunesMusicSource extends LookupSource
           'term': term,
           'media': 'music',
           'entity': songs ? 'song' : 'album',
+          if (byArtist) 'attribute': 'artistTerm',
           'country': store,
-          'limit': '$searchLimit',
+          'limit': '$limit',
         });
       } on LookupException catch (e) {
         failure = e;
@@ -260,14 +321,107 @@ class ITunesMusicSource extends LookupSource
       }
       answered = true;
       for (final item in items) {
-        final match = songs
-            ? (_isSong(item) ? _track(item) : null)
-            : (_isAlbum(item) ? _album(item) : null);
-        if (match != null && seen.add(match.source)) out.add(match);
+        if (!(songs ? _isSong(item) : _isAlbum(item))) continue;
+        final id = item[songs ? 'trackId' : 'collectionId'];
+        if (id is num && seen.add(id)) out.add(item);
       }
     }
     if (!answered && failure != null) throw failure;
     return out;
+  }
+
+  Future<List<LookupMatch>> _searchStores(
+    String term,
+    MusicScope scope,
+  ) async => [
+    for (final row in await _storeRows(term, scope))
+      ?(scope == MusicScope.songs ? _track(row) : _album(row)),
+  ];
+
+  /// The id of an artist: "itunes:artist:479756766".
+  static const _artistPrefix = '${ITunesBooks.id}:artist:';
+
+  /// The artists a search names: those of its rows with every word of their
+  /// name in it, the ones with the most rows first. Apple's rows carry the
+  /// artist, so nothing more is asked; it has no photo of them here.
+  static List<ArtistHit> _namedArtists(
+    List<Map<String, Object?>> rows,
+    String query,
+  ) {
+    final typed = titleWords(query);
+    final found = <int, ({String name, int rows})>{};
+    for (final row in rows) {
+      final id = row['artistId'];
+      final name = stringAt(row, 'artistName');
+      if (id is! num || name == null) continue;
+      final words = titleWords(name);
+      if (words.isEmpty || !words.every(typed.contains)) continue;
+      found[id.toInt()] = (
+        name: name,
+        rows: (found[id.toInt()]?.rows ?? 0) + 1,
+      );
+    }
+    final ranked = [...found.entries.indexed]
+      ..sort((a, b) {
+        final byRows = b.$2.value.rows.compareTo(a.$2.value.rows);
+        return byRows != 0 ? byRows : a.$1.compareTo(b.$1);
+      });
+    return [
+      for (final (_, entry) in ranked.take(matchingArtists))
+        ArtistHit(source: '$_artistPrefix${entry.key}', name: entry.value.name),
+    ];
+  }
+
+  /// An artist's rows: by Apple's id, else (an artist of the standard
+  /// results) by name, those by that artist only.
+  Future<List<Map<String, Object?>>> _artistRows(
+    MusicArtist artist,
+    MusicScope scope,
+  ) async {
+    final songs = scope == MusicScope.songs;
+    if (artist.source.startsWith(_artistPrefix)) {
+      return [
+        for (final row in await _lookup(
+          artist.source.substring(_artistPrefix.length),
+          entity: songs ? 'song' : 'album',
+        ))
+          if (songs ? _isSong(row) : _isAlbum(row)) row,
+      ];
+    }
+    return [
+      for (final row in await _storeRows(
+        artist.name,
+        scope,
+        limit: _mostRows,
+        byArtist: true,
+      ))
+        if (stringAt(row, 'artistName') case final name?
+            when sameTitle(mainArtist(name), artist.name))
+          row,
+    ];
+  }
+
+  @override
+  Future<MusicPage> extendedPage(MusicRequest request) async {
+    final scope = request.scope;
+    final (rows, artists) = switch (request.list) {
+      MusicSearch(:final query) => await _storeRows(
+        query.trim(),
+        scope,
+      ).then((rows) => (rows, _namedArtists(rows, query))),
+      final MusicArtist artist => (
+        await _artistRows(artist, scope),
+        const <ArtistHit>[],
+      ),
+    };
+    final matches = [
+      for (final row in rows)
+        ?(scope == MusicScope.songs ? _track(row, dated: false) : _album(row)),
+    ];
+    if (request.list is MusicArtist && scope == MusicScope.albums) {
+      matches.sort((a, b) => compareReleased(b.released, a.released));
+    }
+    return MusicPage(matches: matches, total: matches.length, artists: artists);
   }
 
   @override

@@ -474,6 +474,7 @@ class FakeLookupSource extends LookupSource
       MusicArtist(:final source) => source,
     };
     await _call('music:${request.scope.name}:$list:${request.cursor}');
+    if (request.cursor > 0) await holdMorePages?.future;
     return fakeMusicPage(request, limit: limit);
   }
 
@@ -519,6 +520,43 @@ class FakeLookupSource extends LookupSource
       ];
     }
     return const [];
+  }
+
+  /// The second catalog's songs in place of the standard ones (New entry:
+  /// extended results): the mockup's for "the hills weeknd", else what
+  /// [extendedSearch] finds.
+  @override
+  Future<MusicPage> extendedPage(MusicRequest request) async {
+    if (fakeExtendedPage(request) case final page?) {
+      await _call('extended:${request.scope.name}:the hills');
+      return page;
+    }
+    final query = switch (request.list) {
+      MusicSearch(:final query) => query,
+      MusicArtist(:final name) => name,
+    };
+    final matches = await extendedSearch(query, request.scope);
+    return MusicPage(matches: matches, total: matches.length);
+  }
+
+  /// Holds [albumFacts] back until completed: songs whose releases are still
+  /// being checked.
+  Completer<void>? holdFacts;
+
+  /// Holds the later pages of the music lookup back until completed: an
+  /// artist's songs still loading, a song's versions still looked for.
+  Completer<void>? holdMorePages;
+
+  @override
+  Future<Map<String, AlbumFacts>> albumFacts(List<String> albumSources) async {
+    await _call('facts:${albumSources.join(',')}');
+    await holdFacts?.future;
+    return {
+      for (final source in albumSources)
+        source:
+            fakeAlbumFacts[source] ??
+            (released: releasedBySource[source], recordType: null),
+    };
   }
 
   /// Two more covers of any album but those in [noCovers].

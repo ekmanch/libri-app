@@ -12,12 +12,19 @@ abstract interface class TrackSource {
 }
 
 /// The second music catalog, asked only on demand (Add / edit entry ›
-/// Extended search: more results; Pick a cover: more covers found). Apple
+/// Extended search: more results; New entry: extended results; Pick a
+/// cover: more covers found). Apple
 /// Music implements it; so does the fake.
 abstract interface class ExtendedMusicSource {
   /// Every album or song the catalog finds for [query], in its own order.
   /// Throws [LookupException].
   Future<List<LookupMatch>> extendedSearch(String query, MusicScope scope);
+
+  /// A list of the extended results (New entry: extended results), whole in
+  /// one page: a search with the artists it names, or an artist's albums or
+  /// songs. An artist of the standard catalog is found by name. Throws
+  /// [LookupException].
+  Future<MusicPage> extendedPage(MusicRequest request);
 
   /// Albums titled [title] (by [creator] when known), each with a cover,
   /// for Pick a cover. Throws [LookupException].
