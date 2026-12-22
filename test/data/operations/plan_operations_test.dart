@@ -70,6 +70,59 @@ void main() {
     expect(result.entryById(mummy.id), isNotNull);
   });
 
+  group('RestorePlanItem', () {
+    PlanItem item(String entry) => PlanItem(entry: entry);
+    final removed = PlanItem(
+      entry: 'b',
+      done: true,
+      repeat: true,
+      note: 'With popcorn',
+      when: PlanWhen(from: DateTime(2026, 12, 5), to: DateTime(2026, 12, 6)),
+    );
+    final library = sampleLibrary().copyWith(
+      plans: [
+        Plan(id: 'p', name: 'P', items: [item('a'), removed, item('c')]),
+      ],
+    );
+    List<String> order(List<PlanItem> items) => [
+      for (final i in items) i.entry,
+    ];
+
+    test('puts the item back where it was, with its fields', () {
+      final without = const RemovePlanItem('p', 'b').apply(library);
+      expect(order(without.plans.single.items), ['a', 'c']);
+      expect(RestorePlanItem('p', removed, after: 'a').apply(without), library);
+    });
+
+    test('an item that was first goes back first', () {
+      final without = const RemovePlanItem('p', 'a').apply(library);
+      final back = RestorePlanItem('p', item('a')).apply(without);
+      expect(back, library);
+    });
+
+    test('goes last when the item before it is gone meanwhile', () {
+      final without = const RemovePlanItem(
+        'p',
+        'a',
+      ).apply(const RemovePlanItem('p', 'b').apply(library));
+      final back = RestorePlanItem('p', removed, after: 'a').apply(without);
+      expect(order(back.plans.single.items), ['c', 'b']);
+    });
+
+    test('an entry added again gets its old item in place', () {
+      final again = SetPlanItem(
+        'p',
+        item('b'),
+      ).apply(const RemovePlanItem('p', 'b').apply(library));
+      final back = RestorePlanItem('p', removed, after: 'a').apply(again);
+      expect(back.plans.single.items, [item('a'), item('c'), removed]);
+    });
+
+    test('a plan that is gone changes nothing', () {
+      expect(RestorePlanItem('nope', removed).apply(library), library);
+    });
+  });
+
   test('AddTag adds under a category and ignores duplicates', () {
     final library = sampleLibrary();
     final added = const AddTag('cozy', [TagCategory.mood]).apply(library);
@@ -143,6 +196,10 @@ void main() {
     expect(
       RemovePlanItem(halloweenPlan.id, mummy.id).summary(library),
       'Remove The Mummy from Halloween 2026',
+    );
+    expect(
+      RestorePlanItem(halloweenPlan.id, item).summary(library),
+      'Put The Mummy back in Halloween 2026',
     );
     expect(
       const SetPlanStarted('christmas-2026', true).summary(library),

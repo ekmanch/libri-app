@@ -177,6 +177,49 @@ class RemovePlanItem extends LibraryOperation {
       'Remove ${_entryTitle(before, entryId)} from ${_planTitle(before, planId)}';
 }
 
+/// Puts an item taken out of a plan back where it was (the Undo of a
+/// removal): right after the item of the entry [after], first with none, and
+/// last when that item is gone meanwhile. If the entry is in the plan again,
+/// its item is replaced in place. The desktop's `RestorePlanItem`; keep the
+/// two the same.
+@JsonSerializable()
+class RestorePlanItem extends LibraryOperation {
+  const RestorePlanItem(this.planId, this.item, {this.after});
+
+  factory RestorePlanItem.fromJson(Map<String, Object?> json) =>
+      _$RestorePlanItemFromJson(json);
+
+  Map<String, Object?> toJson() => _$RestorePlanItemToJson(this);
+
+  final String planId;
+  final PlanItem item;
+
+  /// The entry id of the item it stood after; null when it was the first.
+  final String? after;
+
+  @override
+  Library apply(Library library) {
+    final plan = library.planById(planId);
+    if (plan == null) return library;
+    final items = [...plan.items];
+    final index = items.indexWhere((i) => i.entry == item.entry);
+    if (index >= 0) {
+      items[index] = item;
+    } else if (after == null) {
+      items.insert(0, item);
+    } else {
+      final before = items.indexWhere((i) => i.entry == after);
+      items.insert(before < 0 ? items.length : before + 1, item);
+    }
+    return _replacePlan(library, plan.copyWith(items: items));
+  }
+
+  @override
+  String summary(Library before) =>
+      'Put ${_entryTitle(before, item.entry)} back in '
+      '${_planTitle(before, planId)}';
+}
+
 /// Turns a plan's Started switch on or off (Plans › Edit plan). The app also
 /// turns it on when the plan's first date arrives.
 @JsonSerializable()

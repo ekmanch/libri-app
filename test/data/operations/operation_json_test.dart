@@ -37,6 +37,12 @@ void main() {
       PlanItem(entry: dirt.id, done: true, note: 'Loud'),
     ),
     RemovePlanItem(halloweenPlan.id, mummy.id),
+    RestorePlanItem(halloweenPlan.id, halloweenPlan.items.single),
+    RestorePlanItem(
+      halloweenPlan.id,
+      halloweenPlan.items.single,
+      after: dirt.id,
+    ),
     SetPlanStarted(halloweenPlan.id, true),
     const AddTag('grunge', [TagCategory.musicGenre]),
     const SetTagCategories('grunge', [

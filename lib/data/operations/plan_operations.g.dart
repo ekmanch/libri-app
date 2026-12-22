@@ -42,6 +42,20 @@ RemovePlanItem _$RemovePlanItemFromJson(Map<String, dynamic> json) =>
 Map<String, dynamic> _$RemovePlanItemToJson(RemovePlanItem instance) =>
     <String, dynamic>{'planId': instance.planId, 'entryId': instance.entryId};
 
+RestorePlanItem _$RestorePlanItemFromJson(Map<String, dynamic> json) =>
+    RestorePlanItem(
+      json['planId'] as String,
+      PlanItem.fromJson(json['item'] as Map<String, dynamic>),
+      after: json['after'] as String?,
+    );
+
+Map<String, dynamic> _$RestorePlanItemToJson(RestorePlanItem instance) =>
+    <String, dynamic>{
+      'planId': instance.planId,
+      'item': instance.item.toJson(),
+      'after': instance.after,
+    };
+
 SetPlanStarted _$SetPlanStartedFromJson(Map<String, dynamic> json) =>
     SetPlanStarted(json['planId'] as String, json['started'] as bool);
 
