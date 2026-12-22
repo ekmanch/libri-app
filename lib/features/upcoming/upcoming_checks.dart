@@ -7,6 +7,7 @@ import '../../data/lookup/iso_languages.dart';
 import '../../data/lookup/lookup_providers.dart';
 import '../../data/lookup/season_check.dart';
 import '../../data/models/app_settings.dart';
+import '../../data/models/season.dart';
 import '../../data/operations/settings_operations.dart';
 import '../../data/repository/library_repository.dart';
 import '../../data/upcoming/not_interested.dart';
@@ -127,7 +128,7 @@ class UpcomingChecks {
       parts: await scheduler.series?.upcoming.read() ?? const [],
       releases: await scheduler.creators?.releases.read() ?? const [],
       comingParts: await _ref.read(comingPartsProvider.future),
-      today: DateTime.now(),
+      today: seasonClock(),
     );
     if (stale.isNotEmpty) {
       await repository.applySettings(ForgetNotInterested(stale));

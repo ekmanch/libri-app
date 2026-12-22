@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/library_providers.dart';
 import '../../data/models/app_settings.dart';
 import '../../data/models/follow_kind.dart';
+import '../../data/models/season.dart';
 import '../../data/operations/settings_operations.dart';
 import '../../data/upcoming/check_control.dart';
 import '../../data/upcoming/upcoming_scheduler.dart';
@@ -197,7 +198,7 @@ class _LastCheckedRow extends StatelessWidget {
     final colors = LibraryColors.of(context);
     final value = progress.running
         ? 'Checking ${progress.done} of ${progress.total}…'
-        : lastCheckedLabel(schedule, now: DateTime.now());
+        : lastCheckedLabel(schedule, now: seasonClock());
     return Container(
       constraints: const BoxConstraints(minHeight: 52),
       padding: const EdgeInsets.symmetric(vertical: 6),

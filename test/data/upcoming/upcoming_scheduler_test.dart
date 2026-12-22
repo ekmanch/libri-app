@@ -137,6 +137,15 @@ void main() {
   Iterable<String> asked(String prefix) =>
       fake.calls.where((c) => c.startsWith(prefix));
 
+  test('without a clock of its own it reads the app clock', () async {
+    addTearDown(() => seasonClock = DateTime.now);
+    final s = UpcomingScheduler(store: schedule);
+    // Set after the scheduler is built, as a test or a walk may.
+    seasonClock = () => DateTime(2020, 2, 3, 9);
+    await run(s, everything: true);
+    expect((await schedule.read()).lastChecked, DateTime(2020, 2, 3, 9));
+  });
+
   test('shares are stable and seven; a missed week means all of them', () {
     expect(
       UpcomingScheduler.shareOf('books/it'),

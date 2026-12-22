@@ -10,6 +10,7 @@ import '../models/entry.dart';
 import '../models/entry_status.dart';
 import '../models/follow_kind.dart';
 import '../models/library.dart';
+import '../models/season.dart';
 import '../net/network_kind.dart';
 import '../operations/library_operation.dart';
 import '../storage/json_file.dart';
@@ -167,7 +168,7 @@ class UpcomingScheduler {
     required this.store,
     this.network = const FixedNetworkKind(),
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  }) : _now = now ?? (() => seasonClock());
 
   final SeasonCheck? seasons;
   final ReleaseCheck? releases;
