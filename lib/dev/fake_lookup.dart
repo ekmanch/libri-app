@@ -54,6 +54,8 @@ class FakeLookupSource extends LookupSource
     this.searchExtras,
     this.noCovers = const {'gatto'},
     this.noMatches = const {},
+    this.titled,
+    this.tracksBySource = const {},
   });
 
   /// The titles, as slugs, [coverChoices] has no cover for: a title the
@@ -64,6 +66,14 @@ class FakeLookupSource extends LookupSource
   /// Titles, in lower case, that [match] finds nothing for: an album
   /// without an online match (Music › Album without an online match).
   final Set<String> noMatches;
+
+  /// The albums [albumsTitled] answers, whatever is asked; null for the
+  /// built-in ones ([fakeTitledAlbums]).
+  final List<TitledAlbum>? titled;
+
+  /// Track lists [albumTracks] answers, by album source, ahead of the
+  /// built-in ones.
+  final Map<String, List<TrackInfo>> tracksBySource;
 
   /// Titles [search] finds besides the catalog's, for the franchise check
   /// (a show named after a followed series of movies); null for the
@@ -399,7 +409,18 @@ class FakeLookupSource extends LookupSource
   @override
   Future<List<TrackInfo>> albumTracks(String albumSource) async {
     await _call('tracks:$albumSource');
-    return _trackListsBySource[albumSource] ?? const [];
+    return tracksBySource[albumSource] ??
+        fakeCompilationTracks(albumSource) ??
+        _trackListsBySource[albumSource] ??
+        const [];
+  }
+
+  /// The mockup's compilations alone ([fakeTitledAlbums]), so no album of
+  /// the fixture is suggested a match.
+  @override
+  Future<List<TitledAlbum>> albumsTitled(String title, {String? artist}) async {
+    await _call('titled:$title:${artist ?? ''}');
+    return titled ?? fakeTitledAlbums(title);
   }
 
   // Followed creators (Settings › Upcoming releases).
@@ -596,35 +617,35 @@ class FakeLookupSource extends LookupSource
 /// Track lists for the catalog's Dirt and for the fixture's Dirt and Dark
 /// Side of the Moon (matched on the device as `fake:<slug>`).
 const _dirt = [
-  (id: 'deezer:track:1016550', title: 'Them Bones'),
-  (id: 'deezer:track:1016551', title: 'Dam That River'),
-  (id: 'deezer:track:1016552', title: 'Rain When I Die'),
-  (id: 'deezer:track:1016553', title: 'Down in a Hole'),
-  (id: 'deezer:track:1016554', title: 'Sickman'),
-  (id: 'deezer:track:1016555', title: 'Rooster'),
-  (id: 'deezer:track:1016556', title: 'Junkhead'),
-  (id: 'deezer:track:1016557', title: 'Dirt'),
-  (id: 'deezer:track:1016558', title: 'God Smack'),
-  (id: 'deezer:track:1016559', title: 'Iron Gland'),
-  (id: 'deezer:track:1016560', title: 'Hate to Feel'),
-  (id: 'deezer:track:1016561', title: 'Angry Chair'),
-  (id: 'deezer:track:1016562', title: 'Would?'),
+  TrackInfo(id: 'deezer:track:1016550', title: 'Them Bones'),
+  TrackInfo(id: 'deezer:track:1016551', title: 'Dam That River'),
+  TrackInfo(id: 'deezer:track:1016552', title: 'Rain When I Die'),
+  TrackInfo(id: 'deezer:track:1016553', title: 'Down in a Hole'),
+  TrackInfo(id: 'deezer:track:1016554', title: 'Sickman'),
+  TrackInfo(id: 'deezer:track:1016555', title: 'Rooster'),
+  TrackInfo(id: 'deezer:track:1016556', title: 'Junkhead'),
+  TrackInfo(id: 'deezer:track:1016557', title: 'Dirt'),
+  TrackInfo(id: 'deezer:track:1016558', title: 'God Smack'),
+  TrackInfo(id: 'deezer:track:1016559', title: 'Iron Gland'),
+  TrackInfo(id: 'deezer:track:1016560', title: 'Hate to Feel'),
+  TrackInfo(id: 'deezer:track:1016561', title: 'Angry Chair'),
+  TrackInfo(id: 'deezer:track:1016562', title: 'Would?'),
 ];
 
 const _trackListsBySource = <String, List<TrackInfo>>{
   'fake:dirt': _dirt,
   'deezer:album:91627': _dirt,
   'fake:the-dark-side-of-the-moon': [
-    (id: 'deezer:track:3133701', title: 'Speak to Me'),
-    (id: 'deezer:track:3133702', title: 'Breathe (In the Air)'),
-    (id: 'deezer:track:3133703', title: 'On the Run'),
-    (id: 'deezer:track:3133704', title: 'Time'),
-    (id: 'deezer:track:3133705', title: 'The Great Gig in the Sky'),
-    (id: 'deezer:track:3133706', title: 'Money'),
-    (id: 'deezer:track:3133707', title: 'Us and Them'),
-    (id: 'deezer:track:3133708', title: 'Any Colour You Like'),
-    (id: 'deezer:track:3133709', title: 'Brain Damage'),
-    (id: 'deezer:track:3133710', title: 'Eclipse'),
+    TrackInfo(id: 'deezer:track:3133701', title: 'Speak to Me'),
+    TrackInfo(id: 'deezer:track:3133702', title: 'Breathe (In the Air)'),
+    TrackInfo(id: 'deezer:track:3133703', title: 'On the Run'),
+    TrackInfo(id: 'deezer:track:3133704', title: 'Time'),
+    TrackInfo(id: 'deezer:track:3133705', title: 'The Great Gig in the Sky'),
+    TrackInfo(id: 'deezer:track:3133706', title: 'Money'),
+    TrackInfo(id: 'deezer:track:3133707', title: 'Us and Them'),
+    TrackInfo(id: 'deezer:track:3133708', title: 'Any Colour You Like'),
+    TrackInfo(id: 'deezer:track:3133709', title: 'Brain Damage'),
+    TrackInfo(id: 'deezer:track:3133710', title: 'Eclipse'),
   ],
 };
 

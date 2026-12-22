@@ -7,6 +7,7 @@ import 'package:library_app/data/lookup/deezer_source.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
 import 'package:library_app/data/lookup/music_lookup.dart';
+import 'package:library_app/data/lookup/track_info.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/follow_kind.dart';
@@ -188,20 +189,68 @@ void main() {
       return json({
         'data': [
           {'id': 1016550, 'title': 'Them Bones'},
-          {'id': 1016551, 'title': 'Rooster'},
+          {
+            'id': 1016551,
+            'title': 'Rooster',
+            'artist': {'id': 1, 'name': 'Alice in Chains'},
+          },
           {'title': 'no id'},
         ],
         'total': 2,
       });
     });
-    expect(await deezer.albumTracks('deezer:album:91627'), [
-      (id: 'deezer:track:1016550', title: 'Them Bones'),
-      (id: 'deezer:track:1016551', title: 'Rooster'),
+    expect(await deezer.albumTracks('deezer:album:91627'), const [
+      TrackInfo(id: 'deezer:track:1016550', title: 'Them Bones'),
+      TrackInfo(
+        id: 'deezer:track:1016551',
+        title: 'Rooster',
+        artist: 'Alice in Chains',
+      ),
     ]);
     expect(
       deezer.albumTracks('deezer:track:1'),
       throwsA(isA<LookupException>()),
     );
+  });
+
+  test('albumsTitled asks the album query and the plain search, with the '
+      'track counts', () async {
+    final deezer = source(
+      (request) async => json({
+        'data': [dirtAlbum],
+        'total': 1,
+      }),
+    );
+    final found = await deezer.albumsTitled('Dirt', artist: 'Alice in Chains');
+    expect(
+      [for (final hit in found) (hit.album.source, hit.tracks)],
+      [('deezer:album:91627', 13), ('deezer:album:91627', 13)],
+    );
+    expect(sent.map((r) => r.url.queryParameters['q']), [
+      'artist:"Alice in Chains" album:"Dirt"',
+      'Alice in Chains Dirt',
+    ]);
+  });
+
+  test('albumsTitled reads a few pages for a compilation', () async {
+    final deezer = source(
+      (request) async => json({
+        'data': [
+          for (var i = 0; i < 100; i++) {...dirtAlbum, 'id': i + 1},
+        ],
+        'total': 900,
+        'next':
+            'https://api.deezer.com/search/album?index='
+            '${int.parse(request.url.queryParameters['index'] ?? '0') + 100}',
+      }),
+    );
+    await deezer.albumsTitled('Irish Pub Songs');
+    expect(sent.map((r) => r.url.queryParameters['q']), [
+      'album:"Irish Pub Songs"',
+      'Irish Pub Songs',
+      'Irish Pub Songs',
+      'Irish Pub Songs',
+    ]);
   });
 
   test(

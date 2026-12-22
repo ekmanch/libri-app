@@ -112,6 +112,12 @@ class _Music extends _Stub implements MusicSource {
   final asked = <MusicRequest>[];
 
   @override
+  Future<List<TitledAlbum>> albumsTitled(
+    String title, {
+    String? artist,
+  }) async => const [];
+
+  @override
   Future<MusicPage> musicPage(
     MusicRequest request, {
     int limit = musicPageSize,

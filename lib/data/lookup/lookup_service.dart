@@ -232,7 +232,8 @@ class LookupService {
     );
   }
 
-  MusicSource? get _music {
+  /// The standard music catalog, or null when none is set up.
+  MusicSource? get standardMusic {
     for (final source in sourcesFor(MediaType.music)) {
       if (source is MusicSource) return source as MusicSource;
     }
@@ -251,7 +252,7 @@ class LookupService {
   Future<MusicPage> musicPage(MusicRequest request) async {
     if (_musicCache[request] case final page?) return page;
     final asked = switch (request.catalog) {
-      MusicCatalog.standard => _music?.musicPage(request),
+      MusicCatalog.standard => standardMusic?.musicPage(request),
       MusicCatalog.extended => _extendedMusic?.extendedPage(request),
     };
     if (asked == null) {

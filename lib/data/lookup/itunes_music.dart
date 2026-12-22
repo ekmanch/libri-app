@@ -280,7 +280,11 @@ class ITunesMusicSource extends LookupSource
       for (final (_, item) in ordered)
         if (item['trackId'] case final num trackId)
           if (stringAt(item, 'trackName') case final title?)
-            (id: '${ITunesBooks.id}:track:${trackId.toInt()}', title: title),
+            TrackInfo(
+              id: '${ITunesBooks.id}:track:${trackId.toInt()}',
+              title: title,
+              artist: stringAt(item, 'artistName'),
+            ),
     ];
   }
 

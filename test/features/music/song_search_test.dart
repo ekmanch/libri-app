@@ -12,9 +12,9 @@ void main() {
   final music = fixture.entriesOfType(MediaType.music);
   Entry album(String title) => music.firstWhere((e) => e.title == title);
   const darkSide = <TrackInfo>[
-    (id: 'deezer:track:1', title: 'Speak to Me'),
-    (id: 'deezer:track:4', title: 'Time'),
-    (id: 'deezer:track:7', title: 'Us and Them'),
+    TrackInfo(id: 'deezer:track:1', title: 'Speak to Me'),
+    TrackInfo(id: 'deezer:track:4', title: 'Time'),
+    TrackInfo(id: 'deezer:track:7', title: 'Us and Them'),
   ];
   List<String> rows(String q, {List<TrackInfo>? Function(Entry)? fetched}) => [
     for (final song in songsMatching(
@@ -45,7 +45,7 @@ void main() {
 
   test('a rated track the fetched list lacks comes after it', () {
     final items = tracksOf(album('The Dark Side of the Moon'), const [
-      (id: 'deezer:track:4', title: 'Time'),
+      TrackInfo(id: 'deezer:track:4', title: 'Time'),
     ]);
     expect(items.map((s) => s.title), ['Time', 'Us and Them']);
     expect(items.map((s) => s.rating), [10, 9]);

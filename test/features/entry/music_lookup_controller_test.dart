@@ -98,6 +98,12 @@ class _Scripted extends LookupSource
   Future<List<TrackInfo>> albumTracks(String albumSource) async => const [];
 
   @override
+  Future<List<TitledAlbum>> albumsTitled(
+    String title, {
+    String? artist,
+  }) async => const [];
+
+  @override
   Future<String?> artistPhotoUrl(String name) async => null;
 }
 

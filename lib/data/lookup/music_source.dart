@@ -11,6 +11,9 @@ abstract interface class TrackSource {
   Future<List<TrackInfo>> albumTracks(String albumSource);
 }
 
+/// An album found by its title, with how many tracks the catalog says it has.
+typedef TitledAlbum = ({LookupMatch album, int? tracks});
+
 /// The second music catalog, asked only on demand (Add / edit entry ›
 /// Extended search: more results; New entry: extended results; Pick a
 /// cover: more covers found). Apple
@@ -44,6 +47,12 @@ abstract interface class MusicSource implements TrackSource {
   /// artist of exactly that name. "Various Artists" and "Unknown artist"
   /// never have one.
   Future<String?> artistPhotoUrl(String name);
+
+  /// The albums the catalog lists under [title], by [artist] or, with none,
+  /// by many (a compilation): what a suggestion is picked from
+  /// (`album_match.dart`). Albums of other titles may be among them. Throws
+  /// [LookupException].
+  Future<List<TitledAlbum>> albumsTitled(String title, {String? artist});
 
   /// One page of a music list (Add / edit entry › Music search): up to
   /// [limit] matches from [MusicRequest.cursor] on, where the next page

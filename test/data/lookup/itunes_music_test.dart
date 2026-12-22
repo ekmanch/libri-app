@@ -9,6 +9,7 @@ import 'package:library_app/data/lookup/itunes_music.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_service.dart';
 import 'package:library_app/data/lookup/music_lookup.dart';
+import 'package:library_app/data/lookup/track_info.dart';
 import 'package:library_app/data/lookup/open_library_source.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/released.dart';
@@ -181,9 +182,9 @@ void main() {
       );
       final tracks = await music.albumTracks('itunes:album:10');
       expect(tracks, [
-        (id: 'itunes:track:1', title: 'Sundance Kid'),
-        (id: 'itunes:track:2', title: 'Dom andra'),
-        (id: 'itunes:track:3', title: 'Pärlor'),
+        TrackInfo(id: 'itunes:track:1', title: 'Sundance Kid', artist: 'Kent'),
+        TrackInfo(id: 'itunes:track:2', title: 'Dom andra', artist: 'Kent'),
+        TrackInfo(id: 'itunes:track:3', title: 'Pärlor', artist: 'Kent'),
       ]);
       expect(sent.single.url.queryParameters, {
         'id': '10',

@@ -1,8 +1,14 @@
 import '../data/lookup/lookup_match.dart';
 import '../data/lookup/music_lookup.dart';
+import '../data/lookup/music_source.dart';
+import '../data/lookup/track_info.dart';
+import '../data/models/entry.dart';
 import '../data/models/entry_id.dart';
+import '../data/models/entry_kind.dart';
+import '../data/models/entry_status.dart';
 import '../data/models/media_type.dart';
 import '../data/models/released.dart';
+import '../data/models/track.dart';
 import 'fake_lookup.dart';
 
 /// The music lookup of the fake (Add / edit entry › Music search), with the
@@ -345,6 +351,107 @@ MusicPage? fakeExtendedPage(MusicRequest request) {
   };
 }
 
+/// The compilations the fake suggests as an album's online match
+/// (`album_match.dart`), the desktop's: Irish Pub Songs as the owner of
+/// [irishPubSongs] has it but for two songs and one spelling, and another
+/// album of the same name. The year, the id and the tracks.
+const _compilations = <(int, String, List<String>)>[
+  (
+    1999,
+    'fake:album:irish-pub-songs',
+    [
+      'The Irish Rover',
+      'Whiskey in the Jar',
+      'The Wild Rover',
+      "Dirty Ol' Town",
+      'Molly Malone',
+      'The Fields of Athenry',
+      'The Black Velvet Band',
+      'Danny Boy',
+      'The Leaving of Liverpool',
+      "Finnegan's Wake",
+      'Seven Drunken Nights',
+      'The Rocky Road to Dublin',
+      'Galway Bay',
+      "I'll Tell Me Ma",
+      'Star of the County Down',
+      "Whiskey, You're the Devil",
+    ],
+  ),
+  (
+    2012,
+    'fake:album:irish-pub-songs-2012',
+    ['The Foggy Dew', 'Carrickfergus', 'The Irish Rover', 'Raglan Road'],
+  ),
+];
+
+/// The mockup's example (Entry › Album match review) as its owner saved it:
+/// a compilation of 1999 with 16 tracks entered by hand and no online
+/// match. The first of [_compilations] is its match. Dev and tests only; it
+/// is not in the fixture.
+Entry irishPubSongs({Map<String, int> ratings = const {}, String? coverFrom}) =>
+    Entry(
+      id: 'music/irish-pub-songs-various-artists',
+      type: MediaType.music,
+      kind: EntryKind.album,
+      title: 'Irish Pub Songs',
+      creator: 'Various Artists',
+      released: const Released(1999),
+      status: EntryStatus.done,
+      added: DateTime(2026, 12),
+      coverFrom: coverFrom,
+      tracks: [
+        for (final (i, title) in const [
+          'The Irish Rover',
+          'Whiskey in the Jar',
+          'The Wild Rover',
+          'Dirty Old Town',
+          'Molly Malone',
+          'The Fields of Athenry',
+          'Black Velvet Band',
+          'Danny Boy',
+          'The Leaving of Liverpool',
+          "Finnegan's Wake",
+          'Seven Drunken Nights',
+          'The Rocky Road to Dublin',
+          'Galway Bay',
+          "I'll Tell Me Ma",
+          'The Holy Ground',
+          'The Parting Glass',
+        ].indexed)
+          Track(n: i + 1, title: title, rating: ratings[title]),
+      ],
+    );
+
+LookupMatch _compilation(int year, String id) => LookupMatch(
+  type: MediaType.music,
+  title: 'Irish Pub Songs',
+  source: id,
+  creator: 'Various Artists',
+  released: Released(year),
+  recordType: 'compilation',
+  coverUrl: 'fake://cover/square/$id',
+);
+
+/// The compilations titled [title].
+List<TitledAlbum> fakeTitledAlbums(String title) => [
+  if (title.toLowerCase() == 'irish pub songs')
+    for (final (year, id, tracks) in _compilations)
+      (album: _compilation(year, id), tracks: tracks.length),
+];
+
+/// The track list of the compilation with the id [source], or null.
+List<TrackInfo>? fakeCompilationTracks(String source) {
+  for (final (_, id, tracks) in _compilations) {
+    if (id != source) continue;
+    return [
+      for (final (i, title) in tracks.indexed)
+        TrackInfo(id: 'fake:track:${slugify(id)}:${i + 1}', title: title),
+    ];
+  }
+  return null;
+}
+
 /// A music page of the fake.
 MusicPage fakeMusicPage(MusicRequest request, {int limit = musicPageSize}) {
   if (_hillsPage(request) case final page?) return page;
@@ -384,6 +491,11 @@ MusicPage fakeMusicPage(MusicRequest request, {int limit = musicPageSize}) {
                 ]
               : const [],
         );
+      }
+      if (!songs && q.contains('irish pub songs')) {
+        return slice([
+          for (final (year, id, _) in _compilations) _compilation(year, id),
+        ]);
       }
       final music = fakeCatalog.where((m) => m.type == MediaType.music);
       final names = <String>{

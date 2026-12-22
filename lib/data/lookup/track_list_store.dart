@@ -62,10 +62,7 @@ class FileTrackListStore implements TrackListStore {
       }
       return [
         for (final item in json['tracks'] as List<Object?>? ?? const [])
-          if (item is Map<String, Object?> &&
-              item['id'] is String &&
-              item['title'] is String)
-            (id: item['id'] as String, title: item['title'] as String),
+          ?TrackInfo.fromJson(item),
       ];
     } on Object {
       return null;
@@ -79,9 +76,7 @@ class FileTrackListStore implements TrackListStore {
         '${_encoder.convert({
           'source': albumSource,
           'fetched': DateTime.now().toUtc().toIso8601String(),
-          'tracks': [
-            for (final t in tracks) {'id': t.id, 'title': t.title},
-          ],
+          'tracks': [for (final t in tracks) t.toJson()],
         })}\n',
       );
 

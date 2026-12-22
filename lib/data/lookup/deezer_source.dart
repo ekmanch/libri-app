@@ -280,7 +280,54 @@ class DeezerSource extends HttpLookupSource
       for (final item in items)
         if (item['id'] case final num trackId)
           if (stringAt(item, 'title') case final title?)
-            (id: 'deezer:track:${trackId.toInt()}', title: title),
+            TrackInfo(
+              id: 'deezer:track:${trackId.toInt()}',
+              title: title,
+              artist: _artistName(item),
+            ),
+    ];
+  }
+
+  /// How many albums a page of a title's search holds, and how many pages
+  /// of it are read for a compilation ([albumsTitled]).
+  static const _titledPage = 100;
+  static const _titledPages = 3;
+
+  /// Deezer's own album query is strict: it finds few of the copies of a
+  /// compilation, or none for an accent typed as a plain letter. So the
+  /// plain search is read too, a few pages of it for a compilation, whose
+  /// title brings hundreds of others.
+  @override
+  Future<List<TitledAlbum>> albumsTitled(String title, {String? artist}) async {
+    final hits = await _list('/search/album', {
+      'q': _albumQuery(title, artist),
+      'limit': '$_titledPage',
+    });
+    final plain = artist == null ? title : '$artist $title';
+    final pages = artist == null ? _titledPages : 1;
+    var cursor = 0;
+    for (var read = 0; read < pages; read++) {
+      final page = await _page(
+        '/search/album',
+        plain,
+        cursor: cursor,
+        limit: _titledPage,
+      );
+      hits.addAll(page.items);
+      final next = page.next;
+      if (next == null) break;
+      cursor = next;
+    }
+    return [
+      for (final item in hits)
+        if (_album(item) case final album?)
+          (
+            album: album,
+            tracks: switch (item['nb_tracks']) {
+              final num count when count > 0 => count.toInt(),
+              _ => null,
+            },
+          ),
     ];
   }
 
