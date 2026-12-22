@@ -16,7 +16,8 @@ import 'package:library_app/features/first_run/first_run_flow.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/main.dart';
 
-// Run on the Linux dev target: flutter test integration_test -d linux
+// Run on the Linux dev target:
+//   tool/test_headless.sh integration_test/app_test.dart
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 

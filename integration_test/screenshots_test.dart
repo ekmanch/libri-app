@@ -3,7 +3,7 @@
 // window is the phone's 360 x 780 dp (Galaxy S25), so a capture is
 // 720 x 1560 px. Run on the Linux dev target:
 //
-//   flutter test integration_test/screenshots_test.dart -d linux
+//   tool/test_headless.sh integration_test/screenshots_test.dart
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';

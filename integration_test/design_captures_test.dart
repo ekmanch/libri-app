@@ -5,7 +5,7 @@
 // at the phone's 1080 x 2340 px (360 x 780 dp at 3x), like the device
 // captures there. Fixture data and fakes only. Run on the Linux dev target:
 //
-//   flutter test integration_test/design_captures_test.dart -d linux
+//   tool/test_headless.sh integration_test/design_captures_test.dart
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

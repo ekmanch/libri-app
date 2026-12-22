@@ -5,7 +5,7 @@
 // is recorded and the walk goes on, so one broken screen does not hide the
 // rest; the failures are printed at the end and the test then fails.
 //
-//   flutter test integration_test/sizes_test.dart -d linux
+//   tool/test_headless.sh integration_test/sizes_test.dart
 import 'dart:io';
 import 'dart:ui' as ui;
 
