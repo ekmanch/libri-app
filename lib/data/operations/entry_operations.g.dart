@@ -116,13 +116,22 @@ Map<String, dynamic> _$SetTracksToJson(SetTracks instance) => <String, dynamic>{
   'tracks': instance.tracks.map((e) => e.toJson()).toList(),
 };
 
-SetSource _$SetSourceFromJson(Map<String, dynamic> json) =>
-    SetSource(json['entryId'] as String, json['source'] as String);
+ConnectAlbum _$ConnectAlbumFromJson(Map<String, dynamic> json) => ConnectAlbum(
+  json['entryId'] as String,
+  json['source'] as String,
+  keepCover: json['keepCover'] as bool? ?? true,
+  tracks: (json['tracks'] as List<dynamic>?)
+      ?.map((e) => Track.fromJson(e as Map<String, dynamic>))
+      .toList(),
+);
 
-Map<String, dynamic> _$SetSourceToJson(SetSource instance) => <String, dynamic>{
-  'entryId': instance.entryId,
-  'source': instance.source,
-};
+Map<String, dynamic> _$ConnectAlbumToJson(ConnectAlbum instance) =>
+    <String, dynamic>{
+      'entryId': instance.entryId,
+      'source': instance.source,
+      'keepCover': instance.keepCover,
+      'tracks': instance.tracks?.map((e) => e.toJson()).toList(),
+    };
 
 RateTrack _$RateTrackFromJson(Map<String, dynamic> json) => RateTrack(
   json['entryId'] as String,

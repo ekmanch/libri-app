@@ -141,7 +141,7 @@ class _MusicTypeBodyState extends ConsumerState<MusicTypeBody> {
           continue;
         }
         final value = list.hasError ? null : list.value;
-        if (value != null && !value.unmatched) lists[album.id] = value.tracks;
+        if (value != null && !value.own) lists[album.id] = value.tracks;
       }
       songItems = songsMatching(found, q, fetched: (a) => lists[a.id]);
     }

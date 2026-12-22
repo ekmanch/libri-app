@@ -6,6 +6,7 @@ import '../../dev/demo_states.dart';
 import '../../dev/fake_lookup.dart';
 import '../library_providers.dart';
 import '../storage/json_file.dart';
+import 'album_match_service.dart';
 import 'anilist_source.dart';
 import 'arm_ids.dart';
 import 'anime_chain_store.dart';
@@ -45,6 +46,7 @@ import '../models/entry.dart';
 import '../models/entry_status.dart';
 import '../models/season.dart';
 import '../models/season_split.dart';
+import '../models/track.dart';
 import '../net/network_kind.dart';
 import '../upcoming/creator_check.dart';
 import '../upcoming/creator_lookup.dart';
@@ -296,9 +298,41 @@ final foundReleasesProvider = FutureProvider<List<FoundRelease>>(
 final trackListServiceProvider = Provider<TrackListService>(
   (ref) => TrackListService(
     lookups: ref.watch(lookupServiceProvider),
-    resolver: ref.watch(artworkResolverProvider),
     store: FileTrackListStore(ref.watch(appCacheDirectoryProvider)),
   ),
+);
+
+/// Finds the online match an album may have and remembers it in
+/// `album_matches.json` under the app cache folder. The fake overrides keep
+/// it in memory.
+final albumMatchServiceProvider = Provider<AlbumMatchService>(
+  (ref) => AlbumMatchService(
+    lookups: ref.watch(lookupServiceProvider),
+    cache: _cacheFile(ref, 'album_matches.json'),
+  ),
+);
+
+/// The match to suggest for the album entry `entryId` (Entry › Details:
+/// album, possible match), looked for quietly while its details are open;
+/// null when there is none, when the album is linked and when its
+/// suggestions are stopped.
+final albumSuggestionProvider = FutureProvider.autoDispose
+    .family<FoundMatch?, String>((ref, entryId) async {
+      final album = ref.watch(
+        libraryProvider.select((l) => _matchKey(l.value?.entryById(entryId))),
+      );
+      final matches = await ref.watch(onlineMatchesProvider.future);
+      if (album == null) return null;
+      return ref.watch(albumMatchServiceProvider).suggest(album, matches);
+    }, retry: (_, _) => null);
+
+/// The fields the suggestion depends on: not the status or the ratings.
+Entry? _matchKey(Entry? entry) => _albumKey(entry)?.copyWith(
+  status: EntryStatus.want,
+  tracks: [
+    for (final track in entry?.tracks ?? const <Track>[])
+      track.copyWith(rating: null),
+  ],
 );
 
 /// The track list of the album entry [entryId]: null when none could be
@@ -539,4 +573,6 @@ Entry? _albumKey(Entry? entry) => entry == null
         source: entry.source,
         kind: entry.kind,
         album: entry.album,
+        // Only that it is a list made by hand: that list is not fetched.
+        tracks: entry.hasOwnTracks ? const [Track(title: '', n: 1)] : null,
       );

@@ -41,6 +41,12 @@ class _Stub extends LookupSource implements MusicSource {
   var mostInFlight = 0;
 
   @override
+  Future<List<TitledAlbum>> albumsTitled(
+    String title, {
+    String? artist,
+  }) async => const [];
+
+  @override
   Future<MusicPage> musicPage(
     MusicRequest request, {
     int limit = musicPageSize,
@@ -570,68 +576,70 @@ void main() {
     expect(images.cachedFile(stale), isNull);
   });
 
-  test('the match keeper writes an album\u2019s match into its source, once, '
-      'and never over a pick', () async {
-    stub.covers['Dirt'] = 'https://e.test/dirt.jpg';
-    stub.covers['Heat'] = 'https://e.test/heat.jpg';
+  group('an album without a source', () {
     final album = entry(
       'music/dirt',
       type: MediaType.music,
       title: 'Dirt',
       kind: EntryKind.album,
     );
-    final movie = entry('movies/heat', title: 'Heat');
-    var library = Library(entries: [album, movie]);
-    final applied = <String>[];
-    final r = resolver();
-    final keeper = MatchKeeper(
-      resolver: r,
-      library: () => library,
-      apply: (operation) async {
-        applied.add(operation.summary(library));
-        library = operation.apply(library);
-      },
-    );
-    // Found as the cover is: the album's match is kept, the movie's is not.
-    await r.coverUrl(album);
-    await r.coverUrl(movie);
-    await pumpEventQueue();
-    expect(applied, ['Keep the online match of Dirt']);
-    final kept = library.entryById(album.id)!;
-    expect(kept.source, 'stub:Dirt');
-    // The record follows the entry: the cover is known without asking.
-    final asks = stub.asks.length;
-    expect(r.cachedCoverUrl(kept), 'https://e.test/dirt.jpg');
-    expect(await r.coverUrl(kept), 'https://e.test/dirt.jpg');
-    expect(stub.asks.length, asks);
 
-    // A match on record from an earlier session goes in when the library
-    // loads; one the owner picked meanwhile stays.
-    final other = entry(
-      'music/jar',
-      type: MediaType.music,
-      title: 'Jar',
-      kind: EntryKind.album,
-    );
-    stub.covers['Jar'] = 'https://e.test/jar.jpg';
-    keeper.stop();
-    await r.coverUrl(other);
-    await pumpEventQueue();
-    library = Library(
-      entries: [
-        kept,
-        other.copyWith(source: 'deezer:album:7'),
-      ],
-    );
-    final again = MatchKeeper(
-      resolver: r,
-      library: () => library,
-      apply: (operation) async => library = operation.apply(library),
-    );
-    await again.keepKnown(Library(entries: [kept, other]));
-    expect(library.entryById(other.id)!.source, 'deezer:album:7');
-    library = Library(entries: [kept, other]);
-    await again.keepKnown(library);
-    expect(library.entryById(other.id)!.source, 'stub:Jar');
+    test('is never matched: no cover, no id, no question asked', () async {
+      stub.covers['Dirt'] = 'https://e.test/dirt.jpg';
+      final r = resolver();
+      expect(await r.coverUrl(album), isNull);
+      expect(await r.matchedSource(album), isNull);
+      expect(await r.ownCoverUrl(album), isNull);
+      expect(r.isSettled(album), isTrue);
+      expect(stub.asks, isEmpty);
+      // A song still finds its album's cover.
+      final song = entry(
+        'music/would',
+        type: MediaType.music,
+        title: 'Would?',
+        kind: EntryKind.song,
+      ).copyWith(album: 'Dirt');
+      expect(await r.coverUrl(song), 'https://e.test/dirt.jpg');
+    });
+
+    test('keeps the cover picked for it, and only that', () async {
+      stub.covers['Dirt'] = 'https://e.test/dirt.jpg';
+      stub.bySource['itunes:album:9'] = 'https://e.test/picked.jpg';
+      final r = resolver();
+      final picked = album.copyWith(coverFrom: 'itunes:album:9');
+      expect(await r.coverUrl(picked), 'https://e.test/picked.jpg');
+      expect(r.cachedSource(picked), isNull);
+      final gone = album.copyWith(coverFrom: 'itunes:album:10');
+      expect(await r.coverUrl(gone), isNull);
+      expect(stub.asks.where((ask) => ask.startsWith('match')), isEmpty);
+    });
+
+    test('drops the match an earlier version remembered', () async {
+      final dir = await Directory.systemTemp.createTemp('artwork');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = JsonFile(File('${dir.path}/artwork.json'));
+      await file.write({
+        'version': 2,
+        'entries': {
+          album.id: {
+            'key': ArtworkResolver.keyFor(album),
+            'url': 'https://e.test/dirt.jpg',
+            'source': 'deezer:album:1',
+            'resolved': now.toIso8601String(),
+          },
+        },
+      });
+      final r = ArtworkResolver(
+        lookups: LookupService([stub]),
+        cache: file,
+        now: () => now,
+        writeDelay: Duration.zero,
+      );
+      await r.load();
+      expect(r.cachedCoverUrl(album), isNull);
+      expect(r.cachedSource(album), isNull);
+      expect(await r.coverUrl(album), isNull);
+      await r.flush();
+    });
   });
 }

@@ -18,7 +18,9 @@ import '../storage/json_file.dart';
 /// library repo, see `artist_photos.dart`). An entry with
 /// a `source` asks that provider for its cover; one without is matched by
 /// title, year and creator (a song by its album), on the device only, so
-/// `library.json` never changes. A record is dropped when the entry's
+/// `library.json` never changes. An album is not matched: it has the cover
+/// picked for it (`cover_from`) or none until the owner connects it to its
+/// online match (DESIGN.md 10c). A record is dropped when the entry's
 /// title, year, creator or source changed. A miss is tried again after
 /// [missRetry], or after [missRetryUpcoming] while the title is not out
 /// yet; being offline, rate limited or not set up is not recorded.
@@ -118,6 +120,14 @@ class ArtworkResolver {
       _markDirty();
       return null;
     }
+    // Matched by an earlier build (before 2026-12-22): the match, and a
+    // cover that may be the match's, are not the album's.
+    if (entry.isUnlinkedAlbum &&
+        (entry.coverFrom == null || record.source != null)) {
+      _entries.remove(entry.id);
+      _markDirty();
+      return null;
+    }
     return record;
   }
 
@@ -131,7 +141,14 @@ class ArtworkResolver {
   /// Whether what the entry shows is on record: a cover, or a miss. False
   /// for an entry never looked up, or whose lookup did not work out.
   bool isSettled(Entry entry) =>
-      isRepoCover(entry.coverFrom) || _recordOf(entry) != null;
+      isRepoCover(entry.coverFrom) ||
+      _hasNoCover(entry) ||
+      _recordOf(entry) != null;
+
+  /// An album without a `source` and without a cover of its own shows its
+  /// placeholder; nothing is looked up for it.
+  static bool _hasNoCover(Entry entry) =>
+      entry.isUnlinkedAlbum && entry.coverFrom == null;
 
   /// Why the last lookup of the entry gave no answer, when it did not.
   LookupFailure? failureOf(Entry entry) => _failures[entry.id];
@@ -143,28 +160,12 @@ class ArtworkResolver {
   /// The lookup id the entry was matched to on the device, when known.
   String? cachedSource(Entry entry) => _recordOf(entry)?.source;
 
-  /// Told when an entry without a `source` is matched (the match keeper
-  /// writes an album's into the library).
-  void Function(Entry entry, String source)? onMatched;
-
-  /// The entry's match is in its `source` now ([after] is the entry with
-  /// it): its record follows, so the cover found is not looked for again.
-  void matchKept(Entry after) {
-    final record = _entries[after.id];
-    if (record == null) return;
-    _entries[after.id] = _Record(
-      key: keyFor(after),
-      url: record.url,
-      resolved: record.resolved,
-    );
-    _markDirty();
-  }
-
   /// The lookup id of an entry without a `source`: the one its cover was
-  /// matched to, looking it up when needed (the track list of an album).
-  /// Throws [LookupException] when the lookup gave no answer, so being
+  /// matched to, looking it up when needed (a show's episodes). Null for an
+  /// album, which is never matched on its own. Throws [LookupException] when the lookup gave no answer, so being
   /// offline is told from a miss.
   Future<String?> matchedSource(Entry entry) async {
+    if (entry.isUnlinkedAlbum) return null;
     await load();
     final record = _recordOf(entry);
     if (record != null) return record.source;
@@ -186,6 +187,7 @@ class ArtworkResolver {
   Future<String?> _lookedUpCoverUrl(Entry entry) async {
     await load();
     final record = _recordOf(entry);
+    if (_hasNoCover(entry)) return null;
     if (record != null) {
       if (record.url != null) return record.url;
       if (_now().difference(record.resolved) < _missRetryOf(entry)) {
@@ -265,7 +267,6 @@ class ArtworkResolver {
       resolved: _now(),
     );
     _markDirty();
-    if (source != null && entry.source == null) onMatched?.call(entry, source);
     return url;
   }
 
@@ -297,6 +298,7 @@ class ArtworkResolver {
       if (provider == null) return (null, null);
       return (await provider.coverUrl(source, type: entry.type), null);
     }
+    if (entry.isUnlinkedAlbum) return (null, null);
     final isSong =
         entry.type == MediaType.music && entry.kind == EntryKind.song;
     final title = isSong ? (entry.album ?? entry.title) : entry.title;

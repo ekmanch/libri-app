@@ -4,17 +4,18 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:library_app/data/images/artwork_resolver.dart';
 import 'package:library_app/data/lookup/itunes_books.dart';
 import 'package:library_app/data/lookup/itunes_music.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_service.dart';
+import 'package:library_app/data/lookup/track_info.dart';
 import 'package:library_app/data/lookup/track_list_service.dart';
 import 'package:library_app/data/lookup/track_list_store.dart';
 import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/entry_kind.dart';
+import 'package:library_app/data/models/track.dart';
 import 'package:library_app/dev/fake_lookup.dart';
 
 Entry album(String id, {String? title, String? source}) => Entry(
@@ -32,11 +33,8 @@ void main() {
   late FakeLookupSource fake;
   late TrackListStore store;
 
-  TrackListService service() => TrackListService(
-    lookups: LookupService([fake]),
-    resolver: ArtworkResolver(lookups: LookupService([fake])),
-    store: store,
-  );
+  TrackListService service() =>
+      TrackListService(lookups: LookupService([fake]), store: store);
 
   setUp(() {
     fake = FakeLookupSource();
@@ -55,10 +53,10 @@ void main() {
       final first = await s.load(dirt);
       expect(first!.fromCache, isFalse);
       expect(first.tracks.length, 13);
-      expect(first.tracks.first, (
-        id: 'deezer:track:1016550',
-        title: 'Them Bones',
-      ));
+      expect(
+        first.tracks.first,
+        const TrackInfo(id: 'deezer:track:1016550', title: 'Them Bones'),
+      );
       final again = await s.load(dirt);
       expect(again!.fromCache, isTrue);
       expect(fake.calls.where((c) => c.startsWith('tracks:')).length, 1);
@@ -92,48 +90,54 @@ void main() {
     );
     // The fake answers for every id, so the catalog stands before it.
     final lookups = LookupService([apple, fake]);
-    final s = TrackListService(
-      lookups: lookups,
-      resolver: ArtworkResolver(lookups: lookups),
-      store: store,
-    );
+    final s = TrackListService(lookups: lookups, store: store);
     final list = await s.load(
       album('music/vapen', title: 'Vapen', source: 'itunes:album:10'),
     );
-    expect(list!.tracks, [(id: 'itunes:track:1', title: 'Sundance Kid')]);
+    expect(list!.tracks, const [
+      TrackInfo(id: 'itunes:track:1', title: 'Sundance Kid'),
+    ]);
     expect(fake.calls.where((c) => c.startsWith('tracks:')), isEmpty);
   });
 
-  test('an album without a source goes through the device match', () async {
-    final s = service();
-    final list = await s.load(
+  test('an album without a source is not looked up: its tracks are its '
+      'own', () async {
+    final list = await service().load(
       album('music/dirt-alice-in-chains', title: 'Dirt'),
     );
-    expect(list!.tracks.length, 13);
-    expect(fake.calls, ['match:Dirt:music', 'tracks:fake:dirt']);
+    expect(list!.own, isTrue);
+    expect(fake.calls, isEmpty);
+  });
+
+  test('a list made by hand wins on a linked album, rated tracks alone do '
+      'not', () async {
+    final dirt = album('music/d', title: 'Dirt', source: 'deezer:album:91627');
+    final own = await service().load(
+      dirt.copyWith(tracks: const [Track(n: 1, title: 'Them Bones')]),
+    );
+    expect(own!.own, isTrue);
+    expect(fake.calls, isEmpty);
+    final fetched = await service().load(
+      dirt.copyWith(tracks: const [Track(title: 'Them Bones', rating: 9)]),
+    );
+    expect(fetched!.own, isFalse);
+    expect(fetched.tracks.length, 13);
   });
 
   test('no list at the source is null; offline is an error', () async {
     final s = service();
-    expect(await s.load(album('music/x', title: 'Nothing Here')), isNull);
+    expect(
+      await s.load(
+        album('music/x', title: 'Nothing Here', source: 'fake:nothing-here'),
+      ),
+      isNull,
+    );
     fake = FakeLookupSource(failure: LookupFailure.offline);
     expect(
       service().load(
         album('music/d', title: 'Dirt', source: 'deezer:album:91627'),
       ),
       throwsA(isA<LookupException>()),
-    );
-    // Without a source the match itself fails offline; still an error,
-    // not a miss.
-    expect(
-      service().load(album('music/dirt-alice-in-chains', title: 'Dirt')),
-      throwsA(
-        isA<LookupException>().having(
-          (e) => e.failure,
-          'failure',
-          LookupFailure.offline,
-        ),
-      ),
     );
   });
 
@@ -144,7 +148,11 @@ void main() {
       title: 'Dirt',
       source: 'deezer:album:91627',
     );
-    final dark = album('music/dark', title: 'The Dark Side of the Moon');
+    final dark = album(
+      'music/dark',
+      title: 'The Dark Side of the Moon',
+      source: 'fake:the-dark-side-of-the-moon',
+    );
     await s.load(dirt);
     await s.load(dark);
     await s.prune([dirt]);
@@ -157,17 +165,25 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final files = FileTrackListStore(dir);
     await files.write('deezer:album:91627', const [
-      (id: 'deezer:track:1', title: 'Them Bones'),
+      TrackInfo(
+        id: 'deezer:track:1',
+        title: 'Them Bones',
+        artist: 'Alice in Chains',
+      ),
     ]);
     expect(
       FileTrackListStore.fileNameFor('deezer:album:91627'),
       'deezer-album-91627.json',
     );
-    expect(await files.read('deezer:album:91627'), [
-      (id: 'deezer:track:1', title: 'Them Bones'),
+    expect(await files.read('deezer:album:91627'), const [
+      TrackInfo(
+        id: 'deezer:track:1',
+        title: 'Them Bones',
+        artist: 'Alice in Chains',
+      ),
     ]);
     expect(await files.read('deezer:album:2'), isNull);
-    await files.write('fake:dirt', const [(id: 't', title: 'Dirt')]);
+    await files.write('fake:dirt', const [TrackInfo(id: 't', title: 'Dirt')]);
     await files.prune({'fake:dirt'});
     expect(await files.read('deezer:album:91627'), isNull);
     expect(await files.read('fake:dirt'), isNotNull);

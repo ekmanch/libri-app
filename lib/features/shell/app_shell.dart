@@ -103,7 +103,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Covers and photos of entries that are gone get cleaned up once per
     // session, a little after the library loads.
     ref.listenManual(artworkPrunerProvider, (_, _) {});
-    ref.listenManual(matchKeeperProvider, (_, _) {});
     ref.listenManual(artistPhotoFetchProvider, (_, _) {});
     ref.listenManual(animeCoverCheckProvider, (_, _) {});
     ref.listenManual(largeCoverFetchProvider, (_, _) {});

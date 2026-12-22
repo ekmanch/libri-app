@@ -104,7 +104,6 @@ Future<Widget> bootstrap(
       initialRecentChangesProvider.overrideWithValue(changed),
       if (api != null) gitHubApiFactoryProvider.overrideWithValue(api),
       artworkPrunerProvider.overrideWith(startArtworkPruner),
-      matchKeeperProvider.overrideWith(startMatchKeeper),
       artistPhotoFetchProvider.overrideWith(startArtistPhotoFetch),
       animeCoverCheckProvider.overrideWith(startAnimeCoverCheck),
       // Not for the generated entries, which no source knows.

@@ -443,8 +443,7 @@ class DeleteEntry extends LibraryOperation {
   String summary(Library before) => 'Delete ${_title(before, entryId)}';
 }
 
-/// Replaces an album's own track list, made by hand for an album without an
-/// online match (Music › Edit tracks): the tracks in order, numbered from 1
+/// Replaces an album's own track list, made by hand (Music › Edit tracks): the tracks in order, numbered from 1
 /// here, each with the rating it carries. An empty list stores none.
 @JsonSerializable()
 class SetTracks extends LibraryOperation {
@@ -483,27 +482,78 @@ class SetTracks extends LibraryOperation {
       : 'Edit the tracks of ${_title(before, entryId)}';
 }
 
-/// Keeps the online match found for an entry that had none, so every device
-/// reads the same one: `source` is set only while it is null, and a match the
-/// owner picked meanwhile stays.
+/// Links an album to the online match the owner confirmed (Entry › Album
+/// match review: Connect), the only operation that writes the `source` of
+/// an entry already in the library outside its form. An album that got a
+/// link meanwhile, on another device, keeps that one.
+///
+/// [keepCover] leaves the cover the album has (one of the owner's own files
+/// is then marked as kept, `cover_keep_mine`); without it the cover is the
+/// match's own. [tracks] null leaves the track list as it is; else it takes
+/// its place: the rated tracks, moved to the match's.
 @JsonSerializable()
-class SetSource extends LibraryOperation {
-  const SetSource(this.entryId, this.source);
+class ConnectAlbum extends LibraryOperation {
+  const ConnectAlbum(
+    this.entryId,
+    this.source, {
+    this.keepCover = true,
+    this.tracks,
+  });
 
-  factory SetSource.fromJson(Map<String, Object?> json) =>
-      _$SetSourceFromJson(json);
+  factory ConnectAlbum.fromJson(Map<String, Object?> json) =>
+      _$ConnectAlbumFromJson(json);
 
-  Map<String, Object?> toJson() => _$SetSourceToJson(this);
+  Map<String, Object?> toJson() => _$ConnectAlbumToJson(this);
+
+  final String entryId;
+  final String source;
+  final bool keepCover;
+  final List<Track>? tracks;
+
+  @override
+  Library apply(Library library) {
+    for (final track in tracks ?? const <Track>[]) {
+      final rating = track.rating;
+      if (rating != null && (rating < 1 || rating > 10)) {
+        throw ArgumentError.value(rating, 'rating', 'must be 1 to 10');
+      }
+    }
+    final entry = library.entryById(entryId);
+    if (entry == null || entry.source != null) return library;
+    var connected = entry.copyWith(source: source);
+    if (!keepCover) {
+      connected = connected.copyWith(coverFrom: null, coverKeepMine: null);
+    } else if (isRepoCover(entry.coverFrom)) {
+      connected = connected.copyWith(coverKeepMine: true);
+    }
+    if (tracks case final tracks?) {
+      connected = connected.copyWith(tracks: tracks.isEmpty ? null : tracks);
+    }
+    return _replaceEntry(library, connected);
+  }
+
+  @override
+  String summary(Library before) =>
+      'Connect ${_title(before, entryId)} to its online match';
+}
+
+/// The match an earlier version linked an album to by itself (before
+/// 2026-12-22, DESIGN.md 10c), still waiting in its queue. It is read so the
+/// changes queued around it are not lost, and does nothing: only the owner
+/// links an album now.
+class RetiredSetSource extends LibraryOperation {
+  const RetiredSetSource(this.entryId, this.source);
+
+  factory RetiredSetSource.fromJson(Map<String, Object?> json) =>
+      RetiredSetSource(json['entryId'] as String, json['source'] as String);
+
+  Map<String, Object?> toJson() => {'entryId': entryId, 'source': source};
 
   final String entryId;
   final String source;
 
   @override
-  Library apply(Library library) {
-    final entry = library.entryById(entryId);
-    if (entry == null || entry.source != null) return library;
-    return _replaceEntry(library, entry.copyWith(source: source));
-  }
+  Library apply(Library library) => library;
 
   @override
   String summary(Library before) =>
@@ -553,10 +603,9 @@ class RateTrack extends LibraryOperation {
       'Rate ${track.title} on ${_title(before, entryId)} ${track.rating} of 10';
 }
 
-/// Removes a track's rating. A rated track of an album with an online match
-/// goes with it, since only rated tracks are stored there, and with none left
-/// the `tracks` field is dropped; a track of the album's own list (with `n`)
-/// stays, unrated.
+/// Removes a track's rating. A track stored only for its rating goes with
+/// it, and with none left the `tracks` field is dropped; a track of the
+/// album's own list (with `n`) stays, unrated.
 @JsonSerializable()
 class ClearTrackRating extends LibraryOperation {
   const ClearTrackRating(this.entryId, {this.trackId, this.title})

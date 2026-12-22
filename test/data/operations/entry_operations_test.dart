@@ -206,28 +206,84 @@ void main() {
       );
     });
 
-    test('SetSource sets a source only while there is none', () {
+    test('a match an earlier version queued links nothing any more', () {
       final library = sampleLibrary();
       final bare = UpdateEntry(dirt.copyWith(source: null)).apply(library);
-      final kept = SetSource(dirt.id, 'deezer:album:1').apply(bare);
-      expect(kept.entryById(dirt.id)!.source, 'deezer:album:1');
-      final again = SetSource(dirt.id, 'deezer:album:2').apply(kept);
-      expect(again.entryById(dirt.id)!.source, 'deezer:album:1');
-      expect(
-        const SetSource('x', 'deezer:album:1').summary(library),
-        startsWith('Keep the online match of'),
-      );
-      final decoded = decodeOperation(
-        encodeOperation(SetSource(dirt.id, 'deezer:album:1')),
-      );
-      expect(
-        (decoded as LibraryOperation).summary(library),
-        'Keep the online match of Dirt',
-      );
+      final queued = decodeOperation({
+        'op': 'setSource',
+        'entryId': dirt.id,
+        'source': 'deezer:album:1',
+      }) as LibraryOperation;
+      expect(queued.apply(bare).entryById(dirt.id)!.source, isNull);
+      expect(encodeOperation(queued)['op'], 'setSource');
       expect(
         decodeOperation(encodeOperation(SetTracks(dirt.id, own))),
         isA<SetTracks>().having((o) => o.tracks, 'tracks', own),
       );
+    });
+
+    group('ConnectAlbum', () {
+      const match = 'deezer:album:1';
+      const moved = [Track(title: 'So What', id: 'deezer:track:1', rating: 9)];
+
+      Library libraryWith({String? coverFrom, String? source}) => UpdateEntry(
+        dirt.copyWith(source: source, coverFrom: coverFrom, tracks: own),
+      ).apply(sampleLibrary());
+
+      Entry connect(ConnectAlbum operation, {String? coverFrom}) => operation
+          .apply(libraryWith(coverFrom: coverFrom))
+          .entryById(dirt.id)!;
+
+      test('keeping both only stores the link', () {
+        const repo = 'repo:music/dirt.jpg';
+        final after = connect(ConnectAlbum(dirt.id, match), coverFrom: repo);
+        expect(after.source, match);
+        expect((after.coverFrom, after.coverKeepMine), (repo, true));
+        expect(after.tracks, own);
+        final picked = connect(
+          ConnectAlbum(dirt.id, match),
+          coverFrom: 'deezer:album:9',
+        );
+        expect(picked.coverFrom, 'deezer:album:9');
+        expect(picked.coverKeepMine, isNull);
+      });
+
+      test('the cover, the tracks or both give way to the match', () {
+        const repo = 'repo:music/dirt.jpg';
+        final cover = connect(
+          ConnectAlbum(dirt.id, match, keepCover: false),
+          coverFrom: repo,
+        );
+        expect((cover.coverFrom, cover.coverKeepMine), (null, null));
+        expect(cover.tracks, own);
+        final tracks = connect(
+          ConnectAlbum(dirt.id, match, tracks: moved),
+          coverFrom: repo,
+        );
+        expect(tracks.coverFrom, repo);
+        expect(tracks.tracks, moved);
+        final both = connect(
+          ConnectAlbum(dirt.id, match, keepCover: false, tracks: const []),
+          coverFrom: repo,
+        );
+        expect((both.source, both.coverFrom, both.tracks), (match, null, null));
+      });
+
+      test('an album linked meanwhile keeps its link; it survives the '
+          'queue', () {
+        final linked = libraryWith(source: 'deezer:album:2');
+        final operation = ConnectAlbum(
+          dirt.id,
+          match,
+          keepCover: false,
+          tracks: moved,
+        );
+        expect(operation.apply(linked), linked);
+        final decoded =
+            decodeOperation(encodeOperation(operation)) as ConnectAlbum;
+        expect(decoded.toJson(), operation.toJson());
+        expect(decoded.summary(linked), 'Connect Dirt to its online match');
+      });
     });
   });
 

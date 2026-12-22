@@ -6,6 +6,7 @@ import '../data/covers/artist_photo_providers.dart';
 import '../data/images/artwork_providers.dart';
 import '../data/images/artwork_resolver.dart';
 import '../data/library_providers.dart';
+import '../data/lookup/album_match_service.dart';
 import '../data/lookup/check_day_store.dart';
 import '../data/lookup/episode_service.dart';
 import '../data/lookup/episode_store.dart';
@@ -135,10 +136,12 @@ List<Override> fakeLookupOverrides({
       movieDates: ref.watch(movieDateStoreProvider),
     ),
   ),
+  albumMatchServiceProvider.overrideWith(
+    (ref) => AlbumMatchService(lookups: ref.watch(lookupServiceProvider)),
+  ),
   trackListServiceProvider.overrideWith(
     (ref) => TrackListService(
       lookups: ref.watch(lookupServiceProvider),
-      resolver: ref.watch(artworkResolverProvider),
       store: MemoryTrackListStore(),
     ),
   ),

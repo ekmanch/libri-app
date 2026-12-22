@@ -1,4 +1,3 @@
-import '../images/artwork_resolver.dart';
 import '../models/entry.dart';
 import 'lookup_service.dart';
 import 'music_source.dart';
@@ -6,34 +5,27 @@ import 'track_info.dart';
 import 'track_list_store.dart';
 
 /// A fetched track list, and whether it came from the device; or, with
-/// [unmatched], the answer that the album has no online match, so nothing is
-/// looked up and its tracks are the owner's own (`Entry.tracks`).
+/// [own], the answer that the album's tracks are the owner's own
+/// (`Entry.tracks`) and nothing is looked up.
 class TrackList {
-  const TrackList(this.tracks, {required this.fromCache}) : unmatched = false;
+  const TrackList(this.tracks, {required this.fromCache}) : own = false;
 
-  const TrackList.unmatched()
-    : tracks = const [],
-      fromCache = false,
-      unmatched = true;
+  const TrackList.own() : tracks = const [], fromCache = false, own = true;
 
   final List<TrackInfo> tracks;
   final bool fromCache;
-  final bool unmatched;
+  final bool own;
 }
 
 /// The track list of an album (Music › Album with track ratings): from the
-/// store when it is there, else fetched from the music source and stored. The
-/// album is known by its `source`, or by the id the artwork resolver matched it
-/// to on the device. Opening an album writes nothing to the library.
+/// store when it is there, else fetched from the catalog of the album's
+/// `source` and stored. An album without a `source` is not looked up, and
+/// one with a list made by hand keeps that list, linked or not (DESIGN.md
+/// section 8).
 class TrackListService {
-  TrackListService({
-    required this.lookups,
-    required this.resolver,
-    required this.store,
-  });
+  TrackListService({required this.lookups, required this.store});
 
   final LookupService lookups;
-  final ArtworkResolver resolver;
   final TrackListStore store;
 
   /// The source that lists the album [source]: the one that issued the id
@@ -43,22 +35,16 @@ class TrackListService {
     if (issuer != null && issuer.isConfigured && issuer is TrackSource) {
       return issuer as TrackSource;
     }
-    for (final source in lookups.sources) {
-      if (source.isConfigured && source is MusicSource) {
-        return source as MusicSource;
-      }
-    }
-    return null;
+    return lookups.standardMusic;
   }
 
-  /// [TrackList.unmatched] when the album has no `source` and the match on
-  /// the device was made and found none; null when the source has no list
-  /// for the album. Throws [LookupException] when the match or the fetch
-  /// fails, so the sheet can tell a list that could not be loaded from an
-  /// album without one.
+  /// [TrackList.own] for an album without a `source` or with a list made by
+  /// hand; null when the source has no list for the album. Throws
+  /// [LookupException] when the fetch fails, so the sheet can tell a list
+  /// that could not be loaded from an album without one.
   Future<TrackList?> load(Entry album) async {
-    final source = album.source ?? await resolver.matchedSource(album);
-    if (source == null) return const TrackList.unmatched();
+    final source = album.source;
+    if (source == null || album.hasOwnTracks) return const TrackList.own();
     final cached = await store.read(source);
     if (cached != null) return TrackList(cached, fromCache: true);
     final music = _tracksOf(source);
@@ -70,7 +56,6 @@ class TrackListService {
   }
 
   /// Drops the lists of albums that are gone.
-  Future<void> prune(Iterable<Entry> albums) => store.prune({
-    for (final album in albums) ?(album.source ?? resolver.cachedSource(album)),
-  });
+  Future<void> prune(Iterable<Entry> albums) =>
+      store.prune({for (final album in albums) ?album.source});
 }
