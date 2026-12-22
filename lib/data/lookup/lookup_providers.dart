@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,8 @@ import 'igdb_source.dart';
 import 'igdb_token_store.dart';
 import 'itunes_books.dart';
 import 'itunes_music.dart';
+import 'link_check_store.dart';
+import 'link_checker.dart';
 import 'lookup_keys.dart';
 import 'lookup_service.dart';
 import 'lookup_source.dart';
@@ -44,6 +47,7 @@ import 'wikidata_series.dart';
 import '../images/artwork_providers.dart';
 import '../models/entry.dart';
 import '../models/entry_status.dart';
+import '../models/link_snapshot.dart';
 import '../models/season.dart';
 import '../models/season_split.dart';
 import '../models/track.dart';
@@ -311,6 +315,52 @@ final albumMatchServiceProvider = Provider<AlbumMatchService>(
     cache: _cacheFile(ref, 'album_matches.json'),
   ),
 );
+
+/// What this phone remembers of the background check of the online links
+/// (DESIGN.md 10c): in memory unless `main` gives it the files.
+final linkCheckStoreProvider = Provider<LinkCheckStore>(
+  (ref) => LinkCheckStore(),
+);
+
+/// [linkCheckStoreProvider], read from the files and rebuilt with every
+/// change, for the screens that show it.
+final linkChecksProvider = Provider<LinkCheckStore>((ref) {
+  final store = ref.watch(linkCheckStoreProvider);
+  store.addListener(ref.notifyListeners);
+  ref.onDispose(() => store.removeListener(ref.notifyListeners));
+  unawaited(store.load());
+  return store;
+});
+
+/// In the data folder and not the cache's: the days a link was not found on
+/// are not to be had again. The FIRST_RUN demo's stay out of the files.
+LinkCheckStore fileLinkCheckStore(Ref ref) => LinkCheckStore(
+  directory: firstRunDemo ? null : ref.watch(appDataDirectoryProvider),
+);
+
+/// Checks the online links and carries out what the owner answers about
+/// them (Settings › Library data). It asks nothing on its own: the shell's
+/// `LinkCheckRunner` says when.
+final linkCheckerProvider = Provider<LinkChecker>((ref) {
+  final tracks = ref.watch(trackListServiceProvider).store;
+  return LinkChecker(
+    repository: ref.watch(libraryRepositoryProvider),
+    lookups: ref.watch(lookupServiceProvider),
+    albums: ref.watch(albumMatchServiceProvider),
+    store: ref.watch(linkCheckStoreProvider),
+    knownTracks: (album) async => [
+      for (final track in await tracks.read(album.source ?? '') ?? const [])
+        SeenTrack(title: track.title, id: track.id),
+    ],
+    onRelinked: (entryId) => ref.read(artworkResolverProvider).forget(entryId),
+    now: seasonClock,
+  );
+});
+
+/// Whether the background check of the online links runs while the app is
+/// open. Off unless `main` turns it on, so no test has a timer it did not
+/// ask for.
+final linkChecksRunProvider = Provider<bool>((ref) => false);
 
 /// The match to suggest for the album entry `entryId` (Entry › Details:
 /// album, possible match), looked for quietly while its details are open;

@@ -56,7 +56,20 @@ class FakeLookupSource extends LookupSource
     this.noMatches = const {},
     this.titled,
     this.tracksBySource = const {},
+    this.records = const {},
+    this.recordsByExternal = const {},
+    this.matchesByTitle = const {},
   });
+
+  /// What [rawRecord] answers per lookup id, as the id's own provider would;
+  /// a [LookupException] is thrown. An id without a row gets no answer.
+  final Map<String, Object?> records;
+
+  /// What [rawBy] answers, per "imdb:tt0133093" or "mal:1".
+  final Map<String, Object?> recordsByExternal;
+
+  /// What [match] finds for a title, before its own rules.
+  final Map<String, LookupMatch> matchesByTitle;
 
   /// The titles, as slugs, [coverChoices] has no cover for: a title the
   /// lookup finds nothing for, which gets a cover of your own (Add / edit
@@ -217,6 +230,7 @@ class FakeLookupSource extends LookupSource
     await _call('match:$title:${type.name}');
     final wanted = title.trim().toLowerCase();
     if (noMatches.contains(wanted)) return null;
+    if (matchesByTitle[title] case final match?) return match;
     for (final match in fakeCatalog) {
       if (match.type == type &&
           match.title.toLowerCase() == wanted &&
@@ -404,6 +418,23 @@ class FakeLookupSource extends LookupSource
           coverUrl: 'fake://cover/$shape/fake:$slug-${i + 2}',
         ),
     ];
+  }
+
+  @override
+  Future<Object?> rawRecord(String source) async {
+    await _call('record:$source');
+    if (!records.containsKey(source)) {
+      throw const LookupException(LookupFailure.offline);
+    }
+    final record = records[source];
+    if (record is LookupException) throw record;
+    return record;
+  }
+
+  @override
+  Future<Object?> rawBy(String external) async {
+    await _call('by:$external');
+    return recordsByExternal[external];
   }
 
   @override

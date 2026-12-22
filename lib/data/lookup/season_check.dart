@@ -196,6 +196,17 @@ class SeasonCheck {
         : null;
   }
 
+  /// The show an operation of the check is about.
+  static String? showOf(LibraryOperation operation) => switch (operation) {
+    AddSeasons(:final entryId) ||
+    SetSeasonDates(:final entryId) ||
+    RemoveSeason(:final entryId) ||
+    RefreshShowStatus(:final entryId) ||
+    SetKind(:final entryId) ||
+    SetTmdbShow(:final entryId) => entryId,
+    _ => null,
+  };
+
   /// Whether the check asks the lookup about [entry]: a show linked to
   /// TMDB, or an anime linked to AniList or a TMDB show that is not a movie
   /// (a series, or one whose kind is not known yet), that is not DNF. A

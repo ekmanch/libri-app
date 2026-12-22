@@ -1160,6 +1160,51 @@ query (\$id: Int) {
     return media == null ? null : _date(media['startDate']);
   }
 
+  /// What the link check reads of an entry.
+  static const _linkQuery = r'''
+query ($id: Int) {
+  Media(id: $id, type: ANIME) {
+    id
+    idMal
+    title { english romaji }
+    format
+    startDate { year month day }
+    duration
+    studios(isMain: true) { nodes { name } }
+    coverImage { extraLarge }
+  }
+}''';
+
+  static const _malQuery = r'''
+query ($mal: Int) {
+  Page(perPage: 5) {
+    media(idMal: $mal, type: ANIME) { id idMal }
+  }
+}''';
+
+  /// The entry alone, without its chain; `Media` is null for an id AniList
+  /// does not have.
+  @override
+  Future<Object?> rawRecord(String source) async {
+    final data = await _query(_linkQuery, {'id': _parse(source)});
+    final media = data['Media'];
+    if (media is Map<String, Object?>) {
+      final cover = media['coverImage'];
+      if (cover is Map<String, Object?>) {
+        media[rawCover] = stringAt(cover, 'extraLarge');
+      }
+    }
+    return data;
+  }
+
+  @override
+  Future<Object?> rawBy(String external) async {
+    final mal = external.startsWith('mal:')
+        ? int.tryParse(external.substring('mal:'.length))
+        : null;
+    return mal == null ? null : _query(_malQuery, {'mal': mal});
+  }
+
   @override
   Future<String?> coverUrl(String source, {required MediaType type}) async {
     final data = await _query(_byIdQuery, {'id': _parse(source)});

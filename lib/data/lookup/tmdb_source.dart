@@ -750,6 +750,44 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
     return episodes;
   }
 
+  /// How many answers TMDB appends to one.
+  static const _appended = 20;
+
+  /// The title with its credits and IMDb ID, and a show's seasons with
+  /// their episodes, each under "season/1".
+  @override
+  Future<Object?> rawRecord(String source) async {
+    final (kind, id) = _parse(source);
+    final json = await _get('$kind/$id', const {
+      'append_to_response': 'credits,external_ids',
+    });
+    final seasons = [
+      for (final season in objectsAt(json, 'seasons'))
+        if (season['season_number'] case final num number)
+          'season/${number.toInt()}',
+    ];
+    for (var from = 0; from < seasons.length; from += _appended) {
+      final some = seasons.skip(from).take(_appended);
+      final answer = await _get('$kind/$id', {
+        'append_to_response': some.join(','),
+      });
+      for (final key in some) {
+        if (answer.containsKey(key)) json[key] = answer[key];
+      }
+    }
+    if (stringAt(json, 'poster_path') case final poster?) {
+      json[rawCover] = '$_images$coverPosterWidth$poster';
+    }
+    return json;
+  }
+
+  @override
+  Future<Object?> rawBy(String external) async {
+    if (!external.startsWith('imdb:')) return null;
+    final imdb = Uri.encodeComponent(external.substring('imdb:'.length));
+    return _get('find/$imdb', const {'external_source': 'imdb_id'});
+  }
+
   @override
   Future<String?> coverUrl(String source, {required MediaType type}) async {
     final (kind, id) = _parse(source);

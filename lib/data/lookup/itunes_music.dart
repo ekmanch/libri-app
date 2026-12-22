@@ -25,7 +25,9 @@ import 'track_info.dart';
 /// by id, and a lookup by id asks them in turn until one answers.
 class ITunesMusicSource extends LookupSource
     implements TrackSource, ExtendedMusicSource {
-  ITunesMusicSource(this.api, {this.stores = const ['SE', 'US']});
+  ITunesMusicSource(this.api, {this.stores = defaultStores});
+
+  static const defaultStores = ['SE', 'US'];
 
   final ITunesBooks api;
 
@@ -194,6 +196,15 @@ class ITunesMusicSource extends LookupSource
       if (match != null) return match;
     }
     return null;
+  }
+
+  /// The `results` of the lookup, an album's with its songs; none when no
+  /// store asked has it.
+  @override
+  Future<Object?> rawRecord(String source) async {
+    final (kind, id) = _parsed(source);
+    final results = await _lookup(id, entity: kind == 'album' ? 'song' : null);
+    return <String, Object?>{'resultCount': results.length, 'results': results};
   }
 
   /// The search rows already carry the genre, and the date but for a song

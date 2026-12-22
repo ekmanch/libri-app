@@ -102,6 +102,21 @@ class ITunesBooks with LookupHttp {
     return hits.firstOrNull;
   }
 
+  /// The `results` for the book's id, from the first of [stores] that has
+  /// it; none when no store does.
+  Future<Object?> rawRecord(String source, List<String> stores) async {
+    var results = const <Map<String, Object?>>[];
+    for (final store in stores) {
+      results = await objects('/lookup', {
+        'id': trackId(source),
+        'entity': 'ebook',
+        'country': store,
+      });
+      if (results.isNotEmpty) break;
+    }
+    return <String, Object?>{'resultCount': results.length, 'results': results};
+  }
+
   /// The name the public rating is credited to (DESIGN.md 10f).
   static const name = 'Apple Books';
 

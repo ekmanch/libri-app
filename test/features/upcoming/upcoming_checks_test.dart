@@ -6,10 +6,17 @@ import 'package:library_app/data/library_codec.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/lookup/lookup_providers.dart';
 import 'package:library_app/data/lookup/season_parts.dart';
+import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_kind.dart';
+import 'package:library_app/data/models/entry_status.dart';
+import 'package:library_app/data/models/library.dart';
+import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/online_matches.dart';
 import 'package:library_app/data/models/released.dart';
+import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/models/season_split.dart';
 import 'package:library_app/data/operations/operations.dart';
+import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/data/repository/local_library_repository.dart';
 import 'package:library_app/dev/fake_lookup.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
@@ -119,4 +126,65 @@ void main() {
     await checks.run();
     expect(fake.calls, isEmpty);
   });
+
+  for (final waits in [false, true]) {
+    test(
+      waits
+          ? 'a show relinked to another split keeps its seasons until the '
+                'split was looked at'
+          : 'a new season is added to a show',
+      () async {
+        const severance = 'shows/severance-2022';
+        const link = 'tmdb:tv:2';
+        const seasons = [
+          Season(season: 1, released: Released(2022)),
+          Season(season: 2, released: Released(2025)),
+          Season(season: 3, released: Released(2026, 2)),
+        ];
+        final repository = FixtureLibraryRepository(
+          loadJson: () async => encodeLibrary(
+            Library(
+              entries: [
+                Entry(
+                  id: severance,
+                  type: MediaType.shows,
+                  title: 'Severance',
+                  status: EntryStatus.done,
+                  added: DateTime(2026, 5),
+                  source: link,
+                  seasons: seasons.sublist(0, 2),
+                ),
+              ],
+            ),
+          ),
+          matches: OnlineMatches.none.relink(
+            severance,
+            Relinked(
+              from: 'tmdb:tv:1',
+              to: link,
+              reason: RelinkReason.merged,
+              date: DateTime(2026, 12, 18),
+              split: waits,
+            ),
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            libraryRepositoryProvider.overrideWithValue(repository),
+            ...fakeLookupOverrides(
+              source: FakeLookupSource(seasonsBySource: {link: seasons}),
+              cacheDirectory: dir,
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final keep = container.listen(libraryProvider, (_, _) {});
+        addTearDown(keep.close);
+        await container.read(libraryProvider.future);
+        await container.read(upcomingChecksProvider).run();
+        final show = repository.current!.entryById(severance)!;
+        expect(show.seasons, hasLength(waits ? 2 : 3));
+      },
+    );
+  }
 }

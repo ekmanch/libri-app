@@ -99,19 +99,27 @@ class AlbumMatchService {
     if (!album.isUnlinkedAlbum || matches.isStopped(album.id)) return null;
     await load();
     final key = keyFor(album, matches.declinedOf(album.id));
-    final record = _recordOf(album, matches);
-    final fresh =
-        record != null && _now().difference(record.looked) < lookAgain;
     final failed = switch (_failed[album.id]) {
       (final asked, final at) => asked == key && _now().difference(at) < retry,
       null => false,
     };
-    if (!fresh && !failed) {
+    if (!failed) {
       try {
-        await look(album, matches);
+        return await lookUp(album, matches);
       } on LookupException {
         // Said nowhere: nobody asked for this look.
       }
+    }
+    return suggestion(album, matches);
+  }
+
+  /// [suggest] for the background check (`link_checker.dart`), which has to
+  /// know when nothing answered: throws [LookupException] then.
+  Future<FoundMatch?> lookUp(Entry album, OnlineMatches matches) async {
+    await load();
+    final record = _recordOf(album, matches);
+    if (record == null || _now().difference(record.looked) >= lookAgain) {
+      await look(album, matches);
     }
     return suggestion(album, matches);
   }

@@ -757,6 +757,22 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
     return id;
   }
 
+  /// A list with the game, empty for an id IGDB does not have.
+  @override
+  Future<Object?> rawRecord(String source) async {
+    final games = await _games(
+      'fields $_fields; where id = ${_parse(source)}; limit 1;',
+    );
+    for (final game in games) {
+      final cover = game['cover'];
+      if (cover is! Map<String, Object?>) continue;
+      if (stringAt(cover, 'image_id') case final image?) {
+        game[rawCover] = coverUrlFor(image);
+      }
+    }
+    return games;
+  }
+
   @override
   Future<String?> coverUrl(String source, {required MediaType type}) async {
     final games = await _games(

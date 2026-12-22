@@ -5,10 +5,14 @@ import '../models/season.dart';
 import '../models/season_split.dart';
 import '../upcoming/creator_lookup.dart';
 import 'episode_info.dart';
+import 'lookup_failure.dart';
 import 'lookup_match.dart';
 import 'movie_dates.dart';
 import 'music_lookup.dart';
 import 'public_rating.dart';
+
+/// Where [LookupSource.rawRecord] puts the cover it built.
+const rawCover = '_cover';
 
 /// One provider of matches: TMDB, AniList, Open Library, IGDB, Deezer, or
 /// the fake. Every method throws [LookupException] on failure and never
@@ -231,6 +235,22 @@ abstract class LookupSource {
   /// [LookupException] when a service did not answer, which is no reason
   /// to fall back.
   Future<PublicRating?> publicRating(RatingAsk ask) async => null;
+
+  /// The provider's own record of [source] as it answers it, for the link
+  /// check (`link_record.dart` reads it: does the id still exist, and what
+  /// does it show?), with its cover sized for the cache under [rawCover].
+  /// "No such record" comes back as the provider says it: a 404, an empty
+  /// list, Deezer's error 800. Throws [LookupException].
+  Future<Object?> rawRecord(String source) async => throw const LookupException(
+    LookupFailure.notConfigured,
+    message: 'this source shows no records',
+  );
+
+  /// The provider's answer about the records with the id another catalog
+  /// knows them by, "imdb:tt0111161" or "mal:52991" ([externalIds] in
+  /// `link_record.dart` reads it): how a record merged into another is
+  /// found. Null from a source that keeps no such ids.
+  Future<Object?> rawBy(String external) async => null;
 
   /// A cover image for an entry with [source], sized for the cache, or
   /// null when the provider has none.

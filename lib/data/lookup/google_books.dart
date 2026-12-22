@@ -48,7 +48,11 @@ class GoogleBooks with LookupHttp {
 
   /// The volume's own record, with its description and the larger covers;
   /// null when it has no title.
-  Future<LookupMatch?> volume(String source) async {
+  Future<LookupMatch?> volume(String source) async =>
+      _match(await rawRecord(source));
+
+  /// The volume as Google answers it.
+  Future<Map<String, Object?>> rawRecord(String source) async {
     final response = await send(
       () => client.get(
         _baseUrl.replace(
@@ -59,7 +63,7 @@ class GoogleBooks with LookupHttp {
       ),
     );
     check(response);
-    return _match(decodeObject(response));
+    return decodeObject(response);
   }
 
   /// The volume id of "googlebooks:eOTEEQAAQBAJ".

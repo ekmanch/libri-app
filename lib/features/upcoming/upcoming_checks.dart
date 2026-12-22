@@ -7,6 +7,7 @@ import '../../data/lookup/iso_languages.dart';
 import '../../data/lookup/lookup_providers.dart';
 import '../../data/lookup/season_check.dart';
 import '../../data/models/app_settings.dart';
+import '../../data/models/library.dart';
 import '../../data/models/season.dart';
 import '../../data/operations/settings_operations.dart';
 import '../../data/repository/library_repository.dart';
@@ -81,6 +82,7 @@ class UpcomingChecks {
       again: again,
       languages: readingLanguages(settings, _ref.read(systemLanguagesProvider)),
       apply: (operation) async {
+        if (await _awaitsSplit(SeasonCheck.showOf(operation), after)) return;
         after = operation.apply(after);
         await repository.apply(operation);
       },
@@ -100,8 +102,12 @@ class UpcomingChecks {
       _ref.invalidate(movieDatesProvider);
       _ref.invalidate(creatorStatusesProvider);
       _ref.invalidate(upcomingScheduleProvider);
-      if (result.dropped.isNotEmpty) {
-        _ref.read(droppedSeasonsProvider.notifier).add(result.dropped);
+      final dropped = [
+        for (final season in result.dropped)
+          if (!await _awaitsSplit(season.entryId, after)) season,
+      ];
+      if (dropped.isNotEmpty) {
+        _ref.read(droppedSeasonsProvider.notifier).add(dropped);
       }
       await _forgetStale(repository, settings);
       if (result.askedAgain) _again.removeAll(again);
@@ -111,6 +117,17 @@ class UpcomingChecks {
       }
     }
     return result;
+  }
+
+  /// Whether the show's link was replaced by one that splits its seasons in
+  /// another way, which the owner has not looked at yet (Settings › Library
+  /// data › Relinked automatically): its seasons stay as they are until
+  /// then.
+  Future<bool> _awaitsSplit(String? entryId, Library library) async {
+    final entry = entryId == null ? null : library.entryById(entryId);
+    if (entry == null || !entry.usesSeasons) return false;
+    final matches = await _ref.read(libraryRepositoryProvider).loadMatches();
+    return matches.awaitsSplit(entry);
   }
 
   /// Not interested keys whose rows are out or gone leave the settings, so

@@ -10,6 +10,7 @@ import 'google_books.dart';
 import 'http_lookup_source.dart';
 import 'iso_languages.dart';
 import 'itunes_books.dart';
+import 'itunes_music.dart';
 import 'lookup_failure.dart';
 import 'lookup_match.dart';
 import 'lookup_source.dart';
@@ -565,6 +566,40 @@ class OpenLibrarySource extends HttpLookupSource implements CreatorLookup {
           ? _cover(coverId, '-L')
           : null,
     );
+  }
+
+  /// How many of a work's editions the link check looks through.
+  static const _linkEditions = 20;
+
+  /// The work with its `editions`, and its author, date and cover from the
+  /// search index; a record of another type ("redirect", "delete") as it
+  /// is. Apple's and Google's books are read there.
+  @override
+  Future<Object?> rawRecord(String source) async {
+    if (_isApple(source)) {
+      return _apple.rawRecord(source, ITunesMusicSource.defaultStores);
+    }
+    if (_isGoogle(source)) return _google.rawRecord(source);
+    final id = _workId(source);
+    final json = await _get('/works/$id.json');
+    final type = json['type'];
+    if (type is! Map || type['key'] != '/type/work') return json;
+    try {
+      final editions = await _get('/works/$id/editions.json', {
+        'limit': '$_linkEditions',
+      });
+      json['editions'] = editions['entries'];
+    } on LookupException catch (e) {
+      // The work was there a moment ago: its editions missing do not say
+      // the work is.
+      if (e.status != 404) rethrow;
+    }
+    if (await _byKey(source) case final found?) {
+      json['creator'] = found.creator;
+      json['released'] = found.released?.toString();
+      json[rawCover] = found.cacheCoverUrl;
+    }
+    return json;
   }
 
   /// The first of [hits] that is the book [title] by [author] (the same

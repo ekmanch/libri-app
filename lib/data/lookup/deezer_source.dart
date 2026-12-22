@@ -5,6 +5,7 @@ import '../upcoming/creator_lookup.dart';
 import 'http_lookup_source.dart';
 import 'lookup_failure.dart';
 import 'lookup_match.dart';
+import 'lookup_source.dart';
 import 'music_lookup.dart';
 import 'music_source.dart';
 import 'song_groups.dart';
@@ -258,6 +259,30 @@ class DeezerSource extends HttpLookupSource
             );
     }
     return facts;
+  }
+
+  /// The album with its track list, or the song; Deezer's own error for an
+  /// id it does not have. The album's copy of its tracks leaves out the
+  /// discs, which the list of them has.
+  @override
+  Future<Object?> rawRecord(String source) async {
+    final (kind, id) = _parse(source);
+    final json = await _data('/$kind/$id');
+    if (json == null) {
+      return const <String, Object?>{
+        'error': <String, Object?>{'code': 800},
+      };
+    }
+    final album = kind == 'album' ? json : json['album'];
+    if (album is Map<String, Object?>) json[rawCover] = _cover(album, 500);
+    final tracks = json['tracks'];
+    if (kind == 'album' &&
+        tracks is Map<String, Object?> &&
+        objectsAt(tracks, 'data').isNotEmpty) {
+      final listed = await _list('/album/$id/tracks', {'limit': '200'});
+      if (listed.isNotEmpty) tracks['data'] = listed;
+    }
+    return json;
   }
 
   @override

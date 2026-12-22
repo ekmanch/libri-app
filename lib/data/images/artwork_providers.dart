@@ -8,6 +8,7 @@ import '../../dev/fake_images.dart';
 import '../library_providers.dart';
 import '../lookup/lookup_providers.dart';
 import '../models/library.dart';
+import '../models/online_matches.dart';
 import '../models/entry_kind.dart';
 import '../lookup/album_match_service.dart';
 import '../lookup/episode_service.dart';
@@ -75,17 +76,26 @@ void startArtworkPruner(Ref ref) {
         ratings: ref.read(publicRatingServiceProvider),
         upcoming: ref.read(seriesCheckProvider)?.upcoming,
         releases: ref.read(creatorCheckProvider)?.releases,
+        links: await _links(ref),
       ).run(current);
     });
   }, fireImmediately: true);
   ref.onDispose(() => timer?.cancel());
 }
 
+Future<OnlineMatches> _links(Ref ref) async {
+  try {
+    return await ref.read(libraryRepositoryProvider).loadMatches();
+  } on Object {
+    return OnlineMatches.none;
+  }
+}
+
 /// The prune itself, also run by the tests. The covers of the upcoming
 /// parts and found releases on record ([upcoming], [releases]) are kept
 /// too, so a cover the add sheet fetched (Library › Coming soon: add an
 /// upcoming entry) stays until the row is gone, and so are those of the
-/// albums' possible matches ([matches]).
+/// albums' possible matches ([matches]) and of the broken links ([links]).
 class ArtworkPruner {
   const ArtworkPruner({
     required this.resolver,
@@ -97,6 +107,7 @@ class ArtworkPruner {
     this.ratings,
     this.upcoming,
     this.releases,
+    this.links = OnlineMatches.none,
   });
 
   final ArtworkResolver resolver;
@@ -108,6 +119,9 @@ class ArtworkPruner {
   final PublicRatingService? ratings;
   final UpcomingPartsStore? upcoming;
   final FoundReleaseStore? releases;
+
+  /// The broken links, whose two covers are kept while they are listed.
+  final OnlineMatches links;
 
   static const delay = Duration(seconds: 15);
 
@@ -126,6 +140,10 @@ class ArtworkPruner {
           }) ??
           const {},
     );
+    for (final row in links.broken.values) {
+      if (row.lastSeen.cover case final cover?) keep.add(cover);
+      if (row.replacement?.cover case final cover?) keep.add(cover);
+    }
     await images.prune(keep);
     await tracks?.prune([
       for (final e in library.entries)
