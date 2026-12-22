@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
@@ -9,6 +11,8 @@ import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/features/entry/music_results.dart';
 import 'package:library_app/features/entry/new_entry_screen.dart';
 import 'package:library_app/widgets/chips.dart';
+import 'package:library_app/widgets/ring_spinner.dart';
+import 'package:library_app/widgets/search_field.dart';
 import 'package:library_app/widgets/segmented_control.dart';
 import 'package:library_app/widgets/underline_tabs.dart';
 
@@ -167,7 +171,7 @@ void main() {
 
     await pickScope(tester, 'Songs');
     expect(selected(tester, 'Songs'), isTrue);
-    expect(find.text('2,960 songs'), findsOneWidget);
+    expect(find.text('2,960 songs, best match first'), findsOneWidget);
     expect(find.text('All songs'), findsNWidgets(3));
     await tester.scrollUntilVisible(
       find.text('Justin Bieber · Justice'),
@@ -183,7 +187,7 @@ void main() {
     await tester.fling(list(), const Offset(-300, 0), 1000);
     await tester.pumpAndSettle();
     expect(selected(tester, 'Songs'), isTrue);
-    expect(find.text('2,960 songs'), findsOneWidget);
+    expect(find.text('2,960 songs, best match first'), findsOneWidget);
     await tester.fling(list(), const Offset(300, 0), 1000);
     await tester.pumpAndSettle();
     expect(selected(tester, 'Albums'), isTrue);
@@ -268,8 +272,13 @@ void main() {
 
     await pickScope(tester, 'Songs');
     expect(find.text('All results for “ghost”'), findsOneWidget);
-    expect(find.text('Ghost · 39 songs, newest first'), findsOneWidget);
-    expect(find.text('Satanized'), findsOneWidget);
+    expect(find.text('Ghost · 39 songs'), findsOneWidget);
+    expect(find.text('ALBUMS'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Satanized'),
+      100,
+      scrollable: list(),
+    );
     // A song inside an artist names its album only.
     expect(
       find.descendant(
@@ -278,12 +287,21 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(music(fake).last, 'music:songs:fake:artist:ghost:0');
+    // All of them load, to be counted and grouped.
+    expect(music(fake).skip(music(fake).length - 2), [
+      'music:songs:fake:artist:ghost:0',
+      'music:songs:fake:artist:ghost:25',
+    ]);
 
+    await tester.scrollUntilVisible(
+      find.text('All results for “ghost”'),
+      -200,
+      scrollable: list(),
+    );
     await tester.tap(find.text('All results for “ghost”'));
     await tester.pumpAndSettle();
-    expect(find.text('2,960 songs'), findsOneWidget);
-    expect(find.text('ARTISTS'), findsOneWidget);
+    expect(find.text('2,960 songs, best match first'), findsOneWidget);
+    expect(find.text('Artist · 38 albums'), findsOneWidget);
   });
 
   testWidgets('Back from an artist returns to the results before it '
@@ -368,7 +386,7 @@ void main() {
     final fake = await open(tester, pick: EntryKind.song);
     expect(find.text('Look up again'), findsOneWidget);
     expect(selected(tester, 'Songs'), isTrue);
-    expect(find.text('2,960 songs'), findsOneWidget);
+    expect(find.text('2,960 songs, best match first'), findsOneWidget);
     expect(music(fake), ['music:songs:ghost:0']);
     expect(find.text('Fill in the details myself'), findsNothing);
     await tester.scrollUntilVisible(
@@ -423,6 +441,7 @@ void main() {
       await tester.tap(find.text('Extended search'));
       await tester.pumpAndSettle();
       expect(find.text('SONG · 2024'), findsOneWidget);
+      expect(find.text('Extended results'), findsOneWidget);
       expect(find.text('Thomas Dybdahl · But We Did'), findsOneWidget);
       expect(extended(fake).last, 'extended:songs:but we did');
     });
@@ -495,6 +514,222 @@ void main() {
       await tester.tap(find.text('Thomas Dybdahl'));
       await tester.pumpAndSettle();
       expect(find.text('Picked itunes:album:1700000001'), findsOneWidget);
+    });
+  });
+
+  group('songs with versions (New entry: song results, versions grouped, and '
+      'the frames after it)', () {
+    /// Opens Songs on "the hills weeknd" with [fake]; nothing is settled when
+    /// it holds something back, as the spinner goes round.
+    Future<FakeLookupSource> openHills(
+      WidgetTester tester, {
+      String title = 'the hills weeknd',
+      bool holdFacts = false,
+      bool holdMorePages = false,
+    }) async {
+      final fake = FakeLookupSource();
+      if (holdFacts) fake.holdFacts = Completer<void>();
+      if (holdMorePages) fake.holdMorePages = Completer<void>();
+      await pumpApp(
+        tester,
+        _Opener(title: title, pick: EntryKind.song),
+        lookupOverrides: fakeLookupOverrides(source: fake),
+      );
+      await tester.tap(find.text('Open'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return fake;
+    }
+
+    Finder rowOf(String detail) => find.widgetWithText(MusicRow, detail);
+    final original = rowOf('The Weeknd · Beauty Behind the Madness').first;
+
+    testWidgets('a song is one row on its original album; the row picks it, '
+        '"3 versions" lists the rest with badges', (tester) async {
+      await openHills(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('24 songs, best match first'), findsOneWidget);
+      expect(find.text('ARTISTS'), findsNothing);
+      expect(find.byType(RingSpinner), findsNothing);
+      expect(
+        find.descendant(of: original, matching: find.text('SONG · 2015')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('3 versions'));
+      await tester.pumpAndSettle();
+      expect(find.text('All results for “the hills weeknd”'), findsOneWidget);
+      expect(find.text('The Hills · 3 versions'), findsOneWidget);
+      final albums = [
+        for (final row in tester.widgetList<MusicRow>(find.byType(MusicRow)))
+          (row.title, row.year, row.badge, row.detail),
+      ];
+      expect(albums, [
+        ('Beauty Behind the Madness', 2015, 'Original', '4:02'),
+        ('The Highlights (Deluxe)', 2024, 'Compilation', '4:02'),
+        ('The Highlights', 2021, 'Compilation', '4:02'),
+      ]);
+
+      // Back, the arrow's too, returns to the results first.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('24 songs, best match first'), findsOneWidget);
+      await tester.tap(find.text('3 versions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('The Highlights'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Picked fake:track:the-hills-weeknd-highlights'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the row itself picks the original', (tester) async {
+      await openHills(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: original, matching: find.text('The Hills')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Picked fake:track:the-hills-weeknd-madness'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('while releases are checked the rows have a plain chevron and '
+        'the count says so', (tester) async {
+      final fake = await openHills(tester, holdFacts: true);
+      expect(find.text('24 songs · Checking releases…'), findsOneWidget);
+      expect(find.byType(RingSpinner), findsOneWidget);
+      expect(find.textContaining('versions'), findsNothing);
+      expect(rowOf('The Weeknd · The Highlights'), findsOneWidget);
+      fake.holdFacts!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('24 songs, best match first'), findsOneWidget);
+      expect(find.text('3 versions'), findsOneWidget);
+      expect(original, findsOneWidget);
+    });
+
+    testWidgets('versions still looked for have no badges and end in a row '
+        'that says so', (tester) async {
+      final fake = await openHills(
+        tester,
+        title: 'the hills',
+        holdMorePages: true,
+      );
+      await tester.tap(find.text('2 versions'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('The Hills · 2 versions so far'), findsOneWidget);
+      expect(find.text('Looking for more releases…'), findsOneWidget);
+      expect(find.byType(ReleaseBadge), findsNothing);
+      fake.holdMorePages!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('The Hills · 3 versions'), findsOneWidget);
+      expect(find.text('Looking for more releases…'), findsNothing);
+      expect(
+        tester.widget<MusicRow>(find.byType(MusicRow).first).badge,
+        'Original',
+      );
+    });
+
+    testWidgets("an artist's songs load whole and are filtered", (
+      tester,
+    ) async {
+      final fake = await openHills(tester, holdMorePages: true);
+      await tester.tap(find.text('All songs'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text('The Weeknd · Loading songs… 180 of 412'),
+        findsOneWidget,
+      );
+      expect(find.text('Still loading, more may match…'), findsNothing);
+      final field = find.widgetWithText(
+        SearchField,
+        'Filter The Weeknd’s songs',
+      );
+      await tester.enterText(
+        find.descendant(of: field, matching: find.byType(TextField)),
+        'hills',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(MusicRow), findsOneWidget);
+      expect(find.text('Still loading, more may match…'), findsOneWidget);
+      expect(find.text('3 versions'), findsNothing);
+
+      fake.holdMorePages!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('The Weeknd · 412 songs · 2 match'), findsOneWidget);
+      expect(find.text('ALBUMS'), findsOneWidget);
+      expect(find.text('SINGLES AND EPS'), findsOneWidget);
+      expect(find.text('Still loading, more may match…'), findsNothing);
+
+      // A song's versions and back keep the filter.
+      await tester.tap(find.text('3 versions'));
+      await tester.pumpAndSettle();
+      expect(find.text('The Hills · 3 versions'), findsOneWidget);
+      await tester.tap(find.text('Back to all songs'));
+      await tester.pumpAndSettle();
+      expect(find.text('The Weeknd · 412 songs · 2 match'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'hills'), findsOneWidget);
+
+      await tester.enterText(find.widgetWithText(TextField, 'hills'), 'hillz');
+      await tester.pumpAndSettle();
+      expect(find.text('The Weeknd · 412 songs · No matches'), findsOneWidget);
+      expect(find.byType(MusicRow), findsNothing);
+      await tester.tap(find.byTooltip('Clear the filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('The Weeknd · 412 songs'), findsOneWidget);
+    });
+
+    testWidgets('Extended search swaps the list, with a way back', (
+      tester,
+    ) async {
+      await openHills(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Extended search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Extended results'), findsOneWidget);
+      expect(find.text('18 songs, best match first'), findsOneWidget);
+      expect(find.text('2 versions'), findsOneWidget);
+      expect(find.text('All songs'), findsOneWidget);
+      expect(find.text('MORE RESULTS'), findsNothing);
+      expect(find.text('Extended search'), findsNothing);
+      expect(find.text('Match not shown?'), findsNothing);
+      expect(find.textContaining(RegExp('Deezer|Apple')), findsNothing);
+      await tester.tap(find.text('Back to standard'));
+      await tester.pumpAndSettle();
+      expect(find.text('24 songs, best match first'), findsOneWidget);
+      expect(find.text('Extended search'), findsOneWidget);
+    });
+
+    testWidgets('songs that load above the one in view do not move it', (
+      tester,
+    ) async {
+      final fake = await openHills(tester, holdMorePages: true);
+      await tester.tap(find.text('All songs'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.drag(list(), const Offset(0, -3000));
+      await tester.pump(const Duration(milliseconds: 300));
+      final view = tester.getRect(find.byType(MusicResults));
+      final row = find
+          .byWidgetPredicate(
+            (w) => w is MusicRow && w.match.title.startsWith('Night Drive'),
+          )
+          .hitTestable()
+          .at(2);
+      final title = tester.widget<MusicRow>(row).match.title;
+      final top = tester.getTopLeft(row).dy;
+      expect(top, greaterThan(view.top));
+      fake.holdMorePages!.complete();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.widgetWithText(MusicRow, title)).dy,
+        moreOrLessEquals(top, epsilon: 1),
+      );
     });
   });
 

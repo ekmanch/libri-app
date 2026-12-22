@@ -87,8 +87,9 @@ Future<LookupMatch?> openMatchPicker(
 /// under the type tabs picks what is listed (Music search: albums, … songs)
 /// and is the form's "Album or song"; the results page without a cap, lead
 /// with the matching artists, and an artist's row lists only theirs (Music
-/// search: an artist's albums, … an artist's songs), from which Back
-/// returns to the results first. Nothing here names a provider.
+/// search: an artist's albums; New entry: one artist's songs, filtered), and
+/// a song's versions are listed in place, from both of which Back returns to
+/// the results first. Nothing here names a provider.
 class NewEntryScreen extends ConsumerStatefulWidget {
   const NewEntryScreen({
     super.key,
@@ -285,6 +286,9 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
     var picked = match;
     if (match != null) {
       setState(() => _opening = match);
+      // The row picked keeps showing this release, whatever is learned of
+      // the song's others meanwhile.
+      if (_isMusic) _music.hold(match.source);
       var source = ref.read(lookupServiceProvider).sourceOf(match.source);
       // Picked before every source answered: the search in flight brings
       // the rest of this match (for a book, Open Library's year), so it is
@@ -327,7 +331,12 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
       match: picked,
       tags: widget.initialTags,
     );
-    if (saved != null && mounted) Navigator.pop(context, saved);
+    if (!mounted) return;
+    if (saved != null) {
+      Navigator.pop(context, saved);
+    } else {
+      _music.hold(null);
+    }
   }
 
   @override
@@ -341,16 +350,20 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
         : result?.matches ?? const <LookupMatch>[];
     final inArtist = _isMusic && _music.artist != null;
     // A finished music search has its own footer (Music search: match not
-    // shown); an artist's list keeps the plain one.
+    // shown), an artist's songs too; an artist's albums keep the plain one.
     final musicSearch =
-        _isMusic && !inArtist && query.isNotEmpty && _music.query.isNotEmpty;
+        _isMusic &&
+        (!inArtist || _music.scope == MusicScope.songs) &&
+        query.isNotEmpty &&
+        _music.query.isNotEmpty;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return PopScope(
-      // Back from an artist's list returns to the results first.
-      canPop: !inArtist,
+      // Back from a song's versions or an artist's list returns to the
+      // results first.
+      canPop: !_isMusic || !_music.canGoBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _music.closeArtist();
+        if (!didPop) _music.back();
       },
       child: Scaffold(
         body: SafeArea(
@@ -570,7 +583,8 @@ class _NewEntryScreenState extends ConsumerState<NewEntryScreen> {
 /// search: match not shown; Extended search: more results, … nothing more):
 /// "Match not shown?" over Extended search and Fill in myself; once the
 /// extended search was asked its button is gone until the query or the
-/// scope changes. Look up again has no Fill in myself.
+/// scope changes, and over the extended songs only "Not listed?" and Fill in
+/// myself are left. Look up again has no Fill in myself.
 class _MusicFooter extends StatelessWidget {
   const _MusicFooter({
     required this.music,
@@ -598,10 +612,12 @@ class _MusicFooter extends StatelessWidget {
           'Extended search is not set up on this build.',
         _ => 'Extended search did not answer. Try again in a moment.',
       },
-      _ => 'Match not shown?',
+      _ => music.isExtended ? 'Not listed?' : 'Match not shown?',
     };
     final fill = AppButton(
-      label: offered ? 'Fill in myself' : 'Fill in the details myself',
+      label: offered || music.isExtended
+          ? 'Fill in myself'
+          : 'Fill in the details myself',
       kind: AppButtonKind.outline,
       onPressed: onFill,
     );

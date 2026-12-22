@@ -152,7 +152,20 @@ void main() {
       const MusicRequest(list: MusicSearch('ghost'), scope: MusicScope.songs),
     );
     expect(music.asked, hasLength(2));
-    expect(await service.albumReleased('deezer:album:1'), const Released(1992));
+    expect(await service.albumFacts(['deezer:album:1']), {
+      'deezer:album:1': (released: const Released(1992), recordType: null),
+    });
+    // This build has no second catalog.
+    await expectLater(
+      service.musicPage(
+        const MusicRequest(
+          list: MusicSearch('ghost'),
+          scope: MusicScope.songs,
+          catalog: MusicCatalog.extended,
+        ),
+      ),
+      throwsA(isA<LookupException>()),
+    );
 
     final none = LookupService([_Music(configured: false)]);
     await expectLater(

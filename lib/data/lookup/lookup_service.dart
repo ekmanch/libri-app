@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../models/media_type.dart';
-import '../models/released.dart';
 import 'lookup_failure.dart';
 import 'lookup_match.dart';
 import 'lookup_source.dart';
@@ -245,17 +244,22 @@ class LookupService {
   MusicPage? cachedMusicPage(MusicRequest request) => _musicCache[request];
 
   /// A page of a music list (Add / edit entry › Music search) from the
-  /// music source, remembered for the session. Throws [LookupException]:
-  /// not configured when no music source is set up.
+  /// music source, or from the second catalog when [request] is for it
+  /// (only the Extended search button asks that), remembered for the
+  /// session. Throws [LookupException]: not configured when this build has
+  /// no such source.
   Future<MusicPage> musicPage(MusicRequest request) async {
     if (_musicCache[request] case final page?) return page;
-    final source = _music;
-    if (source == null) {
+    final asked = switch (request.catalog) {
+      MusicCatalog.standard => _music?.musicPage(request),
+      MusicCatalog.extended => _extendedMusic?.extendedPage(request),
+    };
+    if (asked == null) {
       throw const LookupException(LookupFailure.notConfigured);
     }
     final MusicPage page;
     try {
-      page = await source.musicPage(request);
+      page = await asked;
     } on LookupException {
       rethrow;
     } on Object catch (e) {
@@ -335,10 +339,19 @@ class LookupService {
     ];
   }
 
-  /// When the album with [albumSource] came out, from its source; null
-  /// when the source has no date. Throws [LookupException].
-  Future<Released?> albumReleased(String albumSource) async =>
-      sourceOf(albumSource)?.releaseDate(albumSource);
+  /// When the albums with the ids [albumSources] came out and what kind of
+  /// record each is, from the source of the first; every id is in the
+  /// answer. At most [albumFactsAtOnce] of them. Throws [LookupException].
+  Future<Map<String, AlbumFacts>> albumFacts(List<String> albumSources) async =>
+      {
+        for (final source in albumSources)
+          source: (released: null, recordType: null),
+        ...?await sourceOf(albumSources.first)?.albumFacts(albumSources),
+      };
+
+  /// How many albums one [albumFacts] can ask about at once.
+  int albumFactsAtOnce(String albumSource) =>
+      sourceOf(albumSource)?.factsAtOnce ?? 1;
 
   /// The platforms games can be narrowed to (Add / edit entry › Platform
   /// picker): the first configured game source's. Empty when none is set

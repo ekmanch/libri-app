@@ -2083,7 +2083,8 @@ Future<void> walkMusicSort(WidgetTester tester, {double scale = 1}) async {
 
 /// Add / edit entry › Music search: albums, … songs, … an artist's albums
 /// and … an artist's songs: New entry on Music with "ghost" typed, the
-/// switch flipped, then Ghost's row opened.
+/// switch flipped, then Ghost's row opened; then the songs with versions
+/// ([_walkSongVersions]).
 Future<void> walkMusicSearch(WidgetTester tester, {double scale = 1}) async {
   final prefix = scale == 1 ? '' : 'large-text-';
   await tester.pumpWidget(
@@ -2135,6 +2136,123 @@ Future<void> walkMusicSearch(WidgetTester tester, {double scale = 1}) async {
   await tester.tap(find.byTooltip('Back'));
   await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('Back'));
+  await tester.pumpAndSettle();
+  await _walkSongVersions(tester, scale: scale);
+}
+
+/// New entry: song results, versions grouped, … song versions, … one
+/// artist's songs, filtered, … extended results, and the four frames of them
+/// loading: "the hills weeknd" under Songs, with the fake's answers held back
+/// for the states that wait.
+Future<void> _walkSongVersions(
+  WidgetTester tester, {
+  double scale = 1,
+  bool light = false,
+}) async {
+  final prefix = '${light ? 'light-' : ''}${scale == 1 ? '' : 'large-text-'}';
+  // Something turns while an answer is held, so nothing settles.
+  Future<void> wait() async {
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> shoot(String name) => capture(tester, '${prefix}a57-$name');
+
+  final fake = FakeLookupSource();
+  Future<void> search(String words) async {
+    // The app starts afresh, on New entry › Music › Songs.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...fakeLookupOverrides(source: fake),
+          libraryRepositoryProvider.overrideWithValue(
+            FixtureLibraryRepository(),
+          ),
+        ],
+        child: RepaintBoundary(
+          key: _root,
+          child: MediaQuery(
+            data: MediaQueryData.fromView(tester.view)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: const LibraryApp(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    if (light) {
+      ProviderScope.containerOf(tester.element(find.byType(LibraryApp)))
+          .read(displayPreferencesProvider.notifier)
+          .setThemeMode(ThemeMode.light);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byType(AddButton));
+    await tester.pumpAndSettle();
+    final music = find.widgetWithText(ScrollingTab, 'Music');
+    await tester.dragUntilVisible(
+      music,
+      find.byWidgetPredicate(
+        (w) => w is ListView && w.scrollDirection == Axis.horizontal,
+      ),
+      const Offset(-80, 0),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(music);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PillChip, 'Songs'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), words);
+    await tester.pump(NewEntryScreen.debounce);
+    await wait();
+  }
+
+  Finder filter() => find.byType(TextField).last;
+
+  // Results, still being checked and then done.
+  fake.holdFacts = Completer<void>();
+  await search('the hills weeknd');
+  await shoot('song-results-checking');
+  fake.holdFacts!.complete();
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 3);
+  await shoot('song-results');
+  await tester.tap(find.text('3 versions'));
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 3);
+  await shoot('song-versions');
+  await tester.tap(find.text('All results for “the hills weeknd”'));
+  await tester.pumpAndSettle();
+
+  // The artist's songs, loading, filtered and with nothing left.
+  fake.holdMorePages = Completer<void>();
+  await tester.tap(find.text('All songs'));
+  await wait();
+  await tester.enterText(filter(), 'hills');
+  await wait();
+  await shoot('artist-songs-loading');
+  fake.holdMorePages!.complete();
+  await tester.pumpAndSettle();
+  await shoot('artist-songs-filtered');
+  await tester.enterText(filter(), 'hillz');
+  await tester.pumpAndSettle();
+  await shoot('artist-songs-no-matches');
+  await tester.tap(find.text('All results for “the hills weeknd”'));
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.text('Extended search'));
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 3);
+  await shoot('extended-results');
+
+  // Versions while a page is on its way.
+  fake.holdMorePages = Completer<void>();
+  await search('the hills');
+  await tester.tap(find.text('2 versions'));
+  await wait();
+  await shoot('song-versions-looking');
+  fake.holdMorePages!.complete();
   await tester.pumpAndSettle();
 }
 
@@ -2280,6 +2398,7 @@ void main() {
 
   testWidgets('music search', (tester) async {
     await walkMusicSearch(tester);
+    await _walkSongVersions(tester, light: true);
   });
 
   testWidgets('music search at a larger text size', (tester) async {

@@ -7,15 +7,19 @@ import 'package:library_app/data/lookup/lookup_service.dart';
 import 'package:library_app/data/lookup/lookup_source.dart';
 import 'package:library_app/data/lookup/music_lookup.dart';
 import 'package:library_app/data/lookup/music_source.dart';
+import 'package:library_app/data/lookup/song_groups.dart';
 import 'package:library_app/data/lookup/track_info.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/features/entry/music_lookup_controller.dart';
+import 'package:library_app/features/entry/music_results.dart';
 
 /// A music source that answers each page from [answer] and each album's
 /// date from [dates], recording what was asked. [gate] holds the dates
-/// until opened.
-class _Scripted extends LookupSource implements MusicSource {
+/// until opened, [pageGate] the pages after the first. The second catalog's
+/// pages come from [extended].
+class _Scripted extends LookupSource
+    implements MusicSource, ExtendedMusicSource {
   _Scripted(this.answer);
 
   MusicPage Function(MusicRequest request) answer;
@@ -24,6 +28,25 @@ class _Scripted extends LookupSource implements MusicSource {
   final datesAsked = <String>[];
   LookupFailure? failure;
   Completer<void>? gate;
+  Completer<void>? pageGate;
+  MusicPage Function(MusicRequest request) extended = (_) => const MusicPage();
+
+  @override
+  Future<MusicPage> extendedPage(MusicRequest request) async {
+    asked.add(request);
+    if (failure case final failure?) throw LookupException(failure);
+    return extended(request);
+  }
+
+  @override
+  Future<List<LookupMatch>> extendedSearch(
+    String query,
+    MusicScope scope,
+  ) async => const [];
+
+  @override
+  Future<List<LookupMatch>> moreCovers(String title, {String? creator}) async =>
+      const [];
 
   @override
   String get id => 'deezer';
@@ -37,6 +60,7 @@ class _Scripted extends LookupSource implements MusicSource {
     int limit = musicPageSize,
   }) async {
     asked.add(request);
+    if (request.cursor > 0) await pageGate?.future;
     if (failure case final failure?) throw LookupException(failure);
     return answer(request);
   }
@@ -89,6 +113,7 @@ LookupMatch _song(
   String title, {
   int album = 1,
   Released? released = const Released(2020),
+  String? recordType = 'album',
 }) => LookupMatch(
   type: MediaType.music,
   title: title,
@@ -96,6 +121,7 @@ LookupMatch _song(
   album: 'Album $album',
   albumSource: 'deezer:album:$album',
   released: released,
+  recordType: recordType,
 );
 
 /// Lets the pages and dates asked so far answer.
@@ -236,19 +262,13 @@ void main() {
     expect(music.current.matches, isEmpty);
     await _settle();
     expect(music.artist, ghost);
-    expect(music.current.matches, hasLength(21));
-    expect(music.current.total, isNull);
-    music.more();
-    await _settle();
-    expect(
-      music.current.matches.map((m) => m.source),
-      contains('deezer:track:22'),
-    );
-    expect(
-      music.current.matches.map((m) => m.source),
-      isNot(contains('deezer:track:21')),
-    );
-    expect(music.current.total, 22);
+    // The rest came without being asked for.
+    expect(source.asked.last.cursor, 3);
+    expect(music.current.next, isNull);
+    expect(music.songs, hasLength(22));
+    expect(musicCountLine(music, MusicScope.songs), 'Ghost · 22 songs');
+    final mary = music.songs.singleWhere((s) => s.title == 'Mary on a Cross');
+    expect(mary.found, hasLength(2));
 
     final asked = source.asked.length;
     music.closeArtist();
@@ -294,7 +314,7 @@ void main() {
     // Album 2 was never asked: the search it was for is gone.
     expect(source.datesAsked, ['deezer:album:1', 'deezer:album:9']);
     expect(music.releasedOf(_album(9)), const Released(1999));
-    expect(music.years['deezer:album:1'], const Released(2025));
+    expect(music.facts['deezer:album:1']?.released, const Released(2025));
   });
 
   test('two songs of one album ask its year once, and a dated row asks '
@@ -304,7 +324,7 @@ void main() {
         matches: [
           _song(31, 'A', album: 3, released: null),
           _song(32, 'B', album: 3, released: null),
-          _album(4, released: dated),
+          _song(33, 'C', album: 4),
         ],
       ),
     );
@@ -350,6 +370,299 @@ void main() {
     await _settle();
     expect(music.current.moreFailed, isFalse);
     expect(music.current.matches, hasLength(50));
+  });
+
+  group('songs with versions', () {
+    const weeknd = ArtistHit(source: 'deezer:artist:5', name: 'The Weeknd');
+
+    /// The Hills on three albums, the best-of first, undated as a search is.
+    LookupMatch hills(int album) =>
+        _song(100 + album, 'The Hills', album: album, released: null);
+    void dates(_Scripted source) => source.dates.addAll({
+      'deezer:album:1': const Released(2021),
+      'deezer:album:2': const Released(2015),
+      'deezer:album:3': const Released(2024),
+    });
+    String count(MusicLookupController music) =>
+        musicCountLine(music, MusicScope.songs);
+
+    test('a row shows the release found first, with no versions, until all '
+        'of its releases are checked', () async {
+      final (music, source) = build(
+        (request) => MusicPage(
+          matches: [
+            hills(1),
+            hills(2),
+            hills(3),
+            _song(9, 'Other', album: 9, released: null),
+          ],
+          total: 4,
+        ),
+      );
+      dates(source);
+      source.gate = Completer<void>();
+      music
+        ..setScope(MusicScope.songs)
+        ..search('the hills');
+      await _settle();
+      SongGroup row() => music.songs.first;
+      expect(count(music), '2 songs · Checking releases…');
+      expect(row().shown.albumSource, 'deezer:album:1');
+      expect(row().settled, isFalse);
+      expect(row().original, isNull);
+      expect(row().versions.map(row().badgeOf), everyElement(isNull));
+
+      final seen = <(String?, bool)>[];
+      music.addListener(
+        () => seen.add((row().shown.albumSource, row().settled)),
+      );
+      source.gate!.complete();
+      source.gate = null;
+      for (var i = 0; i < 6; i++) {
+        await _settle();
+      }
+      // The original and the count come at once, never one before the other.
+      expect(seen.toSet(), {
+        ('deezer:album:1', false),
+        ('deezer:album:2', true),
+      });
+      expect(count(music), '2 songs, best match first');
+      expect(row().versions.map(row().badgeOf), ['Original', null, null]);
+      expect(source.datesAsked.last, 'deezer:album:9', reason: 'by rank');
+    });
+
+    test('a release that could not be asked about leaves the row without '
+        'versions', () async {
+      final (music, source) = build(
+        (request) => MusicPage(matches: [hills(1), hills(2)]),
+      );
+      source.gate = Completer<void>();
+      music
+        ..setScope(MusicScope.songs)
+        ..search('the hills');
+      await _settle();
+      source.gate!.completeError(const LookupException(LookupFailure.offline));
+      await _settle();
+      await _settle();
+      expect(music.current.checking, isFalse);
+      expect(music.songs.single.settled, isFalse);
+      expect(count(music), '1 song');
+    });
+
+    test('the release picked stays the one its row shows', () async {
+      final (music, source) = build(
+        (request) => MusicPage(matches: [hills(1), hills(2)]),
+      );
+      dates(source);
+      source.gate = Completer<void>();
+      music
+        ..setScope(MusicScope.songs)
+        ..search('the hills');
+      await _settle();
+      music.hold(music.songs.single.shown.source);
+      source.gate!.complete();
+      for (var i = 0; i < 4; i++) {
+        await _settle();
+      }
+      expect(music.songs.single.settled, isTrue);
+      expect(music.songs.single.shown.albumSource, 'deezer:album:1');
+      music.hold(null);
+      expect(music.songs.single.shown.albumSource, 'deezer:album:2');
+    });
+
+    test('the list of versions counts them so far while a page is on its '
+        'way', () async {
+      final (music, source) = build(
+        (request) => request.cursor == 0
+            ? MusicPage(matches: [hills(1), hills(3)], next: 25)
+            : MusicPage(matches: [hills(2)]),
+      );
+      dates(source);
+      source.pageGate = Completer<void>();
+      music
+        ..setScope(MusicScope.songs)
+        ..search('the hills');
+      for (var i = 0; i < 4; i++) {
+        await _settle();
+      }
+      music.openVersions(music.songs.single);
+      expect(count(music), 'The Hills · 2 versions so far');
+      expect(music.versions!.versions.map(music.versions!.badgeOf), [
+        null,
+        null,
+      ]);
+      source.pageGate!.complete();
+      for (var i = 0; i < 4; i++) {
+        await _settle();
+      }
+      expect(count(music), 'The Hills · 3 versions');
+      expect(music.versions!.versions.map((m) => m.albumSource), [
+        'deezer:album:2',
+        'deezer:album:3',
+        'deezer:album:1',
+      ]);
+      expect(music.canGoBack, isTrue);
+      music.back();
+      expect(music.versions, isNull);
+      expect(music.canGoBack, isFalse);
+    });
+
+    test("an artist's songs count up while they load and are filtered; their "
+        'versions wait for the last page', () async {
+      final (music, source) = build(
+        (request) => switch ((request.list, request.cursor)) {
+          (MusicSearch(), _) => const MusicPage(artists: [weeknd]),
+          (_, 0) => MusicPage(
+            matches: [
+              _song(1, 'The Hills', album: 1),
+              _song(2, 'Often', album: 1),
+            ],
+            total: 4,
+            next: 25,
+          ),
+          _ => MusicPage(
+            matches: [
+              _song(3, 'The Hills', album: 2),
+              _song(4, 'Hills Again', album: 2),
+            ],
+            total: 4,
+          ),
+        },
+      );
+      source.pageGate = Completer<void>();
+      music
+        ..setScope(MusicScope.songs)
+        ..search('weeknd')
+        ..openArtist(weeknd);
+      await _settle();
+      expect(count(music), 'The Weeknd · Loading songs… 2 of 4');
+      expect(music.songs.map((s) => s.settled), everyElement(isFalse));
+      music.setFilter('hills');
+      expect(music.songs.map((s) => s.title), ['The Hills']);
+
+      source.pageGate!.complete();
+      await _settle();
+      expect(count(music), 'The Weeknd · 3 songs · 2 match');
+      expect(music.songs.first.settled, isTrue);
+      expect(music.songs.first.found, hasLength(2));
+      music.setFilter('often');
+      expect(count(music), 'The Weeknd · 3 songs · 1 match');
+      music.setFilter('hillz');
+      expect(count(music), 'The Weeknd · 3 songs · No matches');
+      // The filter goes with the artist.
+      music.closeArtist();
+      expect(music.filter, '');
+    });
+
+    test('a page that fails leaves the songs so far and nothing told of '
+        'them', () async {
+      final (music, source) = build(
+        (request) => MusicPage(
+          matches: [_song(1, 'The Hills'), _song(2, 'The Hills', album: 2)],
+          next: 25,
+        ),
+      );
+      source.pageGate = Completer<void>();
+      music
+        ..setScope(MusicScope.songs)
+        ..search('weeknd')
+        ..openArtist(weeknd);
+      await _settle();
+      source.failure = LookupFailure.other;
+      source.pageGate!.complete();
+      await _settle();
+      expect(music.current.moreFailed, isTrue);
+      expect(count(music), 'The Weeknd · 1 song so far');
+      expect(music.songs.single.settled, isFalse);
+    });
+
+    test('extended search replaces the songs and Back to standard brings '
+        'them back as they were', () async {
+      final (music, source) = build(
+        (request) => MusicPage(
+          matches: [_song(1, 'Hill Song'), _song(2, 'The Hills', album: 2)],
+          artists: const [
+            ArtistHit(
+              source: 'deezer:artist:5',
+              name: 'The Weeknd',
+              pictureUrl: 'photo',
+              albums: 87,
+            ),
+          ],
+        ),
+      );
+      source.extended = (request) => MusicPage(
+        matches: [_song(7, 'The Hills', album: 7)],
+        artists: request.list is MusicSearch
+            ? const [ArtistHit(source: 'itunes:artist:1', name: 'The Weeknd')]
+            : const [],
+      );
+      music
+        ..setScope(MusicScope.songs)
+        ..search('the hills');
+      await _settle();
+      final standard = music.current;
+      expect(music.offersExtended, isTrue);
+      await music.extendedSearch();
+      expect(source.asked.last.catalog, MusicCatalog.extended);
+      expect(music.isExtended, isTrue);
+      expect(music.offersExtended, isFalse);
+      expect(music.songs.single.shown.source, 'deezer:track:7');
+      expect(music.artists.single.source, 'itunes:artist:1');
+      expect(music.artists.single.pictureUrl, 'photo');
+
+      // An artist opened there is the second catalog's.
+      music.openArtist(music.artists.single);
+      await _settle();
+      expect(source.asked.last.catalog, MusicCatalog.extended);
+      expect(source.asked.last.list, isA<MusicArtist>());
+      music.closeArtist();
+      expect(music.isExtended, isTrue);
+      expect(music.songs, hasLength(1));
+
+      final asked = source.asked.length;
+      music.backToStandard();
+      expect(music.isExtended, isFalse);
+      expect(music.current, same(standard));
+      expect(music.songs.first.title, 'The Hills');
+      expect(music.artists.single.source, 'deezer:artist:5');
+      expect(source.asked, hasLength(asked));
+      expect(music.offersExtended, isTrue);
+    });
+
+    test('other words and the Albums side leave the extended songs; a '
+        'failure keeps the standard ones', () async {
+      final (music, source) = build(
+        (request) => MusicPage(matches: [_song(1, 'The Hills')]),
+      );
+      source.extended = (_) => MusicPage(matches: [_song(7, 'The Hills')]);
+      music
+        ..setScope(MusicScope.songs)
+        ..search('the hills');
+      await _settle();
+      await music.extendedSearch();
+      expect(music.isExtended, isTrue);
+      music.search('often');
+      await _settle();
+      expect(music.isExtended, isFalse);
+      expect(source.asked.last.catalog, MusicCatalog.standard);
+
+      await music.extendedSearch();
+      music.setScope(MusicScope.albums);
+      await _settle();
+      expect(music.isExtended, isFalse);
+      expect(source.asked.last.catalog, MusicCatalog.standard);
+
+      music.setScope(MusicScope.songs);
+      music.search('starboy');
+      await _settle();
+      source.failure = LookupFailure.offline;
+      await music.extendedSearch();
+      expect(music.isExtended, isFalse);
+      expect(music.current.extended, ExtendedSearch.failed);
+      expect(music.offersExtended, isTrue);
+      expect(music.songs, hasLength(1));
+    });
   });
 
   test('an empty search clears everything', () async {
