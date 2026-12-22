@@ -12,6 +12,7 @@ import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/dev/fake_covers.dart';
 import 'package:library_app/features/settings/artists_without_photo_screen.dart';
+import 'package:library_app/features/library_data/library_data_screen.dart';
 import 'package:library_app/features/settings/connection_screen.dart';
 import 'package:library_app/features/settings/your_covers_screen.dart';
 
@@ -86,23 +87,30 @@ void main() {
     );
   });
 
-  testWidgets('Library connection lists the group while there are covers', (
+  testWidgets('Library data lists the group while there are covers', (
     tester,
   ) async {
-    await pump(tester, const ConnectionScreen());
+    await pump(tester, const LibraryDataScreen());
     expect(find.text('YOUR COVERS'), findsOneWidget);
     expect(find.text('Uploaded covers'), findsOneWidget);
     expect(find.text('4 covers · 2 unused · 2.0 MB'), findsOneWidget);
-    await tester.ensureVisible(find.text('Review'));
-    await tester.tap(find.text('Review'));
+    await tester.ensureVisible(find.bySemanticsLabel('Review uploaded covers'));
+    await tester.tap(find.bySemanticsLabel('Review uploaded covers'));
     await tester.pumpAndSettle();
     expect(find.byType(YourCoversScreen), findsOneWidget);
+  });
+
+  testWidgets('Library connection has none of it', (tester) async {
+    await pump(tester, const ConnectionScreen());
+    expect(find.text('YOUR COVERS'), findsNothing);
+    expect(find.text('Uploaded covers'), findsNothing);
+    expect(find.text('Artist photos'), findsNothing);
   });
 
   testWidgets('and not without any, nor any artist', (tester) async {
     await pump(
       tester,
-      const ConnectionScreen(),
+      const LibraryDataScreen(),
       withFiles: const {},
       withEntries: [mummy],
     );
@@ -111,7 +119,7 @@ void main() {
     expect(find.text('YOUR COVERS'), findsNothing);
   });
 
-  group('Artist photos (Settings › Library connection: artist photos not '
+  group('Artist photos (Settings › Library data: artist photos not '
       'ready yet)', () {
     const record = 'artists/_missing.json';
     Uint8List text(String text) => Uint8List.fromList(text.codeUnits);
@@ -119,7 +127,7 @@ void main() {
     testWidgets('a read-only row that waits for the desktop\'s first run', (
       tester,
     ) async {
-      await pump(tester, const ConnectionScreen(), withFiles: const {});
+      await pump(tester, const LibraryDataScreen(), withFiles: const {});
       expect(find.text('YOUR COVERS'), findsOneWidget);
       expect(find.text('Uploaded covers'), findsNothing);
       expect(find.text('Artist photos'), findsOneWidget);
@@ -129,7 +137,7 @@ void main() {
       );
       // No Pause, Resume or Check again here.
       expect(find.text('Check again'), findsNothing);
-      expect(find.text('Review'), findsNothing);
+      expect(find.bySemanticsLabel('Review artist photos'), findsNothing);
     });
 
     testWidgets('after it, with every artist covered: the count alone', (
@@ -137,7 +145,7 @@ void main() {
     ) async {
       await pump(
         tester,
-        const ConnectionScreen(),
+        const LibraryDataScreen(),
         withFiles: {
           record: text(
             '{\n  "version": 1,\n  "backfilled": "2026-11-15",\n'
@@ -151,7 +159,7 @@ void main() {
       expect(find.text('1 of 1 artist has one'), findsOneWidget);
       // Nobody to review, and the review of uploaded covers leaves the
       // artists' folder alone.
-      expect(find.text('Review'), findsNothing);
+      expect(find.bySemanticsLabel('Review artist photos'), findsNothing);
       expect(find.text('Uploaded covers'), findsNothing);
     });
 
@@ -232,7 +240,7 @@ void main() {
         'Review, which opens Without a photo', (tester) async {
       await pump(
         tester,
-        const ConnectionScreen(),
+        const LibraryDataScreen(),
         withFiles: {
           record: text(backfilled),
           'artists/alice-in-chains.jpg': text('photo'),
@@ -240,8 +248,8 @@ void main() {
         withEntries: [dirt, ghost, rats, abba, various],
       );
       expect(find.text('1 of 3 artists have one · 2 without'), findsOneWidget);
-      await tester.ensureVisible(find.text('Review'));
-      await tester.tap(find.text('Review'));
+      await tester.ensureVisible(find.bySemanticsLabel('Review artist photos'));
+      await tester.tap(find.bySemanticsLabel('Review artist photos'));
       await tester.pumpAndSettle();
       expect(find.byType(ArtistsWithoutPhotoScreen), findsOneWidget);
       expect(find.text('Without a photo'), findsOneWidget);

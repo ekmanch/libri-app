@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'app_icons.dart';
+import 'count_badge.dart';
 import 'row_ink_well.dart';
 
 /// A row in Settings and the connection screen (Settings › Library connection):
@@ -23,6 +24,7 @@ class SettingRow extends StatelessWidget {
     this.minHeight = 52,
     this.labelWidth,
     this.emphasizedValue = false,
+    this.badge = 0,
   });
 
   final String label;
@@ -44,6 +46,10 @@ class SettingRow extends StatelessWidget {
   /// "nothing followed".
   final bool emphasizedValue;
 
+  /// How many things wait behind a row with a [detail], shown after its
+  /// label while there are any.
+  final int badge;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -56,9 +62,21 @@ class SettingRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: theme.textTheme.bodyLarge!.copyWith(fontSize: 16),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: theme.textTheme.bodyLarge!.copyWith(
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                    if (badge > 0) ...[
+                      const SizedBox(width: 8),
+                      CountBadge(badge),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Text(

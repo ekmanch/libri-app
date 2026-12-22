@@ -12,6 +12,8 @@ import '../library/home_return_provider.dart';
 import '../library/home_type_provider.dart';
 import '../library/library_home_screen.dart';
 import '../library/recent_changes.dart';
+import '../library_data/link_check_runner.dart';
+import '../library_data/links_nudge.dart';
 import '../music/artist_photo_sheet.dart';
 import '../settings/display_preferences.dart';
 import '../../theme/app_theme.dart';
@@ -80,6 +82,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   late final SyncScheduler _scheduler;
   AppLifecycleListener? _lifecycle;
+  LinkCheckRunner? _linkChecks;
   StreamSubscription<ReleaseTap>? _taps;
 
   /// Whether the Library › Token expires soon dialog is being shown, so a
@@ -200,13 +203,41 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.listenManual(droppedSeasonsProvider, (_, dropped) {
       if (dropped.isNotEmpty) unawaited(_askAboutDroppedSeasons());
     });
+    // The online links, a title at a time while the app is open and nobody
+    // uses it (DESIGN.md 10c).
+    if (ref.read(linkChecksRunProvider)) {
+      _linkChecks = LinkCheckRunner(
+        check: () => ref.read(linkCheckerProvider).checkNext(),
+        isFree: _linkCheckIsFree,
+      )..start();
+    }
     _lifecycle = AppLifecycleListener(
+      onStateChange: (state) =>
+          _linkChecks?.inFront = state == AppLifecycleState.resumed,
       onResume: () {
         unawaited(_warnAboutToken());
         unawaited(_recordOpen());
         unawaited(_runDailyChecks());
       },
     );
+  }
+
+  /// Whether a link may be checked now: the library is there, nothing lies
+  /// over the home, no other check runs, and the connection is one the
+  /// checks may use.
+  Future<bool> _linkCheckIsFree() async {
+    if (!mounted ||
+        !ref.read(libraryProvider).hasValue ||
+        !(ModalRoute.of(context)?.isCurrent ?? true) ||
+        ref.read(artworkResolverProvider).isBusy ||
+        ref.read(upcomingSchedulerProvider).progress.value.running) {
+      return false;
+    }
+    final wifiOnly = ref.read(displayPreferencesProvider).upcomingWifiOnly;
+    if (wifiOnly && await ref.read(networkKindProvider).isOnMobileData()) {
+      return false;
+    }
+    return mounted;
   }
 
   /// Records the open for Just released, then sets up the notifications:
@@ -296,6 +327,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void dispose() {
     _taps?.cancel();
+    _linkChecks?.dispose();
     _lifecycle?.dispose();
     _scheduler.dispose();
     super.dispose();
@@ -436,6 +468,17 @@ class _AppShellState extends ConsumerState<AppShell> {
                 ),
               ],
             ),
+            if (_tab == ShellTab.library)
+              Positioned(
+                left: 16,
+                right: 16,
+                // Where the other messages come up, 16 dp over the pill.
+                bottom:
+                    AppShell.contentBottomPadding -
+                    2 +
+                    MediaQuery.paddingOf(context).bottom,
+                child: const LinksNudgeToast(),
+              ),
             Positioned(
               left: 20,
               right: 20,

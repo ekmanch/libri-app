@@ -17,8 +17,6 @@ import '../sync/conflict_dialog.dart';
 import '../sync/relative_time.dart';
 import '../sync/sync_state.dart';
 import '../sync/token_expiry.dart';
-import 'artists_without_photo_screen.dart';
-import 'your_covers_screen.dart';
 
 /// Opens Settings › Library connection above everything, like Settings.
 Future<void> openConnectionScreen(BuildContext context) {
@@ -126,17 +124,6 @@ class ConnectionScreen extends ConsumerWidget {
     final connection = ref.watch(libraryConnectionProvider);
     final local = connection.keptLocally;
     final status = ref.watch(syncStatusProvider).value ?? SyncStatus.idle;
-    final covers = ref.watch(coverFilesProvider);
-    final library = ref.watch(libraryProvider).value;
-    // The photos and the record change the Artist photos row.
-    ref.watch(artistPhotoFilesProvider);
-    final artistPhotos = library == null
-        ? null
-        : artistPhotosSummary(
-            library,
-            ref.watch(coverStoreProvider),
-            local: local,
-          );
     final expired =
         status.phase == SyncPhase.tokenProblem &&
         tokenHasExpired(connection, DateTime.now());
@@ -280,106 +267,6 @@ class ConnectionScreen extends ConsumerWidget {
                       detail: 'When you open Libri, then every 30 seconds',
                       minHeight: 56,
                     ),
-                  ],
-                  // Whenever the library has cover files of its own, or
-                  // artists whose photos are kept with them.
-                  if (library != null &&
-                      (covers.isNotEmpty || artistPhotos != null)) ...[
-                    const SectionHeading(
-                      'Your covers',
-                      padding: _sectionPadding,
-                    ),
-                    if (covers.isNotEmpty)
-                      Container(
-                        constraints: const BoxConstraints(minHeight: 64),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(color: colors.divider),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Uploaded covers',
-                                    style: theme.textTheme.bodyLarge,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    uploadedCoversSummary(covers, library),
-                                    style: theme.textTheme.bodySmall!.copyWith(
-                                      fontSize: 14,
-                                      fontStyle: FontStyle.normal,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            AppButton(
-                              label: 'Review',
-                              kind: AppButtonKind.outline,
-                              compact: true,
-                              horizontalPadding: 14,
-                              onPressed: () => openYourCoversScreen(context),
-                            ),
-                          ],
-                        ),
-                      ),
-                    // No Pause, Resume or Check again: the first full run
-                    // is the desktop's. Review lists the artists without
-                    // a photo.
-                    if (artistPhotos != null)
-                      Container(
-                        constraints: const BoxConstraints(minHeight: 64),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(color: colors.divider),
-                          ),
-                        ),
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Artist photos',
-                                    style: theme.textTheme.bodyLarge,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    artistPhotos.text,
-                                    style: theme.textTheme.bodySmall!.copyWith(
-                                      fontSize: 14,
-                                      height: 1.4,
-                                      fontStyle: FontStyle.normal,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (artistPhotos.review) ...[
-                              const SizedBox(width: 12),
-                              AppButton(
-                                label: 'Review',
-                                kind: AppButtonKind.outline,
-                                compact: true,
-                                horizontalPadding: 14,
-                                onPressed: () =>
-                                    openArtistsWithoutPhotoScreen(context),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
                   ],
                 ],
               ),

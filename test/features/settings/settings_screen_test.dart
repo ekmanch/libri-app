@@ -53,8 +53,10 @@ void main() {
     await tester.scrollUntilVisible(find.text('GAMES'), 150);
     expect(find.text('PLANS'), findsOneWidget);
     expect(isSelected(tester, find.text('PC')), isTrue);
-    await tester.scrollUntilVisible(find.text('ABOUT'), 150);
+    await tester.scrollUntilVisible(find.text('Library data'), 150);
     expect(find.text('DATA'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Version 0.1.0'), 150);
+    expect(find.text('ABOUT'), findsOneWidget);
     expect(find.text('Libri'), findsOneWidget);
     expect(find.text('Version 0.1.0'), findsOneWidget);
   });

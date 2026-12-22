@@ -123,6 +123,9 @@ Future<Widget> bootstrap(
       creatorCheckProvider.overrideWith(fileCreatorCheck),
       franchiseCheckDayProvider.overrideWith(fileFranchiseCheckDay),
       upcomingScheduleStoreProvider.overrideWith(fileUpcomingScheduleStore),
+      linkCheckStoreProvider.overrideWith(fileLinkCheckStore),
+      // Not for the generated entries, which no source knows.
+      linkChecksRunProvider.overrideWithValue(!longListsEnabled),
       networkKindProvider.overrideWithValue(const InterfaceNetworkKind()),
       if (longListsEnabled)
         libraryRepositoryProvider.overrideWithValue(

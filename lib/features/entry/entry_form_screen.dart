@@ -81,11 +81,23 @@ Future<Entry?> openNewEntryForm(
 
 /// Opens the form (Add / edit entry) to edit [entry]. Resolves with the saved
 /// entry, or null when the user went back.
-Future<Entry?> openEditEntryForm(BuildContext context, Entry entry) {
-  return Navigator.of(
-    context,
-    rootNavigator: true,
-  ).push<Entry>(MaterialPageRoute(builder: (_) => EntryFormScreen.edit(entry)));
+///
+/// With a [match] the form starts as if it had been picked with "Look up
+/// again" ("Find a new match…" in Settings › Library data › Broken link);
+/// [reviewSplit] opens the season split over it as soon as the splits are
+/// known (Relinked automatically › Review season split).
+Future<Entry?> openEditEntryForm(
+  BuildContext context,
+  Entry entry, {
+  LookupMatch? match,
+  bool reviewSplit = false,
+}) {
+  return Navigator.of(context, rootNavigator: true).push<Entry>(
+    MaterialPageRoute(
+      builder: (_) =>
+          EntryFormScreen.edit(entry, match: match, reviewSplit: reviewSplit),
+    ),
+  );
 }
 
 /// A tag the lookup matched, with the role it is for (null for a genre).
@@ -99,12 +111,15 @@ typedef _Suggestion = ({String tag, TagCategory? category});
 /// series, has seasons instead of a date (Add / edit entry › Edit a show);
 /// movies, books, games and anime movies have Series and Number fields.
 class EntryFormScreen extends ConsumerStatefulWidget {
-  const EntryFormScreen.edit(Entry this.entry, {super.key})
-    : type = null,
-      title = null,
-      kind = null,
-      match = null,
-      tags = const [];
+  const EntryFormScreen.edit(
+    Entry this.entry, {
+    super.key,
+    this.match,
+    this.reviewSplit = false,
+  }) : type = null,
+       title = null,
+       kind = null,
+       tags = const [];
 
   const EntryFormScreen.create({
     super.key,
@@ -113,7 +128,8 @@ class EntryFormScreen extends ConsumerStatefulWidget {
     this.kind,
     this.match,
     this.tags = const [],
-  }) : entry = null;
+  }) : entry = null,
+       reviewSplit = false;
 
   final Entry? entry;
   final MediaType? type;
@@ -123,6 +139,9 @@ class EntryFormScreen extends ConsumerStatefulWidget {
   /// lookup's Albums | Songs switch was on. A [match] says it itself.
   final EntryKind? kind;
   final LookupMatch? match;
+
+  /// Whether the season split opens over the form by itself.
+  final bool reviewSplit;
 
   /// Tags a new entry starts with, e.g. a plan's tags from its pool (Plans ›
   /// All Halloween: add, edit, remove).
@@ -285,7 +304,8 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
   void initState() {
     super.initState();
     final entry = widget.entry;
-    final match = widget.match;
+    // An edited entry takes its match below, as "Look up again" does.
+    final match = entry == null ? widget.match : null;
     _match = match;
     _type = entry?.type ?? match?.type ?? widget.type ?? MediaType.movies;
     _kind =
@@ -374,7 +394,11 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     _splitAuto = entry == null && match != null;
     _seedSeason();
     _creatorFocus.addListener(() => setState(() {}));
-    unawaited(_loadSplits());
+    if (entry != null && widget.match != null) {
+      _applyMatch(widget.match!);
+    } else {
+      unawaited(_loadSplits());
+    }
   }
 
   /// "209867" of "tmdb:tv:209867".
@@ -446,7 +470,14 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
         )?.id;
       }
     });
+    if (widget.reviewSplit && !_splitReviewed && (splits?.length ?? 0) > 1) {
+      _splitReviewed = true;
+      await _pickSplit();
+    }
   }
+
+  /// Whether the split has opened by itself.
+  bool _splitReviewed = false;
 
   /// The split the seasons are in now, among [_splits]; null for seasons
   /// set by hand or while the splits are not known.
@@ -1483,6 +1514,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       entry = await _withCoversMoved(entry);
       await repository.apply(UpdateEntry(entry));
       saved = entry;
+      await _settleSplit(entry);
       // A pick replaces the cover, whether it brought a new source or the
       // one the entry had (the same book, whose cover may come from
       // elsewhere now), as does a source edited by hand.
@@ -1501,6 +1533,16 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       await repository.apply(DeleteEntry(old.id));
     }
     if (mounted) Navigator.pop(context, saved);
+  }
+
+  /// The seasons were looked at after Libri replaced the show's link
+  /// (Settings › Library data › Relinked automatically), changed or not: the
+  /// checks go by them again, and ask the show at once.
+  Future<void> _settleSplit(Entry entry) async {
+    final repository = ref.read(libraryRepositoryProvider);
+    if (!(await repository.loadMatches()).awaitsSplit(entry)) return;
+    await repository.applyMatches(SettleSplit(entry.id));
+    if (mounted) ref.read(splitChangedProvider)?.call(entry.id);
   }
 
   /// A type change takes the entry's own cover files along: each file

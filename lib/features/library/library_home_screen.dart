@@ -23,6 +23,7 @@ import '../../widgets/search_field.dart';
 import '../entry/series.dart';
 import '../music/music_tab.dart';
 import '../settings/display_preferences.dart';
+import '../library_data/online_links.dart';
 import '../settings/settings_screen.dart';
 import '../sync/sync_banner.dart';
 import 'library_skeleton.dart';
@@ -434,7 +435,18 @@ class _LibraryHomeScreenState extends ConsumerState<LibraryHomeScreen> {
                     .read(displayPreferencesProvider.notifier)
                     .setHomeView,
               ),
-            SettingsButton(onPressed: _openSettings),
+            // Its own consumer: the pages build this header on their own.
+            Consumer(
+              builder: (context, ref, _) => SettingsButton(
+                onPressed: _openSettings,
+                news:
+                    ref.watch(
+                      onlineLinksProvider.select((l) => l.unseen.isNotEmpty),
+                    )
+                    ? 'Online links changed'
+                    : null,
+              ),
+            ),
           ],
         ),
         const SyncBannerCard(),

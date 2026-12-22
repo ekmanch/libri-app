@@ -18,7 +18,7 @@ import '../../widgets/page_header.dart';
 import '../../widgets/touch_target.dart';
 
 /// "15 covers · 3 unused · 9.8 MB": the Uploaded covers row of Settings ›
-/// Library connection.
+/// Library data.
 String uploadedCoversSummary(List<CoverFile> files, Library library) {
   final unused = unusedCovers(files, library).length;
   final size = files.fold<int>(0, (sum, file) => sum + file.size);
@@ -29,7 +29,7 @@ String uploadedCoversSummary(List<CoverFile> files, Library library) {
   ].join(' · ');
 }
 
-/// The Artist photos row of Settings › Library connection (and its state
+/// The Artist photos row of Settings › Library data (and its state
 /// "artist photos not ready yet"; DESIGN.md section 10e): what it says,
 /// and whether it has a Review button, which opens Settings › Artists
 /// without a photo. The phone never runs the first full run, so until the

@@ -35,10 +35,13 @@ import 'package:library_app/features/entry/entry_details_sheet.dart';
 import 'package:library_app/features/music/music_tab.dart';
 import 'package:library_app/features/settings/entry_view.dart';
 import 'package:library_app/features/shell/app_shell.dart';
-import 'package:library_app/features/settings/connection_screen.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_source.dart';
+import 'package:library_app/dev/demo_links.dart';
+import 'package:library_app/features/library_data/library_data_screen.dart';
+import 'package:library_app/features/library_data/broken_links_screen.dart';
+import 'package:library_app/data/lookup/lookup_providers.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
 import 'package:library_app/data/lookup/public_rating.dart';
 import 'package:library_app/features/entry/public_rating_line.dart';
@@ -305,7 +308,7 @@ Future<void> waitForImages(WidgetTester tester, {int count = 1}) async {
 /// the two Extended search states, Pick a cover: more covers found; Music ›
 /// Artist, text view with its photo, Artist photo, larger and its "no photo
 /// yet" state, Pick a photo and its states, Artist photo: your pick wasn't
-/// saved; Settings › Library connection: artist photos not ready yet, and
+/// saved; Settings › Library data: artist photos not ready yet, and
 /// ready; Settings › Artists without a photo. Captures are prefixed
 /// "large-text-" above 1.
 Future<void> walkArtistPhotos(WidgetTester tester, {double scale = 1}) async {
@@ -530,14 +533,14 @@ Future<void> walkArtistPhotos(WidgetTester tester, {double scale = 1}) async {
   await capture(tester, '${prefix}a56-music-artists-grid');
   await pickView(tester, 'Text');
 
-  // Settings › Library connection: waiting for the desktop, then counts.
+  // Settings › Library data: waiting for the desktop, then counts.
   Future<void> showArtistRow() async {
     await tester.scrollUntilVisible(
       find.text('Artist photos'),
       200,
       scrollable: find
           .descendant(
-            of: find.byType(ConnectionScreen),
+            of: find.byType(LibraryDataScreen),
             matching: find.byWidgetPredicate(
               (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
             ),
@@ -547,9 +550,9 @@ Future<void> walkArtistPhotos(WidgetTester tester, {double scale = 1}) async {
     await tester.pumpAndSettle();
   }
 
-  await push(const ConnectionScreen());
+  await push(const LibraryDataScreen());
   await showArtistRow();
-  await capture(tester, '${prefix}a56-connection-artist-photos-waiting');
+  await capture(tester, '${prefix}a56-library-data-artist-photos-waiting');
   remote.files['artists/_missing.json'] = Uint8List.fromList(
     '{\n  "version": 1,\n  "backfilled": "2026-11-15",\n  "artists": {}\n}\n'
         .codeUnits,
@@ -557,7 +560,7 @@ Future<void> walkArtistPhotos(WidgetTester tester, {double scale = 1}) async {
   await tester.runAsync(store.refresh);
   await tester.pumpAndSettle();
   await showArtistRow();
-  await capture(tester, '${prefix}a56-connection-artist-photos');
+  await capture(tester, '${prefix}a56-library-data-artist-photos');
   // Review: every artist with no file of their own.
   await tester.tap(find.text('Review').last);
   await tester.pumpAndSettle();
@@ -1796,21 +1799,21 @@ Future<void> walkOwnCovers(WidgetTester tester, {double scale = 1}) async {
   await tester.pumpAndSettle();
   await closeSheet(tester);
 
-  // Settings › Library connection: Your covers, and the review.
-  await push(const ConnectionScreen());
+  // Settings › Library data: Your covers, and the review.
+  await push(const LibraryDataScreen());
   await tester.scrollUntilVisible(
     find.text('Uploaded covers'),
     100,
     scrollable: find
         .descendant(
-          of: find.byType(ConnectionScreen),
+          of: find.byType(LibraryDataScreen),
           matching: find.byType(Scrollable),
         )
         .first,
   );
   await tester.pumpAndSettle();
-  await capture(tester, '${prefix}d6-connection-your-covers');
-  await tester.tap(find.text('Review'));
+  await capture(tester, '${prefix}d6-library-data-your-covers');
+  await tester.tap(find.bySemanticsLabel('Review uploaded covers'));
   await tester.pumpAndSettle();
   await waitForImages(tester, count: 3);
   await capture(tester, '${prefix}d6-your-covers-review');
@@ -2603,8 +2606,143 @@ Future<void> walkAlbumMatch(
   await capture(tester, '${prefix}album-match-none');
 }
 
+/// Library › Home: online links nudge; the Library data row on Settings;
+/// Settings › Library data and the screens behind it: Suggestions, Broken link
+/// (an album, a show with a season open, one without a replacement),
+/// Relinked automatically and Not suggesting. The links are the mockups'
+/// ([DemoLinks]).
+Future<void> walkLibraryData(
+  WidgetTester tester, {
+  double scale = 1,
+  bool light = false,
+}) async {
+  final prefix = '${scale == 1 ? '' : 'large-text-'}${light ? 'light-' : ''}';
+  final clock = seasonClock;
+  seasonClock = () => DateTime(2026, 12, 22, 12);
+  addTearDown(() => seasonClock = clock);
+  final demo = DemoLinks.of(
+    decodeLibrary(File(FixtureLibraryRepository.assetPath).readAsStringSync()),
+    today: DateTime(2026, 12, 22),
+  );
+  final directory = Directory.systemTemp.createTempSync('libri-walk-links');
+  addTearDown(() => directory.deleteSync(recursive: true));
+  const irish = 'music/irish-pub-songs-various-artists';
+  final store = fakeCoverStore(
+    directory: directory,
+    files: {demoCoverPath(irish): fakeCoverPng(irish, square: true)},
+  );
+  await tester.runAsync(store.refresh);
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        ...fakeLookupOverrides(source: FakeLookupSource(records: demo.records)),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(
+            loadJson: () async => encodeLibrary(demo.library),
+            matches: demo.matches,
+          ),
+        ),
+        coverStoreProvider.overrideWithValue(store),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  final container = ProviderScope.containerOf(
+    tester.element(find.byType(LibraryApp)),
+  );
+  container
+      .read(displayPreferencesProvider.notifier)
+      .replace(
+        DisplayPreferences(themeMode: light ? ThemeMode.light : ThemeMode.dark),
+      );
+  container.read(linkCheckStoreProvider).showFull(demo.full);
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 3);
+  await capture(tester, '${prefix}links-nudge');
+
+  await tester.tap(find.byTooltip('Settings'));
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(find.text('Version 0.1.0'), 300);
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}settings-library-data-row');
+  await tester.ensureVisible(find.text('Library data'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Library data'));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}library-data');
+
+  Future<void> tap(Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> back() async {
+    await tester.tap(find.byTooltip('Back').last);
+    await tester.pumpAndSettle();
+  }
+
+  await tap(find.bySemanticsLabel('Review suggestions'));
+  await tap(find.byTooltip('Next'));
+  await tap(find.byTooltip('Next'));
+  await waitForImages(tester, count: 1);
+  await capture(tester, '${prefix}library-data-suggestions');
+  await back();
+
+  await tap(find.bySemanticsLabel('Review broken links'));
+  await waitForImages(tester, count: 2);
+  await capture(tester, '${prefix}library-data-broken-link');
+  final list = find
+      .descendant(
+        of: find.byType(BrokenLinksScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+  await tester.drag(list, const Offset(0, -1000));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}library-data-broken-link-scrolled');
+  await tap(find.byTooltip('Next'));
+  await tap(find.text('Season 2 · 2025'));
+  await tester.drag(list, const Offset(0, 1000));
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 2);
+  await capture(tester, '${prefix}library-data-broken-link-show');
+  await tester.drag(list, const Offset(0, -1000));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}library-data-broken-link-show-scrolled');
+  await back();
+
+  await tap(find.bySemanticsLabel('Review relinked titles'));
+  await waitForImages(tester, count: 3);
+  await capture(tester, '${prefix}library-data-relinked');
+  await back();
+  await tap(find.bySemanticsLabel('Show albums without suggestions'));
+  await waitForImages(tester);
+  await capture(tester, '${prefix}library-data-not-suggesting');
+  await back();
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('library data in dark and light', (tester) async {
+    await walkLibraryData(tester);
+    await tester.pumpWidget(const SizedBox());
+    await walkLibraryData(tester, light: true);
+  });
+
+  testWidgets('library data at a larger text size', (tester) async {
+    await walkLibraryData(tester, scale: 1.3);
+  });
 
   testWidgets('album match in dark and light', (tester) async {
     await walkAlbumMatch(tester);

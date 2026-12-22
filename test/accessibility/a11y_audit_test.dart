@@ -14,9 +14,11 @@ import 'package:library_app/data/covers/cover_files.dart';
 import 'package:library_app/data/library_codec.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
+import 'package:library_app/dev/demo_links.dart';
 import 'package:library_app/dev/fake_covers.dart';
 import 'package:library_app/dev/fake_github_api.dart';
 import 'package:library_app/dev/fake_images.dart';
+import 'package:library_app/dev/fake_lookup.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/features/entry/entry_details_sheet.dart';
 import 'package:library_app/data/models/library.dart';
@@ -983,14 +985,85 @@ void main() {
       });
       await audit.step('your own covers: the review', () async {
         await audit.tap(find.byTooltip('Settings'));
-        await audit.tapText('Library source');
+        await audit.tapText('Library data');
         await audit.reveal(find.text('Uploaded covers'));
-        await audit.check('Settings › Library connection with your covers');
-        await audit.tapText('Review');
+        await audit.check('Settings › Library data with your covers');
+        await audit.tap(find.bySemanticsLabel('Review uploaded covers'));
         await audit.check('Settings › Your covers: review');
         await audit.tapText('Cancel');
         await audit.back();
         await audit.back();
+      });
+      handle.dispose();
+      report.addAll(audit.findings);
+      failures.addAll(audit.failures);
+    });
+  }
+
+  // Settings › Library data, its screens and the nudge on Home, with the links
+  // of the mockups.
+  for (final (label, mode, scale) in [
+    ('dark', ThemeMode.dark, 1.0),
+    ('light', ThemeMode.light, 1.0),
+    ('dark x1.3', ThemeMode.dark, 1.3),
+  ]) {
+    testWidgets('audit Library data $label', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(360, 780);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      final handle = tester.ensureSemantics();
+      final demo = DemoLinks.of(loadLinkedFixture(), today: DateTime.now());
+      final container = ProviderContainer(
+        overrides: [
+          ...fakeLookupOverrides(
+            source: FakeLookupSource(records: demo.records),
+          ),
+          libraryRepositoryProvider.overrideWithValue(
+            FixtureLibraryRepository(
+              loadJson: () async => encodeLibrary(demo.library),
+              matches: demo.matches,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(displayPreferencesProvider.notifier).setThemeMode(mode);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const LibraryApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final audit = _Audit(tester, label);
+      await audit.step('library data', () async {
+        await audit.check('Library › Home: online links nudge');
+        await audit.tap(find.byTooltip('Settings'));
+        await audit.tapText('Library data');
+        await audit.check('Settings › Library data');
+        await audit.tap(find.bySemanticsLabel('Review suggestions'));
+        await audit.check('Settings › Library data › Suggestions');
+        await audit.back();
+        await audit.tap(find.bySemanticsLabel('Review broken links'));
+        await audit.check('Settings › Library data › Broken link');
+        await audit.tap(find.byTooltip('Next'));
+        await audit.tapText('Season 2 · 2025');
+        await audit.check(
+          'Settings › Library data › Broken link, show details',
+        );
+        await audit.back();
+        await audit.tap(find.bySemanticsLabel('Review relinked titles'));
+        await audit.check('Settings › Library data › Relinked automatically');
+        await audit.back();
+        await audit.tap(
+          find.bySemanticsLabel('Show albums without suggestions'),
+        );
+        await audit.check('Settings › Library data › Not suggesting');
       });
       handle.dispose();
       report.addAll(audit.findings);

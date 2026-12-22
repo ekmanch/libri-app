@@ -18,6 +18,8 @@ import '../../widgets/section_heading.dart';
 import '../../widgets/segmented_control.dart';
 import '../../widgets/setting_row.dart';
 import '../../widgets/switch_row.dart';
+import '../library_data/library_data_screen.dart';
+import '../library_data/online_links.dart';
 import '../sync/sync_state.dart';
 import 'about_screen.dart';
 import 'connection_screen.dart';
@@ -96,6 +98,7 @@ class SettingsScreen extends ConsumerWidget {
     final composerCount = ref.watch(
       libraryProvider.select((l) => l.value?.composerCount ?? 0),
     );
+    final links = ref.watch(onlineLinksProvider);
     final languages = ref.watch(readingLanguagesProvider);
     final chosen = [for (final c in languages) ?isoLanguage(c)]
       ..sort((a, b) => a.name.compareTo(b.name));
@@ -281,6 +284,12 @@ class SettingsScreen extends ConsumerWidget {
                         ? 'This phone only'
                         : 'GitHub, private repo',
                     onTap: () => openConnectionScreen(context),
+                  ),
+                  SettingRow(
+                    label: 'Library data',
+                    badge: links.waiting,
+                    detail: links.summary,
+                    onTap: () => openLibraryDataScreen(context),
                   ),
                   const SectionHeading(
                     'Upcoming releases',
