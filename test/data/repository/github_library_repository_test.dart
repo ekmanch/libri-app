@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/github/github_api.dart';
 import 'package:library_app/data/library_codec.dart';
+import 'package:library_app/data/matches_codec.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/follow_kind.dart';
 import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/online_matches.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
@@ -69,8 +71,10 @@ void main() {
     expect(github.requests, [
       'GET library.json',
       'GET settings.json', // Not there: the defaults, with no file created.
+      'GET matches.json', // Nor this one: nothing declined.
       startsWith('GET library.json "'), // Conditional: answered 304.
       'GET settings.json', // A missing file has no ETag to ask with.
+      'GET matches.json',
     ]);
     expect(repo.status.phase, SyncPhase.idle);
     expect(repo.status.lastSynced, isNotNull);
@@ -82,11 +86,19 @@ void main() {
     final repo = repository();
     final emitted = <Object>[];
     final sub = repo.watch().listen(emitted.add);
-    await pumpEventQueue();
+    // Nothing to await: the files it reads take real time.
+    for (var i = 0; i < 200 && repo.status.lastChecked == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
     await repo.flush();
     await sub.cancel();
     expect(emitted, [sampleLibrary()]);
-    expect(github.requests, hasLength(2));
+    // The download and the check, each with the two files beside it.
+    expect(
+      github.requests.where((r) => r.startsWith('GET library.json')),
+      hasLength(2),
+    );
+    expect(github.requests, hasLength(6));
     expect(repo.status.lastChecked, isNotNull);
     repo.dispose();
   });
@@ -119,6 +131,7 @@ void main() {
     expect(github.requests, [
       startsWith('GET library.json "'),
       'GET settings.json',
+      'GET matches.json',
     ]);
     second.dispose();
   });
@@ -657,6 +670,7 @@ void main() {
     expect(dir.listSync().map((f) => f.uri.pathSegments.last).toSet(), {
       'library.json',
       'settings.json',
+      'matches.json',
       'sync.json',
     });
     expect(github.putCount, 0);
@@ -741,6 +755,7 @@ void main() {
         expect(github.requests, [
           startsWith('GET library.json "'),
           startsWith('GET settings.json "'),
+          'GET matches.json',
         ]);
         expect(github.text('library.json'), seedText, reason: 'untouched');
         repo.dispose();
@@ -1042,5 +1057,133 @@ void main() {
       expect(File('${dir.path}/settings.json').existsSync(), isFalse);
       repo.dispose();
     });
+  });
+
+  group('matches.json', () {
+    const declineOne = DeclineMatch(
+      'music/dirt-alice-in-chains',
+      'deezer:album:1',
+    );
+    final declined = encodeMatches(
+      OnlineMatches.none.decline(dirt.id, 'deezer:album:1'),
+    );
+
+    test('is created on the first decline, in its own commit', () async {
+      final repo = repository();
+      await repo.load();
+      await repo.flush();
+      expect(await repo.loadMatches(), OnlineMatches.none);
+      expect(github.text('matches.json'), isNull);
+      await repo.applyMatches(declineOne);
+      expect(repo.status.pendingCount, 1);
+      await settle(repo);
+      expect(github.putCount, 1);
+      expect(github.text('matches.json'), declined);
+      expect(
+        (await github.commits('matches.json', branch: 'main')).first.message,
+        'Decline an online match for Dirt',
+      );
+      expect(github.text('library.json'), seedText, reason: 'untouched');
+      expect(repo.status.pendingCount, 0);
+      repo.dispose();
+    });
+
+    test('deleting the entry removes its rows in the same round', () async {
+      github.setFile('matches.json', declined);
+      final repo = repository();
+      await repo.load();
+      await repo.flush();
+      await repo.apply(DeleteEntry(dirt.id));
+      expect((await repo.loadMatches()).isEmpty, isTrue);
+      await settle(repo);
+      expect(github.putCount, 2);
+      expect(github.text('matches.json'), emptyMatchesText);
+      expect(github.text('library.json'), isNot(contains(dirt.id)));
+      expect(repo.status.pendingCount, 0);
+      repo.dispose();
+    });
+
+    test('connecting removes the declined row and keeps the stop', () async {
+      github.setFile(
+        'matches.json',
+        encodeMatches(
+          OnlineMatches.none.decline(dirt.id, 'deezer:album:1').stop(dirt.id),
+        ),
+      );
+      final repo = repository();
+      await repo.load();
+      await repo.flush();
+      await repo.apply(ConnectAlbum(dirt.id, 'deezer:album:2'));
+      await settle(repo);
+      final matches = decodeMatches(github.text('matches.json')!);
+      expect(matches.declined, isEmpty);
+      expect(matches.isStopped(dirt.id), isTrue);
+      expect(
+        decodeLibrary(github.text('library.json')!).entryById(dirt.id)!.source,
+        'deezer:album:2',
+      );
+      repo.dispose();
+    });
+
+    test('changed on both sides, the answers made here go on top', () async {
+      github.setFile('matches.json', emptyMatchesText);
+      final repo = repository();
+      await repo.load();
+      await repo.flush();
+      github.failure = GitHubFailure.offline;
+      await repo.applyMatches(declineOne);
+      await settle(repo);
+      expect(repo.status.phase, SyncPhase.offline);
+      github.failure = null;
+      github.setFile(
+        'matches.json',
+        encodeMatches(OnlineMatches.none.stop('music/other')),
+      );
+      await repo.syncNow();
+      await repo.flush();
+      expect(repo.status.phase, SyncPhase.idle);
+      expect(
+        github.text('matches.json'),
+        encodeMatches(
+          OnlineMatches.none
+              .stop('music/other')
+              .decline(dirt.id, 'deezer:album:1'),
+        ),
+      );
+      repo.dispose();
+    });
+
+    test('a queued answer survives a restart', () async {
+      final first = repository();
+      await first.load();
+      await first.flush();
+      github.failure = GitHubFailure.offline;
+      await first.applyMatches(const StopSuggesting('music/x'));
+      await settle(first);
+      first.dispose();
+      github.failure = null;
+      final second = repository();
+      expect((await second.loadMatches()).isStopped('music/x'), isTrue);
+      await second.syncNow();
+      await second.flush();
+      expect(github.text('matches.json'), contains('music/x'));
+      second.dispose();
+    });
+
+    test(
+      'a file this version cannot read is reported, never replaced',
+      () async {
+        final repo = repository();
+        await repo.load();
+        await repo.flush();
+        github.setFile('matches.json', '{"version": 2}\n');
+        await repo.syncNow();
+        await repo.flush();
+        expect(repo.status.phase, isNot(SyncPhase.idle));
+        expect(github.text('matches.json'), '{"version": 2}\n');
+        expect(github.putCount, 0);
+        repo.dispose();
+      },
+    );
   });
 }

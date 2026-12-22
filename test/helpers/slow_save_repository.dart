@@ -1,6 +1,8 @@
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/library.dart';
+import 'package:library_app/data/models/online_matches.dart';
 import 'package:library_app/data/operations/library_operation.dart';
+import 'package:library_app/data/operations/match_operations.dart';
 import 'package:library_app/data/operations/settings_operations.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/data/repository/library_repository.dart';
@@ -42,4 +44,14 @@ class SlowSaveRepository implements LibraryRepository {
   @override
   Future<AppSettings> applySettings(SettingsOperation operation) =>
       inner.applySettings(operation);
+
+  @override
+  Future<OnlineMatches> loadMatches() => inner.loadMatches();
+
+  @override
+  Stream<OnlineMatches> watchMatches() => inner.watchMatches();
+
+  @override
+  Future<OnlineMatches> applyMatches(MatchOperation operation) =>
+      inner.applyMatches(operation);
 }

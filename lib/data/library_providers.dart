@@ -26,7 +26,9 @@ import 'models/entry.dart';
 import 'models/entry_kind.dart';
 import 'models/library.dart';
 import 'models/media_type.dart';
+import 'models/online_matches.dart';
 import 'operations/library_operation.dart';
+import 'operations/match_operations.dart';
 import 'operations/settings_operations.dart';
 import 'repository/fixture_library_repository.dart';
 import 'repository/github_library_repository.dart';
@@ -135,6 +137,9 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
             seed: () async => encodeLibrary(const Library()),
             settingsFile: File(
               '${directory.path}${Platform.pathSeparator}settings.json',
+            ),
+            matchesFile: File(
+              '${directory.path}${Platform.pathSeparator}matches.json',
             ),
             covers: _coverStore(ref),
           )
@@ -303,6 +308,12 @@ final appSettingsProvider = StreamProvider.autoDispose<AppSettings>(
   (ref) => ref.watch(libraryRepositoryProvider).watchSettings(),
 );
 
+/// What the owner answered about online matches (`matches.json`), updated
+/// after every answer.
+final onlineMatchesProvider = StreamProvider.autoDispose<OnlineMatches>(
+  (ref) => ref.watch(libraryRepositoryProvider).watchMatches(),
+);
+
 /// The phone's system languages, as locale codes in the phone's order
 /// ("sv-SE", "en"): what Settings › Books › Languages you read starts from,
 /// and the Suggested group of its sheet. The tests override it.
@@ -368,5 +379,15 @@ class _Disconnected implements LibraryRepository {
 
   @override
   Future<AppSettings> applySettings(SettingsOperation operation) =>
+      Future.error(_error);
+
+  @override
+  Future<OnlineMatches> loadMatches() => Future.error(_error);
+
+  @override
+  Stream<OnlineMatches> watchMatches() => Stream.error(_error);
+
+  @override
+  Future<OnlineMatches> applyMatches(MatchOperation operation) =>
       Future.error(_error);
 }

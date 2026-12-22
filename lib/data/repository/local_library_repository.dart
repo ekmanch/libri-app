@@ -4,9 +4,12 @@ import 'dart:async';
 import 'dart:io';
 
 import '../library_codec.dart';
+import '../matches_codec.dart';
 import '../models/app_settings.dart';
 import '../models/library.dart';
+import '../models/online_matches.dart';
 import '../operations/library_operation.dart';
+import '../operations/match_operations.dart';
 import '../operations/settings_operations.dart';
 import '../settings_codec.dart';
 import '../storage/atomic_file.dart';
@@ -15,29 +18,35 @@ import 'local_cache.dart';
 
 /// Keeps the library in a `library.json` on the device, so changes survive
 /// a restart. The file is written in the canonical form after every change
-/// that alters it. The settings live in a `settings.json` beside it
-/// ([settingsFile]; in memory when none is given), kept the same way.
+/// that alters it. The settings and the answers about online matches live in
+/// a `settings.json` and a `matches.json` beside it ([settingsFile],
+/// [matchesFile]; in memory when none is given), kept the same way.
 ///
 /// On the first start there is no file yet; it is created from [seed] (the
 /// bundled fixture until the GitHub connection exists). A file that cannot
 /// be read is never overwritten: it is renamed aside with an `.unreadable`
 /// suffix and the library starts again from [seed].
 class LocalLibraryRepository
-    with SavesFoundSplits
+    with SavesFoundSplits, TidiesMatches
     implements LibraryRepository {
   LocalLibraryRepository(
     this.file, {
     required this.seed,
     File? settingsFile,
+    File? matchesFile,
     this.covers,
-  }) : _settings = settingsFile == null
-           ? null
-           : LocalCache<AppSettings>(
-               settingsFile,
-               seed: () async => emptySettingsText,
-               encode: encodeSettings,
-               decode: decodeSettings,
-             );
+  }) : _settings = LocalCache<AppSettings>(
+         settingsFile,
+         seed: () async => emptySettingsText,
+         encode: encodeSettings,
+         decode: decodeSettings,
+       ),
+       _matches = LocalCache<OnlineMatches>(
+         matchesFile,
+         seed: () async => emptyMatchesText,
+         encode: encodeMatches,
+         decode: decodeMatches,
+       );
 
   final File file;
 
@@ -45,9 +54,8 @@ class LocalLibraryRepository
   /// `covers/` folder beside [file] is then the whole list (DESIGN.md
   /// section 10d). Only carried here, for `coverStoreProvider`.
   final CoverStore? covers;
-  final LocalCache<AppSettings>? _settings;
-  final _settingsChanges = StreamController<AppSettings>.broadcast();
-  AppSettings _memorySettings = AppSettings.defaults;
+  final LocalCache<AppSettings> _settings;
+  final LocalCache<OnlineMatches> _matches;
 
   /// The library text for a new install.
   final Future<String> Function() seed;
@@ -111,6 +119,7 @@ class LocalLibraryRepository
     _library = next;
     _changes.add(next);
     await _save(next);
+    await tidyMatches(current, next);
     noteSplitChange(operation, current);
     return saveFoundSplits(current, next);
   }
@@ -128,28 +137,24 @@ class LocalLibraryRepository
   }
 
   @override
-  Future<AppSettings> loadSettings() =>
-      _settings?.load() ?? Future.value(_memorySettings);
+  Future<AppSettings> loadSettings() => _settings.load();
 
   @override
-  Stream<AppSettings> watchSettings() =>
-      _settings?.watch() ?? _watchMemorySettings();
-
-  Stream<AppSettings> _watchMemorySettings() async* {
-    yield _memorySettings;
-    yield* _settingsChanges.stream;
-  }
+  Stream<AppSettings> watchSettings() => _settings.watch();
 
   @override
-  Future<AppSettings> applySettings(SettingsOperation operation) async {
-    if (_settings case final settings?) return settings.update(operation.apply);
-    final next = operation.apply(_memorySettings);
-    if (next != _memorySettings) {
-      _memorySettings = next;
-      _settingsChanges.add(next);
-    }
-    return next;
-  }
+  Future<AppSettings> applySettings(SettingsOperation operation) =>
+      _settings.update(operation.apply);
+
+  @override
+  Future<OnlineMatches> loadMatches() => _matches.load();
+
+  @override
+  Stream<OnlineMatches> watchMatches() => _matches.watch();
+
+  @override
+  Future<OnlineMatches> applyMatches(MatchOperation operation) =>
+      _matches.update(operation.apply);
 
   /// Removes the files (Disconnect). The in-memory library stays until the
   /// repository is disposed.
@@ -159,7 +164,7 @@ class LocalLibraryRepository
       _written = null;
     });
     _writing = deletion.catchError((Object _) {});
-    return Future.wait([deletion, ?_settings?.delete()]);
+    return Future.wait([deletion, _settings.delete(), _matches.delete()]);
   }
 
   Future<void> _save(Library library) {
@@ -179,11 +184,12 @@ class LocalLibraryRepository
   Library? get current => _library;
 
   /// Waits for every pending write.
-  Future<void> flush() => Future.wait([_writing, ?_settings?.flush()]);
+  Future<void> flush() =>
+      Future.wait([_writing, _settings.flush(), _matches.flush()]);
 
   void dispose() {
     _changes.close();
-    _settingsChanges.close();
-    _settings?.dispose();
+    _settings.dispose();
+    _matches.dispose();
   }
 }

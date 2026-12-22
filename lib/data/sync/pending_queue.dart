@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../operations/library_operation.dart';
+import '../operations/match_operations.dart';
 import '../operations/operation_json.dart';
 import '../operations/settings_operations.dart';
 import '../storage/atomic_file.dart';
@@ -11,14 +12,18 @@ import '../storage/atomic_file.dart';
 /// An operation waiting to be saved to GitHub, with the id that names it
 /// in `pending.json` and its summary, taken when it was applied so the
 /// commit message names what the user saw. The operation is a
-/// [LibraryOperation] (`library.json`) or a [SettingsOperation]
-/// (`settings.json`); each file is saved from its own.
+/// [LibraryOperation] (`library.json`), a [SettingsOperation]
+/// (`settings.json`) or a [MatchOperation] (`matches.json`); each file is
+/// saved from its own.
 @immutable
 class PendingOperation {
   const PendingOperation(this.id, this.operation, this.summary)
     : assert(
-        operation is LibraryOperation || operation is SettingsOperation,
-        'a pending operation changes the library or the settings',
+        operation is LibraryOperation ||
+            operation is SettingsOperation ||
+            operation is MatchOperation,
+        'a pending operation changes the library, the settings or the '
+        'online matches',
       );
 
   final int id;
@@ -34,6 +39,12 @@ class PendingOperation {
   /// The operation when it changes the settings, else null.
   SettingsOperation? get settings => switch (operation) {
     final SettingsOperation op => op,
+    _ => null,
+  };
+
+  /// The operation when it changes the online matches, else null.
+  MatchOperation? get match => switch (operation) {
+    final MatchOperation op => op,
     _ => null,
   };
 }
@@ -120,6 +131,10 @@ class PendingQueue {
   /// The queued changes to the settings, in order.
   List<PendingOperation> get settingsOperations =>
       List.unmodifiable(_operations.where((o) => o.settings != null));
+
+  /// The queued changes to the online matches, in order.
+  List<PendingOperation> get matchOperations =>
+      List.unmodifiable(_operations.where((o) => o.match != null));
 
   InFlight? get inFlight => _inFlight;
   int get length => _operations.length;

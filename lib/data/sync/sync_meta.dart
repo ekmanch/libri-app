@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import '../storage/json_file.dart';
 
-/// The base of one more file synced beside the library: `settings.json`
-/// (DESIGN.md section 8), compared the same three-way way.
+/// The base of one more file synced beside the library: `settings.json` or
+/// `matches.json` (DESIGN.md section 8), compared the same three-way way.
 @immutable
 class FileBase {
   const FileBase({
@@ -79,8 +79,8 @@ class FileBase {
 }
 
 /// What the app remembers about the copy of the library file on GitHub,
-/// kept in `sync.json` next to the cache, and the base of `settings.json`
-/// beside it.
+/// kept in `sync.json` next to the cache, and the bases of `settings.json`
+/// and `matches.json` beside it.
 @immutable
 class SyncMeta {
   const SyncMeta({
@@ -92,6 +92,7 @@ class SyncMeta {
     this.lastSynced,
     this.lastChecked,
     this.settings,
+    this.matches,
   });
 
   /// Which file this is the base of: "owner/repo:path@branch". A base
@@ -127,6 +128,9 @@ class SyncMeta {
   /// `sync.json` from before the file).
   final FileBase? settings;
 
+  /// The base of `matches.json`, the same way.
+  final FileBase? matches;
+
   SyncMeta copyWith({
     String? target,
     Object? etag = _unset,
@@ -136,6 +140,7 @@ class SyncMeta {
     DateTime? lastSynced,
     DateTime? lastChecked,
     FileBase? settings,
+    FileBase? matches,
   }) => SyncMeta(
     target: target ?? this.target,
     etag: etag == _unset ? this.etag : etag as String?,
@@ -145,6 +150,7 @@ class SyncMeta {
     lastSynced: lastSynced ?? this.lastSynced,
     lastChecked: lastChecked ?? this.lastChecked,
     settings: settings ?? this.settings,
+    matches: matches ?? this.matches,
   );
 
   static const _unset = Object();
@@ -158,6 +164,7 @@ class SyncMeta {
     'lastSynced': lastSynced?.toUtc().toIso8601String(),
     'lastChecked': lastChecked?.toUtc().toIso8601String(),
     'settings': settings?.toJson(),
+    'matches': ?matches?.toJson(),
   };
 
   /// Null when the map is not a sync meta (e.g. from an older app).
@@ -174,6 +181,7 @@ class SyncMeta {
       lastSynced: _date(json['lastSynced']),
       lastChecked: _date(json['lastChecked']),
       settings: FileBase.fromJson(json['settings']),
+      matches: FileBase.fromJson(json['matches']),
     );
   }
 
@@ -190,7 +198,8 @@ class SyncMeta {
       other.commitSha == commitSha &&
       other.lastSynced == lastSynced &&
       other.lastChecked == lastChecked &&
-      other.settings == settings;
+      other.settings == settings &&
+      other.matches == matches;
 
   @override
   int get hashCode => Object.hash(
@@ -202,6 +211,7 @@ class SyncMeta {
     lastSynced,
     lastChecked,
     settings,
+    matches,
   );
 }
 

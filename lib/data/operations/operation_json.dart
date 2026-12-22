@@ -1,5 +1,6 @@
 import 'entry_operations.dart';
 import 'library_operation.dart';
+import 'match_operations.dart';
 import 'plan_operations.dart';
 import 'season_operations.dart';
 import 'settings_operations.dart';
@@ -8,7 +9,8 @@ import 'tag_operations.dart';
 /// Operations as JSON, for the offline queue (`pending.json`). The `op`
 /// key names the operation; the rest is the operation's own fields. A
 /// [SettingsOperation] (a change to `settings.json`) is queued the same
-/// way, under a `settings.` name.
+/// way, under a `settings.` name, and a [MatchOperation] (`matches.json`)
+/// under a `matches.` one.
 Map<String, Object?> encodeOperation(Object operation) {
   final (name, json) = switch (operation) {
     SetStatus() => ('setStatus', operation.toJson()),
@@ -24,7 +26,8 @@ Map<String, Object?> encodeOperation(Object operation) {
     RateTrack() => ('rateTrack', operation.toJson()),
     ClearTrackRating() => ('clearTrackRating', operation.toJson()),
     SetTracks() => ('setTracks', operation.toJson()),
-    SetSource() => ('setSource', operation.toJson()),
+    ConnectAlbum() => ('connectAlbum', operation.toJson()),
+    RetiredSetSource() => ('setSource', operation.toJson()),
     AddPlan() => ('addPlan', operation.toJson()),
     UpdatePlan() => ('updatePlan', operation.toJson()),
     DeletePlan() => ('deletePlan', operation.toJson()),
@@ -69,6 +72,10 @@ Map<String, Object?> encodeOperation(Object operation) {
     OpenLibri() => ('settings.openLibri', operation.toJson()),
     AddJustReleased() => ('settings.addJustReleased', operation.toJson()),
     RemoveJustReleased() => ('settings.removeJustReleased', operation.toJson()),
+    DeclineMatch() => ('matches.decline', operation.toJson()),
+    StopSuggesting() => ('matches.stop', operation.toJson()),
+    ForgetDeclined() => ('matches.forgetDeclined', operation.toJson()),
+    ForgetMatches() => ('matches.forget', operation.toJson()),
     _ => throw ArgumentError.value(
       operation,
       'operation',
@@ -78,8 +85,8 @@ Map<String, Object?> encodeOperation(Object operation) {
   return {'op': name, ...json};
 }
 
-/// The inverse of [encodeOperation]: a [LibraryOperation] or a
-/// [SettingsOperation]. Throws [FormatException] for an unknown `op`.
+/// The inverse of [encodeOperation]: a [LibraryOperation], a
+/// [SettingsOperation] or a [MatchOperation]. Throws [FormatException] for an unknown `op`.
 Object decodeOperation(Map<String, Object?> json) {
   return switch (json['op']) {
     'setStatus' => SetStatus.fromJson(json),
@@ -95,7 +102,10 @@ Object decodeOperation(Map<String, Object?> json) {
     'rateTrack' => RateTrack.fromJson(json),
     'clearTrackRating' => ClearTrackRating.fromJson(json),
     'setTracks' => SetTracks.fromJson(json),
-    'setSource' => SetSource.fromJson(json),
+    'connectAlbum' => ConnectAlbum.fromJson(json),
+    // The automatic match an earlier version queued (before 2026-12-22): it
+    // is read, so the rest of the queue is not lost, and writes nothing.
+    'setSource' => RetiredSetSource.fromJson(json),
     'addPlan' => AddPlan.fromJson(json),
     'updatePlan' => UpdatePlan.fromJson(json),
     'deletePlan' => DeletePlan.fromJson(json),
@@ -133,6 +143,10 @@ Object decodeOperation(Map<String, Object?> json) {
     'settings.openLibri' => OpenLibri.fromJson(json),
     'settings.addJustReleased' => AddJustReleased.fromJson(json),
     'settings.removeJustReleased' => RemoveJustReleased.fromJson(json),
+    'matches.decline' => DeclineMatch.fromJson(json),
+    'matches.stop' => StopSuggesting.fromJson(json),
+    'matches.forgetDeclined' => ForgetDeclined.fromJson(json),
+    'matches.forget' => ForgetMatches.fromJson(json),
     final other => throw FormatException('Unknown operation: $other'),
   };
 }

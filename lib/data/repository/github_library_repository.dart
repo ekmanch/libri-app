@@ -9,9 +9,12 @@ import '../covers/cover_store.dart';
 import '../github/git_blob.dart';
 import '../github/github_api.dart';
 import '../library_codec.dart';
+import '../matches_codec.dart';
 import '../models/app_settings.dart';
 import '../models/library.dart';
+import '../models/online_matches.dart';
 import '../operations/library_operation.dart';
+import '../operations/match_operations.dart';
 import '../operations/settings_operations.dart';
 import '../settings_codec.dart';
 import '../sync/pending_queue.dart';
@@ -21,9 +24,11 @@ import 'library_repository.dart';
 import 'library_sync.dart';
 import 'local_cache.dart';
 import 'local_library_repository.dart';
+import 'synced_file.dart';
 
 /// The library on GitHub, with a copy on the device (DESIGN.md section 9
-/// and 10b), and the settings file beside it (`settings.json`, section 8).
+/// and 10b), and the files beside it: the settings (`settings.json`) and
+/// what the owner answered about online matches (`matches.json`, section 8).
 ///
 /// Reads: the cache shows at once; a conditional raw request asks GitHub
 /// whether the file changed, on load and whenever the UI asks. Writes: an
@@ -39,13 +44,14 @@ import 'local_library_repository.dart';
 /// push. Only GitHub: pull. Both, or a save refused for a stale sha: a
 /// conflict, and nothing moves until the user picks a side.
 ///
-/// `settings.json` goes through the same comparison against its own base,
-/// in the same round, and is saved from the settings operations in the
-/// queue as a commit of its own (the Contents API commits one file at a
-/// time). A file missing on GitHub is no error: the settings are the
-/// defaults until a setting is saved, which creates it.
+/// Each file beside it ([SyncedFile]) goes through the same comparison
+/// against its own base, in the same round, and is saved from its own
+/// operations in the queue as a commit of its own (the Contents API commits
+/// one file at a time). A file missing on GitHub is no error: the settings
+/// are the defaults, and nothing is declined, until the first change is
+/// saved, which creates it.
 class GitHubLibraryRepository
-    with SavesFoundSplits
+    with SavesFoundSplits, TidiesMatches
     implements LibraryRepository, LibrarySync {
   GitHubLibraryRepository({
     required Directory directory,
@@ -60,6 +66,7 @@ class GitHubLibraryRepository
   }) : _now = now ?? DateTime.now,
        _log = log ?? debugPrint,
        settingsPath = settingsPathFor(path),
+       matchesPath = _beside(path, 'matches.json'),
        _pending = PendingQueue(_file(directory, 'pending.json')),
        _metaStore = SyncMetaStore(_file(directory, 'sync.json')) {
     covers?.onQueued = _coversQueued;
@@ -67,11 +74,40 @@ class GitHubLibraryRepository
       _file(directory, 'library.json'),
       seed: _download,
     );
-    _settings = LocalCache<AppSettings>(
-      _file(directory, 'settings.json'),
-      seed: _downloadSettings,
-      encode: encodeSettings,
-      decode: decodeSettings,
+    _settings = SyncedFile<AppSettings>(
+      name: 'settings',
+      path: settingsPath,
+      empty: AppSettings.defaults,
+      cache: LocalCache<AppSettings>(
+        _file(directory, 'settings.json'),
+        seed: () => _downloadFile(_settings),
+        encode: encodeSettings,
+        decode: decodeSettings,
+      ),
+      baseOf: (meta) => meta?.settings,
+      withBase: (meta, base) => meta.copyWith(settings: base),
+      queuedIn: (queue) => queue.settingsOperations,
+      applied: (pending, settings) => pending.settings!.apply(settings),
+      messageFor: (operations) => settingsMessage([
+        for (final o in operations)
+          (operation: o.settings!, summary: o.summary),
+      ]),
+    );
+    _matches = SyncedFile<OnlineMatches>(
+      name: 'online matches',
+      path: matchesPath,
+      empty: OnlineMatches.none,
+      cache: LocalCache<OnlineMatches>(
+        _file(directory, 'matches.json'),
+        seed: () => _downloadFile(_matches),
+        encode: encodeMatches,
+        decode: decodeMatches,
+      ),
+      baseOf: (meta) => meta?.matches,
+      withBase: (meta, base) => meta.copyWith(matches: base),
+      queuedIn: (queue) => queue.matchOperations,
+      applied: (pending, matches) => pending.match!.apply(matches),
+      messageFor: _message,
     );
   }
 
@@ -80,12 +116,12 @@ class GitHubLibraryRepository
 
   /// `settings.json` in the folder of the library file: "settings.json" for
   /// "library.json", "data/settings.json" for "data/library.json".
-  static String settingsPathFor(String libraryPath) {
-    final slash = libraryPath.lastIndexOf('/');
-    return slash < 0
-        ? 'settings.json'
-        : '${libraryPath.substring(0, slash + 1)}settings.json';
-  }
+  static String settingsPathFor(String libraryPath) =>
+      _beside(libraryPath, 'settings.json');
+
+  /// The file called [name] in the folder of the library file.
+  static String _beside(String libraryPath, String name) =>
+      '${libraryPath.substring(0, libraryPath.lastIndexOf('/') + 1)}$name';
 
   /// "owner/repo".
   final String repository;
@@ -95,6 +131,9 @@ class GitHubLibraryRepository
 
   /// The settings file inside the repo, beside [path].
   final String settingsPath;
+
+  /// The file with the answers about online matches, beside [path].
+  final String matchesPath;
   final String branch;
 
   /// The file the sync meta must be about, or it is no base (see
@@ -114,7 +153,11 @@ class GitHubLibraryRepository
   final DateTime Function() _now;
   final void Function(String) _log;
   late final LocalLibraryRepository _cache;
-  late final LocalCache<AppSettings> _settings;
+  late final SyncedFile<AppSettings> _settings;
+  late final SyncedFile<OnlineMatches> _matches;
+
+  /// The files beside the library, in the order they are synced.
+  List<SyncedFile<Object>> get _files => [_settings, _matches];
   final PendingQueue _pending;
   final SyncMetaStore _metaStore;
   SyncMeta? _meta;
@@ -163,46 +206,73 @@ class GitHubLibraryRepository
     await _pending.add(operation, operation.summary(latest));
     _setStatus(_status.copyWith(pendingCount: _pending.length));
     final result = await _cache.apply(operation);
+    await tidyMatches(latest, result);
     _restartDebounce();
     noteSplitChange(operation, latest);
     return saveFoundSplits(latest, result);
   }
 
   @override
-  Future<AppSettings> loadSettings() async {
-    await _ensureLoaded();
-    return _settings.load();
-  }
+  Future<AppSettings> loadSettings() => _loadFile(_settings);
 
   @override
-  Stream<AppSettings> watchSettings() async* {
-    // The library first: on a new install the settings' own load would ask
-    // GitHub before there is a meta to keep their base in.
+  Stream<AppSettings> watchSettings() => _watchFile(_settings);
+
+  @override
+  Future<AppSettings> applySettings(SettingsOperation operation) =>
+      _applyTo(_settings, operation, operation.apply, operation.summary);
+
+  @override
+  Future<OnlineMatches> loadMatches() => _loadFile(_matches);
+
+  @override
+  Stream<OnlineMatches> watchMatches() => _watchFile(_matches);
+
+  @override
+  Future<OnlineMatches> applyMatches(MatchOperation operation) => _applyTo(
+    _matches,
+    operation,
+    operation.apply,
+    (_) => operation.summary(_cache.current ?? const Library()),
+  );
+
+  Future<T> _loadFile<T extends Object>(SyncedFile<T> file) async {
+    await _ensureLoaded();
+    return file.cache.load();
+  }
+
+  Stream<T> _watchFile<T extends Object>(SyncedFile<T> file) async* {
+    // The library first: on a new install the file's own load would ask
+    // GitHub before there is a meta to keep its base in.
     try {
-      await loadSettings();
+      await _loadFile(file);
     } on Object {
       // The library could not be loaded, which its own stream reports.
     }
-    yield* _settings.watch();
+    yield* file.cache.watch();
   }
 
-  @override
-  Future<AppSettings> applySettings(SettingsOperation operation) async {
+  Future<T> _applyTo<T extends Object>(
+    SyncedFile<T> file,
+    Object operation,
+    T Function(T value) change,
+    String Function(T before) summary,
+  ) async {
     await _ensureLoaded();
-    final latest = await _settings.load();
-    if (operation.apply(latest) == latest) return latest;
+    final latest = await file.cache.load();
+    if (change(latest) == latest) return latest;
     // A base from before its text was kept learns it now, while the phone's
     // copy still is the base, so this change can be told from an edit made
     // without the queue.
-    final base = _meta?.settings;
+    final base = file.baseOf(_meta);
     if (base != null &&
         base.text == null &&
-        _settingsShaOf(latest) == base.canonicalSha) {
-      await _saveSettingsBase(base.copyWith(text: encodeSettings(latest)));
+        file.shaOf(latest) == base.canonicalSha) {
+      await _saveBase(file, base.copyWith(text: file.encode(latest)));
     }
-    await _pending.add(operation, operation.summary(latest));
+    await _pending.add(operation, summary(latest));
     _setStatus(_status.copyWith(pendingCount: _pending.length));
-    final result = await _settings.update(operation.apply);
+    final result = await file.cache.update(change);
     _restartDebounce();
     return result;
   }
@@ -238,10 +308,14 @@ class GitHubLibraryRepository
     if (keepLibrary) {
       // The files and their bases stay, for the comparison on a reconnect.
       await _cache.flush();
-      await _settings.flush();
+      for (final file in _files) {
+        await file.cache.flush();
+      }
     } else {
       await _cache.delete();
-      await _settings.delete();
+      for (final file in _files) {
+        await file.cache.delete();
+      }
       await _metaStore.delete();
     }
     await _pending.delete();
@@ -253,7 +327,9 @@ class GitHubLibraryRepository
   Future<void> flush() async {
     await _syncing;
     await _cache.flush();
-    await _settings.flush();
+    for (final file in _files) {
+      await file.cache.flush();
+    }
     await _pending.flush();
     await covers?.flush();
   }
@@ -263,7 +339,9 @@ class GitHubLibraryRepository
     covers?.onQueued = null;
     _statusChanges.close();
     _cache.dispose();
-    _settings.dispose();
+    for (final file in _files) {
+      file.cache.dispose();
+    }
   }
 
   // Loading
@@ -286,10 +364,12 @@ class GitHubLibraryRepository
       await _report(e);
       rethrow;
     }
-    // The settings after the library, whose base must exist first. Their
-    // seed never throws: offline they start as the defaults with no base,
-    // and the next check fetches GitHub's copy.
-    await _settings.load();
+    // The files beside it after the library, whose base must exist first.
+    // Their seed never throws: offline they start empty with no base, and
+    // the next check fetches GitHub's copy.
+    for (final file in _files) {
+      await file.cache.load();
+    }
     return library;
   }
 
@@ -318,63 +398,65 @@ class GitHubLibraryRepository
         lastSynced: _pending.isEmpty ? now : null,
         lastChecked: now,
         settings: _meta?.settings,
+        matches: _meta?.matches,
       ),
     );
     return raw.text;
   }
 
-  /// The settings cache's seed: GitHub's `settings.json`, or the defaults
-  /// when the file is not there. A failed download (offline) also gives the
-  /// defaults, but records no base, so the next check fetches the file.
-  Future<String> _downloadSettings() async {
+  /// The seed of the cache of a file beside the library: GitHub's copy, or
+  /// an empty one when the file is not there. A failed download (offline),
+  /// or a file this version cannot read, also gives an empty one, but
+  /// records no base, so the next check fetches the file and says what is
+  /// wrong with it.
+  Future<String> _downloadFile<T extends Object>(SyncedFile<T> file) async {
     try {
-      final remote = await _fetchSettings();
-      await _saveSettingsBase(remote.base);
-      return remote.text ?? emptySettingsText;
+      final remote = await _fetch(file);
+      await _saveBase(file, remote.base);
+      return remote.text ?? file.encode(file.empty);
     } on GitHubException catch (e) {
-      _log('Could not fetch $settingsPath, starting with the defaults: $e');
-      return emptySettingsText;
+      _log('Could not fetch ${file.path}, starting without it: $e');
+    } on FormatException catch (e) {
+      _log('Could not read ${file.path}, starting without it: $e');
     }
+    return file.encode(file.empty);
   }
 
-  /// `settings.json` on GitHub as text with its base; the defaults with a
-  /// base that says "not on GitHub" when the file is missing; null text when
-  /// [etag] still matches.
-  Future<({String? text, FileBase base, bool unchanged})> _fetchSettings({
+  /// The [file] on GitHub as text with its base; an empty one with a base
+  /// that says "not on GitHub" when it is missing; null text when [etag]
+  /// still matches.
+  Future<_RemoteCopy> _fetch<T extends Object>(
+    SyncedFile<T> file, {
     String? etag,
   }) async {
     try {
-      final raw = await _api.getFileRaw(
-        settingsPath,
-        branch: branch,
-        etag: etag,
-      );
+      final raw = await _api.getFileRaw(file.path, branch: branch, etag: etag);
       if (raw == null) {
         return (
           text: null,
-          base: _meta!.settings!.copyWith(etag: etag),
+          base: file.baseOf(_meta)!.copyWith(etag: etag),
           unchanged: true,
         );
       }
-      final remote = decodeSettings(raw.text);
+      final remote = file.decode(raw.text);
       return (
         text: raw.text,
         base: FileBase(
           etag: raw.etag,
           remoteSha: raw.blobSha,
-          canonicalSha: _settingsShaOf(remote),
-          text: encodeSettings(remote),
+          canonicalSha: file.shaOf(remote),
+          text: file.encode(remote),
         ),
         unchanged: false,
       );
     } on GitHubException catch (e) {
       if (e.failure != GitHubFailure.notFound) rethrow;
       return (
-        text: emptySettingsText,
+        text: file.encode(file.empty),
         base: FileBase(
           remoteSha: null,
-          canonicalSha: _settingsShaOf(AppSettings.defaults),
-          text: emptySettingsText,
+          canonicalSha: file.shaOf(file.empty),
+          text: file.encode(file.empty),
         ),
         unchanged: false,
       );
@@ -437,23 +519,25 @@ class GitHubLibraryRepository
   Future<void> _resolveInFlight() async {
     final inFlight = _pending.inFlight;
     if (inFlight == null) return;
-    final file = inFlight.path ?? path;
-    final isSettings = file == settingsPath && file != path;
+    final path = inFlight.path ?? this.path;
+    // Null for the library itself.
+    final beside = _files.where((f) => f.path == path).firstOrNull;
     final now = _now();
     final RawFile? raw;
     try {
-      raw = await _api.getFileRaw(file, branch: branch);
+      raw = await _api.getFileRaw(path, branch: branch);
     } on GitHubException catch (e) {
-      if (!isSettings || e.failure != GitHubFailure.notFound) rethrow;
-      // The settings file is not there: the save did not land.
+      if (beside == null || e.failure != GitHubFailure.notFound) rethrow;
+      // The file is not there: the save did not land.
       await _pending.clearInFlight();
       return;
     }
     if (raw == null) return;
     if (raw.blobSha == inFlight.blobSha) {
       _log('The save "${inFlight.message}" landed; dropping its operations.');
-      if (isSettings) {
-        await _saveSettingsBase(
+      if (beside != null) {
+        await _saveBase(
+          beside,
           FileBase(
             etag: raw.etag,
             remoteSha: raw.blobSha,
@@ -469,18 +553,21 @@ class GitHubLibraryRepository
             lastSynced: now,
             lastChecked: now,
             settings: _meta?.settings,
+            matches: _meta?.matches,
           ),
         );
       }
       await _pending.remove(inFlight.ids);
       return;
     }
-    final baseSha = isSettings ? _meta?.settings?.remoteSha : _meta?.remoteSha;
+    final baseSha = beside != null
+        ? beside.baseOf(_meta)?.remoteSha
+        : _meta?.remoteSha;
     if (raw.blobSha == baseSha) {
       // The file is as it was before the save: it did not land.
       await _pending.clearInFlight();
-      if (isSettings) {
-        await _saveSettingsBase(_meta!.settings!.copyWith(etag: raw.etag));
+      if (beside != null) {
+        await _saveBase(beside, beside.baseOf(_meta)!.copyWith(etag: raw.etag));
       } else {
         await _saveMeta(_meta!.copyWith(etag: raw.etag, lastChecked: now));
       }
@@ -488,7 +575,7 @@ class GitHubLibraryRepository
     }
     // Something else was saved since. The commit list tells whether ours
     // is among it.
-    final commits = await _api.commits(file, branch: branch, limit: 5);
+    final commits = await _api.commits(path, branch: branch, limit: 5);
     final since = inFlight.startedAt.subtract(const Duration(minutes: 5));
     final landed = commits.any(
       (c) => c.message == inFlight.message && c.date.isAfter(since),
@@ -498,8 +585,9 @@ class GitHubLibraryRepository
       await _pending.remove(inFlight.ids);
       // The base moves to the save: the later changes are GitHub's alone,
       // and the check that follows pulls them.
-      if (isSettings) {
-        await _saveSettingsBase(
+      if (beside != null) {
+        await _saveBase(
+          beside,
           FileBase(remoteSha: inFlight.blobSha, canonicalSha: inFlight.blobSha),
         );
       } else {
@@ -510,6 +598,7 @@ class GitHubLibraryRepository
             lastSynced: _meta?.lastSynced,
             lastChecked: now,
             settings: _meta?.settings,
+            matches: _meta?.matches,
           ),
         );
       }
@@ -522,14 +611,15 @@ class GitHubLibraryRepository
   /// The blob sha of the phone's copy in the canonical form.
   String get _localSha => _shaOf(_cache.current!);
 
-  String get _localSettingsSha => _settingsShaOf(_settings.current!);
-
   /// Asks GitHub whether the files changed and compares both sides to the
   /// base. Pulls when only GitHub changed. Returns true for a conflict:
   /// both changed, and nothing is touched.
   Future<bool> _check() async {
-    final conflict = await _checkLibrary();
-    return await _checkSettings() || conflict;
+    var conflict = await _checkLibrary();
+    for (final file in _files) {
+      conflict = await _checkFile(file) || conflict;
+    }
+    return conflict;
   }
 
   Future<bool> _checkLibrary() async {
@@ -567,66 +657,69 @@ class GitHubLibraryRepository
     return true;
   }
 
-  /// The same comparison for `settings.json`. A file missing on GitHub
-  /// counts as "not there" on that side, so creating it on the phone is a
-  /// push and someone else creating it is a pull.
-  Future<bool> _checkSettings() async {
-    final base = _meta?.settings;
+  /// The same comparison for a file beside the library. One missing on
+  /// GitHub counts as "not there" on that side, so creating it on the phone
+  /// is a push and someone else creating it is a pull.
+  Future<bool> _checkFile<T extends Object>(SyncedFile<T> file) async {
+    final base = file.baseOf(_meta);
     if (base == null) {
       // No base yet (a sync.json from before the file, or a start offline):
       // GitHub's copy, with whatever is queued applied on top.
-      await _takeRemoteSettings(null);
+      await _takeRemoteFile(file, null);
       return false;
     }
-    final remote = await _fetchSettings(etag: base.etag);
+    final remote = await _fetch(file, etag: base.etag);
     final remoteChanged =
         !remote.unchanged && remote.base.remoteSha != base.remoteSha;
-    final localChanged = _localSettingsSha != base.canonicalSha;
+    final localChanged = file.localSha != base.canonicalSha;
     if (!remoteChanged) {
       if (remote.base.etag != base.etag ||
           (base.text == null && !localChanged)) {
-        await _saveSettingsBase(
+        await _saveBase(
+          file,
           base.copyWith(
             etag: remote.base.etag,
-            text: localChanged ? null : encodeSettings(_settings.current!),
+            text: localChanged ? null : file.encode(file.current),
           ),
         );
       }
       return false;
     }
     if (!localChanged) {
-      await _takeRemoteSettings(remote);
+      await _takeRemoteFile(file, remote);
       return false;
     }
-    if (_onlyQueuedSettings(base)) {
+    if (_onlyQueued(file, base)) {
       // Both changed, and every change here is a queued operation: GitHub's
       // copy with the queue on top, and no question asked (section 10b).
-      _log('The settings changed on GitHub; re-applying the queued changes.');
-      await _takeRemoteSettings(remote);
+      _log(
+        'The ${file.name} changed on GitHub; re-applying the queued changes.',
+      );
+      await _takeRemoteFile(file, remote);
       return false;
     }
     _log(
-      'The settings changed on GitHub and on this phone since they last '
+      'The ${file.name} changed on GitHub and on this phone since they last '
       'matched; waiting for a choice.',
     );
-    await _noteRemoteChange(settingsPath);
+    await _noteRemoteChange(file.path);
     return true;
   }
 
-  /// Whether the phone's settings differ from [base] by the queued
+  /// Whether the phone's copy of [file] differs from [base] by the queued
   /// operations alone: the base with the queue applied is the phone's
   /// copy. False with nothing queued, or for a base whose text was never
   /// kept (then the question is asked, as before).
-  bool _onlyQueuedSettings(FileBase base) {
+  bool _onlyQueued<T extends Object>(SyncedFile<T> file, FileBase base) {
     final text = base.text;
-    final operations = _pending.settingsOperations;
+    final operations = file.queuedIn(_pending);
     if (text == null || operations.isEmpty) return false;
     try {
-      var settings = decodeSettings(text);
+      var value = file.decode(text);
       for (final pending in operations) {
-        settings = pending.settings!.apply(settings);
+        value = file.applied(pending, value);
       }
-      return _settingsShaOf(settings) == _localSettingsSha;
+      return file.shaOf(value) == file.localSha;
     } on FormatException {
       return false;
     }
@@ -683,33 +776,34 @@ class GitHubLibraryRepository
         lastSynced: _pending.isEmpty ? now : _meta?.lastSynced,
         lastChecked: now,
         settings: _meta?.settings,
+        matches: _meta?.matches,
       ),
     );
   }
 
-  /// [_takeRemote] for the settings: GitHub's copy ([remote], or a fresh
-  /// fetch; the defaults when the file is not there) as the cache and the
-  /// new base, the queued settings operations on top unless [reapply] is
-  /// off.
-  Future<void> _takeRemoteSettings(
-    ({String? text, FileBase base, bool unchanged})? remote, {
+  /// [_takeRemote] for a file beside the library: GitHub's copy ([remote],
+  /// or a fresh fetch; an empty one when the file is not there) as the cache
+  /// and the new base, its queued operations on top unless [reapply] is off.
+  Future<void> _takeRemoteFile<T extends Object>(
+    SyncedFile<T> file,
+    _RemoteCopy? remote, {
     bool reapply = true,
   }) async {
-    remote ??= await _fetchSettings();
+    remote ??= await _fetch(file);
     final text = remote.text;
     if (text == null) throw StateError('unconditional request answered 304');
-    var settings = decodeSettings(text);
+    var value = file.decode(text);
     final dropped = <int>[];
-    for (final pending in _pending.settingsOperations) {
+    for (final pending in file.queuedIn(_pending)) {
       if (!reapply) {
         dropped.add(pending.id);
         continue;
       }
-      settings = pending.settings!.apply(settings);
+      value = file.applied(pending, value);
     }
     if (dropped.isNotEmpty) await _pending.remove(dropped);
-    await _settings.replace(settings);
-    await _saveSettingsBase(remote.base);
+    await file.cache.replace(value);
+    await _saveBase(file, remote.base);
   }
 
   /// Sends the phone's copies as commits, one per file that differs from
@@ -732,7 +826,10 @@ class GitHubLibraryRepository
       await covers.pushRemovals(_cache.current!);
       _setStatus(_status);
     }
-    return _pushSettings();
+    for (final file in _files) {
+      if (await _pushFile(file)) return true;
+    }
+    return false;
   }
 
   /// The slugs of the artists in the phone's copy, which is the library as
@@ -786,44 +883,42 @@ class GitHubLibraryRepository
     }
   }
 
-  /// The settings: the queued settings operations as one commit ("Unfollow
-  /// 3 authors"); created when the file is not on GitHub yet.
-  Future<bool> _pushSettings() async {
-    final base = _meta?.settings;
+  /// A file beside the library: its queued operations as one commit
+  /// ("Unfollow 3 authors"); created when it is not on GitHub yet.
+  Future<bool> _pushFile<T extends Object>(SyncedFile<T> file) async {
+    final base = file.baseOf(_meta);
     if (base == null) return false;
-    final operations = _pending.settingsOperations;
+    final operations = file.queuedIn(_pending);
     final ids = operations.map((o) => o.id).toList();
-    final bytes = utf8.encode(encodeSettings(_settings.current!));
+    final bytes = utf8.encode(file.encode(file.current));
     final sha = gitBlobSha(bytes);
     if (sha == base.canonicalSha) {
       if (ids.isNotEmpty) await _pending.remove(ids);
       return false;
     }
     final message = operations.isEmpty
-        ? 'Save the settings changed on this phone'
-        : settingsMessage([
-            for (final o in operations)
-              (operation: o.settings!, summary: o.summary),
-          ]);
+        ? 'Save the ${file.name} changed on this phone'
+        : file.messageFor(operations);
     await _pending.markInFlight(
       InFlight(
         ids: ids,
         blobSha: sha,
         message: message,
         startedAt: _now(),
-        path: settingsPath,
+        path: file.path,
       ),
     );
     _setStatus(_status.copyWith(phase: SyncPhase.saving));
     try {
       final result = await _api.putFile(
-        settingsPath,
+        file.path,
         branch: branch,
         bytes: bytes,
         message: message,
         sha: base.remoteSha,
       );
-      await _saveSettingsBase(
+      await _saveBase(
+        file,
         FileBase(
           etag: '"${result.blobSha}"',
           remoteSha: result.blobSha,
@@ -836,15 +931,15 @@ class GitHubLibraryRepository
     } on GitHubException catch (e) {
       if (e.failure != GitHubFailure.conflict) rethrow;
       await _pending.clearInFlight();
-      _log('The settings file changed under the save.');
+      _log('${file.path} changed under the save.');
       _setStatus(_status.copyWith(phase: SyncPhase.checking));
-      return _checkSettings();
+      return _checkFile(file);
     }
   }
 
   /// The user picked a side (Library › Conflict: keep which copy?). Keep mine:
   /// the phone's copies replace GitHub's, whatever is there now. Keep GitHub's:
-  /// its copies replace the phone's and the queue is dropped. Both files go
+  /// its copies replace the phone's and the queue is dropped. All the files go
   /// the same way: one choice, however many of them changed.
   Future<void> _resolve({required bool keepMine}) async {
     try {
@@ -853,7 +948,9 @@ class GitHubLibraryRepository
       if (!keepMine) {
         _setStatus(_status.copyWith(phase: SyncPhase.checking));
         await _takeRemote(null, now, reapply: false);
-        await _takeRemoteSettings(null, reapply: false);
+        for (final file in _files) {
+          await _takeRemoteFile(file, null, reapply: false);
+        }
         await covers?.dropPending();
         _setStatus(_status.copyWith(phase: SyncPhase.idle));
         return;
@@ -862,7 +959,9 @@ class GitHubLibraryRepository
       await covers?.pushFiles(artists: _artistSlugs);
       await _keepMineLibrary(now);
       await covers?.pushRemovals(_cache.current!);
-      await _keepMineSettings(now);
+      for (final file in _files) {
+        await _keepMine(file, now);
+      }
       _setStatus(_status.copyWith(phase: SyncPhase.idle));
     } on GitHubException catch (e) {
       _log('Resolving the conflict failed: $e');
@@ -879,7 +978,7 @@ class GitHubLibraryRepository
     final ids = operations.map((o) => o.id).toList();
     final bytes = utf8.encode(encodeLibrary(_cache.current!));
     if (gitBlobSha(bytes) == current.blobSha) {
-      // The phone's copy is GitHub's already (only the settings differed).
+      // The phone's copy is GitHub's already (only a file beside it differed).
       await _saved(
         PutResult(blobSha: current.blobSha, commitSha: _meta?.commitSha ?? ''),
       );
@@ -910,21 +1009,24 @@ class GitHubLibraryRepository
     await _pending.remove(ids);
   }
 
-  Future<void> _keepMineSettings(DateTime now) async {
-    final remote = await _fetchSettings();
-    final operations = _pending.settingsOperations;
+  Future<void> _keepMine<T extends Object>(
+    SyncedFile<T> file,
+    DateTime now,
+  ) async {
+    final remote = await _fetch(file);
+    final operations = file.queuedIn(_pending);
     final ids = operations.map((o) => o.id).toList();
-    final bytes = utf8.encode(encodeSettings(_settings.current!));
+    final bytes = utf8.encode(file.encode(file.current));
     final sha = gitBlobSha(bytes);
     if (sha == remote.base.remoteSha ||
         (remote.base.remoteSha == null && sha == remote.base.canonicalSha)) {
-      // The phone's settings are GitHub's already (or both are the defaults).
-      await _saveSettingsBase(remote.base);
+      // The phone's copy is GitHub's already (or both are empty).
+      await _saveBase(file, remote.base);
       if (ids.isNotEmpty) await _pending.remove(ids);
       return;
     }
     final message = [
-      "Keep this phone's copy of the settings",
+      "Keep this phone's copy of the ${file.name}",
       if (operations.isNotEmpty) '',
       for (final o in operations) '- ${o.summary}',
     ].join('\n');
@@ -934,17 +1036,18 @@ class GitHubLibraryRepository
         blobSha: sha,
         message: message,
         startedAt: now,
-        path: settingsPath,
+        path: file.path,
       ),
     );
     final result = await _api.putFile(
-      settingsPath,
+      file.path,
       branch: branch,
       bytes: bytes,
       message: message,
       sha: remote.base.remoteSha,
     );
-    await _saveSettingsBase(
+    await _saveBase(
+      file,
       FileBase(
         etag: '"${result.blobSha}"',
         remoteSha: result.blobSha,
@@ -969,6 +1072,7 @@ class GitHubLibraryRepository
         lastSynced: now,
         lastChecked: now,
         settings: _meta?.settings,
+        matches: _meta?.matches,
       ),
     );
   }
@@ -997,19 +1101,20 @@ class GitHubLibraryRepository
     await _metaStore.save(meta);
   }
 
-  /// The settings base into the meta; nothing is recorded before the
-  /// library has a base, since the settings are fetched after it.
-  Future<void> _saveSettingsBase(FileBase base) async {
+  /// The base of a file beside the library into the meta; nothing is
+  /// recorded before the library has a base, since the file is fetched
+  /// after it.
+  Future<void> _saveBase<T extends Object>(
+    SyncedFile<T> file,
+    FileBase base,
+  ) async {
     final meta = _meta;
     if (meta == null) return;
-    await _saveMeta(meta.copyWith(settings: base));
+    await _saveMeta(file.withBase(meta, base));
   }
 
   static String _shaOf(Library library) =>
       gitBlobSha(utf8.encode(encodeLibrary(library)));
-
-  static String _settingsShaOf(AppSettings settings) =>
-      gitBlobSha(utf8.encode(encodeSettings(settings)));
 
   /// The status for a failed call. A 404 gets two more calls to tell
   /// what is gone: the repo (or a token that no longer sees it), the
@@ -1058,3 +1163,7 @@ class GitHubLibraryRepository
     if (!_statusChanges.isClosed) _statusChanges.add(next);
   }
 }
+
+/// A file beside the library as GitHub has it: its text (null when the ETag
+/// still matched) and the base it makes.
+typedef _RemoteCopy = ({String? text, FileBase base, bool unchanged});

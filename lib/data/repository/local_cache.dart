@@ -4,8 +4,9 @@ import 'dart:io';
 import '../storage/atomic_file.dart';
 
 /// A value kept in one file on the device in its canonical text form, so it
-/// survives a restart: `settings.json` next to the cached `library.json`.
-/// The file is written after every change that alters the value.
+/// survives a restart: `settings.json` and `matches.json` next to the cached
+/// `library.json`. The file is written after every change that alters the
+/// value. With no file the value is only kept in memory.
 ///
 /// On the first start there is no file yet; it is created from [seed]. A
 /// file that cannot be read is never overwritten: it is renamed aside with
@@ -19,7 +20,7 @@ class LocalCache<T> {
     required this.decode,
   });
 
-  final File file;
+  final File? file;
 
   /// The text for a new install.
   final Future<String> Function() seed;
@@ -50,14 +51,15 @@ class LocalCache<T> {
   }
 
   Future<T> _read() async {
-    if (await file.exists()) {
+    final file = this.file;
+    if (file != null && await file.exists()) {
       final text = await file.readAsString();
       try {
         final value = decode(text);
         _written = text;
         return value;
       } on Object {
-        await file.rename(_asidePath());
+        await file.rename(_asidePath(file));
       }
     }
     final value = decode(await seed());
@@ -65,7 +67,7 @@ class LocalCache<T> {
     return value;
   }
 
-  String _asidePath() {
+  static String _asidePath(File file) {
     final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
     return '${file.path}.$stamp.unreadable';
   }
@@ -136,8 +138,9 @@ class LocalCache<T> {
   /// Removes the file (Disconnect). The in-memory value stays until the
   /// cache is disposed.
   Future<void> delete() {
+    final file = this.file;
     final deletion = _writing.then((_) async {
-      if (await file.exists()) await file.delete();
+      if (file != null && await file.exists()) await file.delete();
       _written = null;
     });
     _writing = deletion.catchError((Object _) {});
@@ -145,6 +148,8 @@ class LocalCache<T> {
   }
 
   Future<void> _save(T value) {
+    final file = this.file;
+    if (file == null) return Future.value();
     final write = _writing.then((_) async {
       // A later change may already be in memory; write the newest.
       final text = encode(_loaded ? _value as T : value);
