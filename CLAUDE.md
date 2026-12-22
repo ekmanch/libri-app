@@ -60,5 +60,6 @@ flutter test test/features/library/  # The affected areas; plain `flutter test` 
 - All `library.json` text goes through `lib/data/library_codec.dart`, so that a save produces a minimal git diff. After editing the fixture by hand, run `dart run tool/format_fixture.dart` to restore the canonical form.
 - Display preferences (theme, accent, view per type, sort) are stored on the device, never in `library.json`.
 - Touch targets are at least 48 dp (40 dp chips get a 48 dp touch area; see `lib/widgets/touch_target.dart`). Every icon-only button has a tooltip or semantic label.
+- Every action is a real button or a full-width row, with at least a 40 dp tap target (the floor; build for the 48 above). No small text links for actions in footers or dialogs.
 - Write widget tests for anything with logic (filtering, sorting, similar-tag check, replace dialogs) and unit tests for the models and operations.
 - Write a widget test for each screen as it is built, not in a later pass.
