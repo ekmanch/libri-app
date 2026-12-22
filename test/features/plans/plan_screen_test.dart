@@ -9,6 +9,8 @@ import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
+import 'package:library_app/features/entry/entry_details_sheet.dart';
+import 'package:library_app/features/plans/plan_actions_sheet.dart';
 import 'package:library_app/features/plans/plan_entry_sheet.dart';
 import 'package:library_app/features/plans/plan_progress.dart';
 import 'package:library_app/features/plans/plan_screen.dart';
@@ -18,7 +20,6 @@ import 'package:library_app/features/plans/when_sheet.dart';
 import 'package:library_app/features/shell/fab_action.dart';
 import 'package:library_app/features/shell/floating_nav_bar.dart';
 import 'package:library_app/theme/app_theme.dart';
-import 'package:library_app/widgets/app_buttons.dart';
 import 'package:library_app/widgets/chips.dart';
 
 import 'package:library_app/features/library/larger_cover.dart';
@@ -146,24 +147,15 @@ void main() {
       expect(find.text('When'), findsNothing); // No timeline on this plan.
     });
 
-    testWidgets('a long press on a row shows its cover larger, in the '
-        'checklist and All Christmas', (tester) async {
-      Future<void> pressAndClose(String title) async {
-        await tester.longPress(find.text(title).first);
-        await tester.pumpAndSettle();
-        expect(find.byType(PlanEntrySheet), findsNothing);
-        expect(find.byType(LargerCoverView), findsOneWidget);
-        expect(find.text('Change cover'), findsOneWidget);
-        await tester.tap(find.byTooltip('Close'));
-        await tester.pumpAndSettle();
-        expect(find.byType(LargerCoverView), findsNothing);
-      }
-
+    testWidgets('a long press on a row opens its actions, not its cover', (
+      tester,
+    ) async {
       await open(tester, 'christmas-2026');
-      await pressAndClose('Die Hard');
-      await tester.tap(find.text('All Christmas'));
+      await tester.longPress(find.text('Die Hard'));
       await tester.pumpAndSettle();
-      await pressAndClose('Die Hard');
+      expect(find.byType(PlanEntryActionsSheet), findsOneWidget);
+      expect(find.byType(PlanEntrySheet), findsNothing);
+      expect(find.byType(LargerCoverView), findsNothing);
     });
   });
 
@@ -364,9 +356,7 @@ void main() {
   );
 
   group('timeline', () {
-    testWidgets('a long press on a card shows its cover larger', (
-      tester,
-    ) async {
+    testWidgets('a long press on a card opens its actions', (tester) async {
       await open(tester, 'halloween-2026');
       final card = find.byWidgetPredicate(
         (w) => w is InkWell && w.onLongPress != null,
@@ -374,8 +364,8 @@ void main() {
       expect(card, findsWidgets);
       await tester.longPress(card.first);
       await tester.pumpAndSettle();
-      expect(find.byType(PlanEntrySheet), findsNothing);
-      expect(find.byType(LargerCoverView), findsOneWidget);
+      expect(find.byType(PlanEntryActionsSheet), findsOneWidget);
+      expect(find.byType(LargerCoverView), findsNothing);
     });
 
     testWidgets('dated groups with the rail and today, then Whenever', (
@@ -522,71 +512,479 @@ void main() {
   });
 
   group('pool', () {
-    testWidgets('lists everything with the tag, adds and removes', (
-      tester,
-    ) async {
+    Finder toggle(String title) =>
+        find.byWidgetPredicate((w) => w is PlanToggle && w.title == title);
+
+    Future<ProviderContainer> openPool(WidgetTester tester) async {
       final container = await open(tester, 'christmas-2026');
       await tester.tap(find.text('All Christmas'));
       await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('lists everything with the tag; the toggle adds', (
+      tester,
+    ) async {
+      final container = await openPool(tester);
       expect(container.read(fabActionProvider)?.label, 'New Christmas entry');
       // The progress row stays on the pool tab too.
       expect(find.text('0 of 6 done'), findsOneWidget);
       expect(find.text('The Nightmare Before Christmas'), findsOneWidget);
       expect(find.textContaining('only in Christmas'), findsWidgets);
-      expect(
-        find.bySemanticsLabel('Add to plan: The Nightmare Before Christmas'),
-        findsOneWidget,
-      );
+      // One button per row: no chip, no Add pill and no ⋮.
+      expect(find.text('In 2026'), findsNothing);
+      expect(find.text('Add'), findsNothing);
+      expect(find.byTooltip('More actions: Klaus'), findsNothing);
       expect(
         find.bySemanticsLabel('Remove from plan: Die Hard'),
         findsOneWidget,
       );
-      expect(find.text('In 2026'), findsWidgets);
 
       await tester.tap(
         find.bySemanticsLabel('Add to plan: The Nightmare Before Christmas'),
       );
       await tester.pumpAndSettle();
-      var plan = repo(container).current!.planById('christmas-2026')!;
+      final items = repo(container).current!.planById('christmas-2026')!.items;
+      // At the end, and a repeat, since it is already Done.
+      expect(items.last.entry, 'movies/the-nightmare-before-christmas-1993');
+      expect(items.last.repeat, isTrue);
       expect(
-        plan.itemFor('movies/the-nightmare-before-christmas-1993')!.repeat,
-        isTrue,
+        find.bySemanticsLabel(
+          'Remove from plan: The Nightmare Before Christmas',
+        ),
+        findsOneWidget,
       );
-      await tester.tap(find.bySemanticsLabel('Remove from plan: Die Hard'));
-      await tester.pumpAndSettle();
-      plan = repo(container).current!.planById('christmas-2026')!;
-      expect(plan.itemFor('movies/die-hard-1988'), isNull);
+      expect(find.text('Undo'), findsNothing);
     });
 
-    testWidgets('the row actions edit, untag or delete the entry', (
+    testWidgets('the toggle removes at once; Undo puts the item back', (
       tester,
     ) async {
-      final container = await open(tester, 'christmas-2026');
+      const id = 'movies/klaus-2019';
+      final fixture = loadFixture();
+      final item = PlanItem(
+        entry: id,
+        done: true,
+        repeat: true,
+        note: 'With cocoa',
+        when: PlanWhen(
+          from: DateTime(2026, 12, 20),
+          to: DateTime(2026, 12, 21),
+        ),
+      );
+      final container = await pumpApp(
+        tester,
+        const PlanScreen(planId: 'christmas-2026', tab: ShellTab.plans),
+        library: SetPlanItem('christmas-2026', item).apply(fixture),
+      );
+      List<PlanItem> items() =>
+          repo(container).current!.planById('christmas-2026')!.items;
+      final before = items();
+      expect(before[1], item);
       await tester.tap(find.text('All Christmas'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('More actions: Klaus'));
+      await tester.tap(toggle('Klaus'));
       await tester.pumpAndSettle();
-      expect(find.text('Edit entry'), findsOneWidget);
-      expect(find.text('Remove #christmas'), findsOneWidget);
-      await tester.tap(find.text('Remove #christmas'));
+      expect(items().map((i) => i.entry), isNot(contains(id)));
+      expect(repo(container).current!.entryById(id), isNotNull);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Removed Klaus from Christmas 2026'), findsOneWidget);
+      // The row stays, with a + now.
+      expect(tester.widget<PlanToggle>(toggle('Klaus')).inPlan, isFalse);
+
+      await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
+      expect(items(), before);
+      expect(tester.widget<PlanToggle>(toggle('Klaus')).inPlan, isTrue);
+      expect(find.text('Undo'), findsNothing);
+    });
+
+    testWidgets('the toast leaves after six seconds; a new one replaces it', (
+      tester,
+    ) async {
+      final container = await openPool(tester);
+      await tester.tap(toggle('Die Hard'));
+      await tester.pumpAndSettle();
+      await tester.tap(toggle('Klaus'));
+      await tester.pumpAndSettle();
+      expect(find.text('Removed Die Hard from Christmas 2026'), findsNothing);
+      expect(find.text('Removed Klaus from Christmas 2026'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+      expect(
+        repo(container).current!.planById('christmas-2026')!.items,
+        hasLength(4),
+      );
+    });
+
+    testWidgets('the toggle is 40 dp in the picked accent, or an outline', (
+      tester,
+    ) async {
+      await openPool(tester);
+      Material box(String title) => tester.widget<Material>(
+        find.descendant(of: toggle(title), matching: find.byType(Material)),
+      );
+      expect(
+        tester.getSize(
+          find.descendant(of: toggle('Klaus'), matching: find.byType(Material)),
+        ),
+        const Size(40, 40),
+      );
+      final picked = accentFor(AccentPick.defaultPick, Brightness.dark);
+      expect(box('Klaus').color, picked.accent);
+      final out = box('The Nightmare Before Christmas');
+      expect(out.color, Colors.transparent);
+      expect(
+        (out.shape! as RoundedRectangleBorder).side.color,
+        LibraryColors.dark.buttonOutline,
+      );
+    });
+  });
+
+  group('the actions sheet', () {
+    Finder inSheet(String text) => find.descendant(
+      of: find.byType(PlanEntryActionsSheet),
+      matching: find.text(text),
+    );
+
+    /// The labels and values of the sheet's rows, top to bottom.
+    List<String> texts(WidgetTester tester) => [
+      for (final text in tester.widgetList<Text>(
+        find.descendant(
+          of: find.byType(PlanEntryActionsSheet),
+          matching: find.byType(Text),
+        ),
+      ))
+        text.data!,
+    ];
+
+    Future<ProviderContainer> press(
+      WidgetTester tester,
+      String title, {
+      bool all = false,
+    }) async {
+      final container = await open(tester, 'christmas-2026');
+      if (all) {
+        await tester.tap(find.text('All Christmas'));
+        await tester.pumpAndSettle();
+      }
+      await tester.longPress(find.text(title));
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    Future<void> pick(WidgetTester tester, String label) async {
+      await tester.ensureVisible(inSheet(label));
+      await tester.tap(inSheet(label));
+      await tester.pumpAndSettle();
+    }
+
+    PlanItem? itemOf(ProviderContainer container, String plan, String entry) =>
+        repo(container).current!.planById(plan)!.itemFor(entry);
+
+    testWidgets('in the plan: the plan\'s actions, then the title\'s', (
+      tester,
+    ) async {
+      await press(tester, 'Klaus');
+      expect(texts(tester), [
+        'Klaus',
+        'Movie · 2019 · Christmas 2026',
+        'Mark as done',
+        'Rewatch',
+        'Plan note…',
+        'Dates…',
+        'Move to plan',
+        'Remove from this plan',
+        'Open details',
+        'Edit…',
+        'Status',
+        'Want',
+        'Rate…',
+        'Not rated',
+        'Also add to plan',
+        'Delete everywhere…',
+      ]);
+      expect(
+        tester.widget<Text>(inSheet('Remove from this plan')).style!.color,
+        LibraryColors.dark.dangerText,
+      );
+    });
+
+    testWidgets('All tab, not in the plan: Add in place of the plan\'s', (
+      tester,
+    ) async {
+      const id = 'movies/the-nightmare-before-christmas-1993';
+      final container = await press(
+        tester,
+        'The Nightmare Before Christmas',
+        all: true,
+      );
+      expect(texts(tester), [
+        'The Nightmare Before Christmas',
+        'Movie · 1993 · not in this plan',
+        'Add to Christmas 2026',
+        'Add as rewatch',
+        'Open details',
+        'Edit…',
+        'Status',
+        'Done',
+        'Rate…',
+        '8 / 10',
+        'Also add to plan',
+        'Remove #christmas',
+        'Delete everywhere…',
+      ]);
+      await pick(tester, 'Add to Christmas 2026');
+      expect(itemOf(container, 'christmas-2026', id), isNotNull);
+    });
+
+    testWidgets('All tab, in the plan: the plan\'s actions and Remove #tag', (
+      tester,
+    ) async {
+      final container = await press(tester, 'Klaus', all: true);
+      expect(inSheet('Mark as done'), findsOneWidget);
+      expect(inSheet('Add to Christmas 2026'), findsNothing);
+      await pick(tester, 'Remove #christmas');
       expect(
         repo(container).current!.entryById('movies/klaus-2019')!.tags,
         isNot(contains('christmas')),
       );
       expect(find.text('Klaus'), findsNothing);
+    });
 
-      await tester.tap(find.byTooltip('More actions: Die Hard'));
+    testWidgets('Add as rewatch marks a wanted title as a repeat', (
+      tester,
+    ) async {
+      const id = 'music/now-thats-what-i-call-christmas-various-artists';
+      final container = await open(tester, 'christmas-2026');
+      await tester.tap(find.text('All Christmas'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(AppButton, 'Delete'));
+      final row = find.text(loadFixture().entryById(id)!.title);
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.longPress(row);
       await tester.pumpAndSettle();
-      expect(find.text('Delete Die Hard?'), findsOneWidget);
+      await pick(tester, 'Add as relisten');
+      expect(itemOf(container, 'christmas-2026', id)!.repeat, isTrue);
+    });
+
+    testWidgets('Mark as done ticks it, and then offers the reverse', (
+      tester,
+    ) async {
+      final container = await press(tester, 'Klaus');
+      await pick(tester, 'Mark as done');
+      expect(
+        itemOf(container, 'christmas-2026', 'movies/klaus-2019')!.done,
+        isTrue,
+      );
+      await tester.longPress(find.text('Klaus'));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Mark as not done');
+      expect(
+        itemOf(container, 'christmas-2026', 'movies/klaus-2019')!.done,
+        isFalse,
+      );
+    });
+
+    testWidgets(
+      'the Rewatch switch applies in the open sheet; a book rereads',
+      (tester) async {
+        final container = await press(tester, 'Klaus');
+        await pick(tester, 'Rewatch');
+        expect(find.byType(PlanEntryActionsSheet), findsOneWidget);
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+        expect(
+          itemOf(container, 'christmas-2026', 'movies/klaus-2019')!.repeat,
+          isTrue,
+        );
+        Navigator.pop(tester.element(find.byType(PlanEntryActionsSheet)));
+        await tester.pumpAndSettle();
+        await tester.longPress(find.text('A Christmas Carol'));
+        await tester.pumpAndSettle();
+        expect(inSheet('Reread'), findsOneWidget);
+      },
+    );
+
+    testWidgets('Plan note and Dates save on the item', (tester) async {
+      seasonClock = () => DateTime(2026, 12, 15);
+      addTearDown(() => seasonClock = DateTime.now);
+      const id = 'movies/klaus-2019';
+      final container = await press(tester, 'Klaus');
+      await pick(tester, 'Plan note…');
+      await tester.enterText(find.byType(TextField), 'With cocoa');
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Klaus'));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Dates…');
+      await tester.tap(find.bySemanticsLabel('Sun Dec 20'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      final item = itemOf(container, 'christmas-2026', id)!;
+      expect(item.note, 'With cocoa');
+      expect(item.when!.from, DateTime(2026, 12, 20));
+    });
+
+    testWidgets('Move to plan keeps done, repeat, note and when', (
+      tester,
+    ) async {
+      const id = 'movies/klaus-2019';
+      final item = PlanItem(
+        entry: id,
+        done: true,
+        repeat: true,
+        note: 'With cocoa',
+        when: PlanWhen(
+          from: DateTime(2026, 12, 20),
+          to: DateTime(2026, 12, 20),
+        ),
+      );
+      final container = await pumpApp(
+        tester,
+        const PlanScreen(planId: 'christmas-2026', tab: ShellTab.plans),
+        library: SetPlanItem('christmas-2026', item).apply(loadFixture()),
+      );
+      await tester.longPress(find.text('Klaus'));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Move to plan');
+      // The other plans, not this one.
+      expect(find.text('Halloween 2026'), findsOneWidget);
+      expect(find.text('Halloween 2025'), findsOneWidget);
+      expect(find.text('Christmas 2026'), findsNothing);
+      await tester.tap(find.text('Halloween 2025'));
+      await tester.pumpAndSettle();
+      expect(itemOf(container, 'christmas-2026', id), isNull);
+      expect(
+        repo(container).current!.planById('halloween-2025')!.items.last,
+        item,
+      );
+    });
+
+    testWidgets('leaving Move to plan changes nothing; the sheet opens again', (
+      tester,
+    ) async {
+      final container = await press(tester, 'Klaus');
+      final before = repo(container).current;
+      await pick(tester, 'Move to plan');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Halloween 2025'), findsNothing);
+      expect(repo(container).current, before);
+      await tester.longPress(find.text('Klaus'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlanEntryActionsSheet), findsOneWidget);
+    });
+
+    testWidgets('a plan that has the title is no place to move it to', (
+      tester,
+    ) async {
+      // The Thing is in both Halloween plans.
+      await open(tester, 'halloween-2025');
+      await tester.longPress(find.text('The Thing'));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Move to plan');
+      expect(find.text('Christmas 2026'), findsOneWidget);
+      expect(find.text('Halloween 2026'), findsNothing);
+    });
+
+    testWidgets('Remove from this plan removes at once, with Undo', (
+      tester,
+    ) async {
+      final container = await press(tester, 'Klaus');
+      final before = repo(container).current!;
+      await pick(tester, 'Remove from this plan');
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Klaus'), findsNothing);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(repo(container).current, before);
+      expect(find.text('Klaus'), findsOneWidget);
+    });
+
+    testWidgets('Status and Rate change the entry', (tester) async {
+      const id = 'movies/klaus-2019';
+      final container = await press(tester, 'Klaus');
+      await pick(tester, 'Status');
+      // A movie is never in progress.
+      expect(find.text('In progress'), findsNothing);
+      await tester.tap(find.text('DNF'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Klaus'));
+      await tester.pumpAndSettle();
+      expect(inSheet('DNF'), findsOneWidget);
+      await pick(tester, 'Rate…');
+      await tester.tap(find.bySemanticsLabel('7 out of 10'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      final entry = repo(container).current!.entryById(id)!;
+      expect(entry.status, EntryStatus.dnf);
+      expect(entry.rating, 7);
+    });
+
+    testWidgets('a show with several seasons has no Status row', (
+      tester,
+    ) async {
+      const id = 'shows/the-haunting-of-hill-house-2018';
+      final fixture = loadFixture();
+      final show = fixture
+          .entryById(id)!
+          .copyWith(
+            seasons: const [
+              Season(season: 1, status: EntryStatus.done),
+              Season(season: 2, status: EntryStatus.done),
+            ],
+          );
+      await pumpApp(
+        tester,
+        const PlanScreen(planId: 'halloween-2025', tab: ShellTab.plans),
+        library: fixture.copyWith(
+          entries: [for (final e in fixture.entries) e.id == id ? show : e],
+        ),
+      );
+      await tester.longPress(find.text(show.title));
+      await tester.pumpAndSettle();
+      expect(inSheet('Status'), findsNothing);
+      expect(inSheet('Rate…'), findsOneWidget);
+    });
+
+    testWidgets('Open details: the plan\'s sheet, or the entry\'s outside it', (
+      tester,
+    ) async {
+      await press(tester, 'Klaus');
+      await pick(tester, 'Open details');
+      expect(find.byType(PlanEntrySheet), findsOneWidget);
+      Navigator.pop(tester.element(find.byType(PlanEntrySheet)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All Christmas'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('The Nightmare Before Christmas'));
+      await tester.pumpAndSettle();
+      await pick(tester, 'Open details');
+      expect(find.byType(EntryDetailsSheet), findsOneWidget);
+    });
+
+    testWidgets('Delete everywhere asks first', (tester) async {
+      final container = await press(tester, 'Klaus');
+      await pick(tester, 'Delete everywhere…');
+      expect(find.text('Delete Klaus?'), findsOneWidget);
+      expect(
+        repo(container).current!.entryById('movies/klaus-2019'),
+        isNotNull,
+      );
       await tester.tap(
         find.descendant(of: find.byType(Dialog), matching: find.text('Delete')),
       );
       await tester.pumpAndSettle();
+      final library = repo(container).current!;
+      expect(library.entryById('movies/klaus-2019'), isNull);
       expect(
-        repo(container).current!.entryById('movies/die-hard-1988'),
+        library.planById('christmas-2026')!.itemFor('movies/klaus-2019'),
         isNull,
       );
     });

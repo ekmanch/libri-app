@@ -442,7 +442,7 @@ Future<bool> confirmDisconnect(
                 'the library on this phone. Nothing on GitHub changes.'
           : 'Nothing on GitHub changes.',
       // "Disconnect anyway" does not fit half a row, so that variant
-      // stacks its buttons like Plans › Remove from plan, or everywhere.
+      // stacks its buttons.
       actionsLayout: pending > 0
           ? DialogActionsLayout.column
           : DialogActionsLayout.row,

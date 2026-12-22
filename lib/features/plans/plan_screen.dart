@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/library_providers.dart';
 import '../../data/models/entry.dart';
-import '../../data/models/entry_status.dart';
 import '../../data/models/library.dart';
 import '../../data/models/media_type.dart';
 import '../../data/models/entry_kind.dart';
@@ -12,30 +11,33 @@ import '../../data/models/plan_item.dart';
 import '../../data/models/season.dart';
 import '../../data/operations/operations.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/app_buttons.dart';
 import '../../widgets/app_icons.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/entry_row.dart';
-import '../library/larger_cover.dart';
 import '../../widgets/labels.dart';
 import '../../widgets/row_ink_well.dart';
 import '../../widgets/section_heading.dart';
 import '../../widgets/fitted_title.dart';
 import '../../widgets/touch_target.dart';
 import '../../widgets/segmented_control.dart';
+import '../entry/add_to_plan_sheet.dart';
 import '../entry/delete_entry_dialog.dart';
+import '../entry/entry_details_sheet.dart';
 import '../entry/entry_form_screen.dart';
 import '../entry/new_entry_screen.dart';
+import '../entry/status_sheet.dart';
 import '../settings/display_preferences.dart';
 import '../shell/app_shell.dart';
 import '../shell/fab_action.dart';
 import '../shell/floating_nav_bar.dart';
+import 'plan_actions_sheet.dart';
 import 'plan_builders.dart';
 import 'plan_dates.dart';
 import 'plan_dialogs.dart';
 import 'plan_done.dart';
 import 'plan_entry_sheet.dart';
 import 'plan_form_screen.dart';
+import 'plan_item_actions.dart';
 import 'plan_progress.dart';
 import 'plan_season.dart';
 import 'plan_timeline.dart';
@@ -81,9 +83,12 @@ class PlanScreen extends ConsumerStatefulWidget {
 class _PlanScreenState extends ConsumerState<PlanScreen> {
   late String _planId = widget.planId;
   PlanTab _tab = PlanTab.thisPlan;
-  String? _expandedPoolEntry;
   late final FabActionNotifier _fab;
   final _menuKey = GlobalKey();
+
+  /// On the scaffold inside the plan's theme, so the sheets opened from a row
+  /// keep the seasonal accent.
+  final _bodyKey = GlobalKey();
 
   @override
   void initState() {
@@ -143,6 +148,107 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         item: item,
         entry: entry,
       );
+
+  /// The ✓ or + at the end of a row in "All Christmas": out of the plan at
+  /// once with an Undo toast, or in.
+  Future<void> _togglePoolEntry(Plan plan, Entry entry) {
+    final repository = ref.read(libraryRepositoryProvider);
+    return plan.itemFor(entry.id) == null
+        ? addToPlan(repository, plan: plan, entry: entry)
+        : removeFromPlanWithUndo(
+            ScaffoldMessenger.of(context),
+            repository,
+            planId: plan.id,
+            entry: entry,
+          );
+  }
+
+  /// A long press on a row: the actions sheet, then what was picked there.
+  Future<void> _openActions(String planId, String entryId) async {
+    final action = await showPlanEntryActions(
+      _bodyKey.currentContext!,
+      planId: planId,
+      entryId: entryId,
+      allTab: _tab == PlanTab.pool,
+    );
+    if (action == null) return;
+    final repository = ref.read(libraryRepositoryProvider);
+    final library = await repository.load();
+    // As they are now: the sheet's switch may have changed the item.
+    final plan = library.planById(planId);
+    final entry = library.entryById(entryId);
+    final item = plan?.itemFor(entryId);
+    final context = _bodyKey.currentContext;
+    if (plan == null || entry == null || context == null) return;
+    if (!mounted || !context.mounted) return;
+    switch (action) {
+      case PlanEntryAction.toggleDone:
+        if (item != null) await _toggleDone(plan, item, entry);
+      case PlanEntryAction.note:
+        if (item == null) return;
+        await editPlanNote(
+          context,
+          repository,
+          planId: planId,
+          item: item,
+          entry: entry,
+        );
+      case PlanEntryAction.dates:
+        if (item == null) return;
+        await pickPlanItemWhen(context, repository, planId: planId, item: item);
+      case PlanEntryAction.move:
+        final to = await showMoveToPlanSheet(
+          context,
+          entry: entry,
+          plans: moveTargets(library, plan, entryId),
+        );
+        if (to == null || !mounted) return;
+        await movePlanItem(ref, fromId: planId, toId: to, entryId: entryId);
+      case PlanEntryAction.remove:
+        await removeFromPlanWithUndo(
+          ScaffoldMessenger.of(context),
+          repository,
+          planId: planId,
+          entry: entry,
+        );
+      case PlanEntryAction.add:
+        await addToPlan(repository, plan: plan, entry: entry);
+      case PlanEntryAction.addAsRepeat:
+        await addToPlan(repository, plan: plan, entry: entry, asRepeat: true);
+      case PlanEntryAction.openDetails:
+        await (item == null
+            ? showEntryDetailsSheet(context, entryId)
+            : showPlanEntrySheet(context, planId: planId, entryId: entryId));
+      case PlanEntryAction.edit:
+        await openEditEntryForm(context, entry);
+      case PlanEntryAction.status:
+        final status = await showStatusSheet(context, entry);
+        if (status != null && status != entry.status) {
+          await repository.apply(SetStatus(entryId, status));
+        }
+      case PlanEntryAction.rate:
+        await pickEntryRating(context, repository, entry: entry);
+      case PlanEntryAction.addToOtherPlan:
+        await showAddToPlanSheet(context, entryId);
+      case PlanEntryAction.removeTags:
+        await repository.apply(
+          UpdateEntry(
+            entry.copyWith(
+              tags: entry.tags.where((t) => !plan.tags.contains(t)).toList(),
+            ),
+          ),
+        );
+      case PlanEntryAction.delete:
+        await confirmDeleteEntry(
+          context,
+          ref,
+          entry: entry,
+          plans: library.plans
+              .where((p) => p.itemFor(entryId) != null)
+              .toList(),
+        );
+    }
+  }
 
   Future<void> _openMenu(Plan plan) async {
     final action = await showPlanMenu(
@@ -274,6 +380,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       data: theme,
       child: Builder(
         builder: (context) => Scaffold(
+          key: _bodyKey,
           body: SafeArea(
             bottom: false,
             child: Column(
@@ -319,22 +426,20 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                     PlanTab.pool => _Pool(
                       plan: plan,
                       library: library,
-                      expanded: _expandedPoolEntry,
-                      onExpand: (id) => setState(
-                        () => _expandedPoolEntry = _expandedPoolEntry == id
-                            ? null
-                            : id,
-                      ),
+                      onToggle: (entry) => _togglePoolEntry(plan, entry),
+                      onActions: (entry) => _openActions(plan.id, entry.id),
                     ),
                     PlanTab.thisPlan when plan.timeline => _Timeline(
                       plan: plan,
                       library: library,
                       onToggle: (item, entry) => _toggleDone(plan, item, entry),
+                      onActions: (entry) => _openActions(plan.id, entry.id),
                     ),
                     PlanTab.thisPlan => _Checklist(
                       plan: plan,
                       library: library,
                       onToggle: (item, entry) => _toggleDone(plan, item, entry),
+                      onActions: (entry) => _openActions(plan.id, entry.id),
                     ),
                   },
                 ),
@@ -668,11 +773,15 @@ class _Checklist extends StatelessWidget {
     required this.plan,
     required this.library,
     required this.onToggle,
+    required this.onActions,
   });
 
   final Plan plan;
   final Library library;
   final void Function(PlanItem item, Entry entry) onToggle;
+
+  /// A long press on a row: [showPlanEntryActions].
+  final ValueChanged<Entry> onActions;
 
   @override
   Widget build(BuildContext context) {
@@ -713,6 +822,7 @@ class _Checklist extends StatelessWidget {
                     planId: plan.id,
                     entryId: entry.id,
                   ),
+                  onActions: () => onActions(entry),
                   theme: theme,
                 ),
           ],
@@ -727,6 +837,7 @@ class _CheckRow extends StatelessWidget {
     required this.entry,
     required this.onToggle,
     required this.onOpen,
+    required this.onActions,
     required this.theme,
   });
 
@@ -734,6 +845,7 @@ class _CheckRow extends StatelessWidget {
   final Entry entry;
   final VoidCallback onToggle;
   final VoidCallback onOpen;
+  final VoidCallback onActions;
   final ThemeData theme;
 
   @override
@@ -749,38 +861,39 @@ class _CheckRow extends StatelessWidget {
           PlanCheck(done: item.done, title: entry.title, onTap: onToggle),
           const SizedBox(width: 8),
           Expanded(
-            child: RowInkWell(
-              onTap: onOpen,
-              // The cover, larger (Library › Cover, larger), as in every
-              // list.
-              onLongPress: () => showLargerCover(context, entry),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 48),
-                alignment: Alignment.centerLeft,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      entry.title,
-                      style: theme.textTheme.titleMedium!.copyWith(
-                        color: item.done ? colors.muted : null,
+            child: Semantics(
+              onLongPressHint: _actionsHint,
+              child: RowInkWell(
+                onTap: onOpen,
+                onLongPress: onActions,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: Alignment.centerLeft,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entry.title,
+                        style: theme.textTheme.titleMedium!.copyWith(
+                          color: item.done ? colors.muted : null,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      [
-                        planRowSubtitle(entry),
-                        if (item.repeat) repeatLabel(entry.type),
-                      ].where((s) => s.isNotEmpty).join(' · '),
-                      style: theme.textTheme.bodySmall!.copyWith(
-                        fontStyle: FontStyle.italic,
+                      Text(
+                        [
+                          planRowSubtitle(entry),
+                          if (item.repeat) repeatLabel(entry.type),
+                        ].where((s) => s.isNotEmpty).join(' · '),
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          fontStyle: FontStyle.italic,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -796,11 +909,15 @@ class _Timeline extends StatelessWidget {
     required this.plan,
     required this.library,
     required this.onToggle,
+    required this.onActions,
   });
 
   final Plan plan;
   final Library library;
   final void Function(PlanItem item, Entry entry) onToggle;
+
+  /// A long press on a row: [showPlanEntryActions].
+  final ValueChanged<Entry> onActions;
 
   @override
   Widget build(BuildContext context) {
@@ -899,6 +1016,7 @@ class _Timeline extends StatelessWidget {
                                   planId: plan.id,
                                   entryId: entry.id,
                                 ),
+                                onActions: () => onActions(entry),
                               ),
                             ),
                       ],
@@ -980,12 +1098,14 @@ class _TimelineCard extends StatelessWidget {
     required this.entry,
     required this.onToggle,
     required this.onOpen,
+    required this.onActions,
   });
 
   final PlanItem item;
   final Entry entry;
   final VoidCallback onToggle;
   final VoidCallback onOpen;
+  final VoidCallback onActions;
 
   @override
   Widget build(BuildContext context) {
@@ -1006,7 +1126,7 @@ class _TimelineCard extends StatelessWidget {
           Expanded(
             child: InkWell(
               onTap: onOpen,
-              onLongPress: () => showLargerCover(context, entry),
+              onLongPress: onActions,
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 48),
@@ -1086,36 +1206,32 @@ class _TimelineCard extends StatelessWidget {
   }
 }
 
-/// Everything in the library with any of the plan's tags (Plans › All
-/// Halloween: add, edit, remove): add to or remove from this plan, and a row of
-/// actions behind "⋮".
-class _Pool extends ConsumerWidget {
+/// What a long press on a row does, for a screen reader.
+const _actionsHint = 'More actions';
+
+/// Everything in the library with any of the plan's tags (Plans › Plan
+/// (Christmas, all tab)): a ✓ or a + at the end of each row takes the title out
+/// of this plan or puts it in, and a long press opens its actions.
+class _Pool extends StatelessWidget {
   const _Pool({
     required this.plan,
     required this.library,
-    required this.expanded,
-    required this.onExpand,
+    required this.onToggle,
+    required this.onActions,
   });
 
   final Plan plan;
   final Library library;
-  final String? expanded;
-  final ValueChanged<String> onExpand;
+  final ValueChanged<Entry> onToggle;
+
+  /// A long press on a row: [showPlanEntryActions].
+  final ValueChanged<Entry> onActions;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final colors = LibraryColors.of(context);
-    final repository = ref.read(libraryRepositoryProvider);
+  Widget build(BuildContext context) {
     final entries = library.entries
         .where((e) => e.tags.any(plan.tags.contains))
         .toList();
-    final tagsLabel = plan.tags.length == 1
-        ? 'Remove #${plan.tags.single}'
-        : 'Remove tags';
-    final inLabel = plan.year == null ? 'In plan' : 'In ${plan.year}';
-
     if (entries.isEmpty) {
       return EmptyState(
         icon: AppIcons.filters,
@@ -1123,38 +1239,6 @@ class _Pool extends ConsumerWidget {
         body: 'New entries with the tag show up here.',
       );
     }
-
-    Future<void> toggle(Entry entry, bool inPlan) async {
-      await repository.apply(
-        inPlan
-            ? RemovePlanItem(plan.id, entry.id)
-            : SetPlanItem(
-                plan.id,
-                PlanItem(
-                  entry: entry.id,
-                  repeat: entry.status == EntryStatus.done,
-                ),
-              ),
-      );
-    }
-
-    Future<void> removeTags(Entry entry) async {
-      await repository.apply(
-        UpdateEntry(
-          entry.copyWith(
-            tags: entry.tags.where((t) => !plan.tags.contains(t)).toList(),
-          ),
-        ),
-      );
-    }
-
-    Future<void> delete(Entry entry) async {
-      final plans = library.plans
-          .where((p) => p.itemFor(entry.id) != null)
-          .toList();
-      await confirmDeleteEntry(context, ref, entry: entry, plans: plans);
-    }
-
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         20,
@@ -1172,144 +1256,11 @@ class _Pool extends ConsumerWidget {
             ),
             for (final entry in entries)
               if (entry.type == type)
-                Builder(
-                  builder: (context) {
-                    final inPlan = plan.itemFor(entry.id) != null;
-                    final open = expanded == entry.id;
-                    final meta = [
-                      planRowSubtitle(entry),
-                      if (entry.seasonalOnly) 'only in ${plan.name}',
-                    ].where((s) => s.isNotEmpty).join(' · ');
-                    return Container(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: colors.divider),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                // The row has no tap of its own; a long
-                                // press shows the cover larger.
-                                child: RowInkWell(
-                                  onLongPress: () =>
-                                      showLargerCover(context, entry),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          entry.title,
-                                          style: theme.textTheme.titleMedium,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        if (meta.isNotEmpty)
-                                          Text(
-                                            meta,
-                                            style: theme.textTheme.bodySmall!
-                                                .copyWith(
-                                                  fontSize: 13,
-                                                  fontStyle: FontStyle.normal,
-                                                ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Semantics(
-                                container: true,
-                                button: true,
-                                label:
-                                    '${inPlan ? 'Remove from plan' : 'Add to plan'}: ${entry.title}',
-                                excludeSemantics: true,
-                                child: Material(
-                                  color: inPlan
-                                      ? Colors.transparent
-                                      : scheme.primaryContainer,
-                                  shape: StadiumBorder(
-                                    side: BorderSide(
-                                      color: inPlan
-                                          ? scheme.outline
-                                          : scheme.primaryContainer,
-                                    ),
-                                  ),
-                                  child: InkWell(
-                                    onTap: () => toggle(entry, inPlan),
-                                    customBorder: const StadiumBorder(),
-                                    child: Container(
-                                      height: 36,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        inPlan ? inLabel : 'Add',
-                                        style: theme.textTheme.labelMedium!
-                                            .copyWith(
-                                              fontSize: 13,
-                                              color: inPlan
-                                                  ? scheme.onSurface
-                                                  : scheme.onPrimaryContainer,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                onPressed: () => onExpand(entry.id),
-                                tooltip: 'More actions: ${entry.title}',
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 48,
-                                  height: 48,
-                                ),
-                                style: IconButton.styleFrom(
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                icon: const StrokeIcon(AppIcons.more, size: 20),
-                              ),
-                            ],
-                          ),
-                          if (open)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  _ActionChip(
-                                    label: 'Edit entry',
-                                    onTap: () =>
-                                        openEditEntryForm(context, entry),
-                                  ),
-                                  _ActionChip(
-                                    label: tagsLabel,
-                                    onTap: () => removeTags(entry),
-                                  ),
-                                  _ActionChip(
-                                    label: 'Delete',
-                                    danger: true,
-                                    onTap: () => delete(entry),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
+                _PoolRow(
+                  plan: plan,
+                  entry: entry,
+                  onToggle: () => onToggle(entry),
+                  onActions: () => onActions(entry),
                 ),
           ],
       ],
@@ -1317,27 +1268,124 @@ class _Pool extends ConsumerWidget {
   }
 }
 
-/// One of the three actions under a pool row (Plans › All Halloween: add, edit,
-/// remove): 44 px, neutral fill.
-class _ActionChip extends StatelessWidget {
-  const _ActionChip({
-    required this.label,
-    required this.onTap,
-    this.danger = false,
+class _PoolRow extends StatelessWidget {
+  const _PoolRow({
+    required this.plan,
+    required this.entry,
+    required this.onToggle,
+    required this.onActions,
   });
 
-  final String label;
-  final VoidCallback onTap;
-  final bool danger;
+  final Plan plan;
+  final Entry entry;
+  final VoidCallback onToggle;
+  final VoidCallback onActions;
 
   @override
   Widget build(BuildContext context) {
-    return AppButton(
-      label: label,
-      kind: danger ? AppButtonKind.softDestructive : AppButtonKind.soft,
-      compact: true,
-      horizontalPadding: 14,
-      onPressed: onTap,
+    final theme = Theme.of(context);
+    final meta = [
+      planRowSubtitle(entry),
+      if (entry.seasonalOnly) 'only in ${plan.name}',
+    ].where((s) => s.isNotEmpty).join(' · ');
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: LibraryColors.of(context).divider),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              onLongPressHint: _actionsHint,
+              child: RowInkWell(
+                onLongPress: onActions,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 57),
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        entry.title,
+                        style: theme.textTheme.titleMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (meta.isNotEmpty)
+                        Text(meta, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          PlanToggle(
+            inPlan: plan.itemFor(entry.id) != null,
+            title: entry.title,
+            onTap: onToggle,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The button at the end of a row in "All Christmas" (Plans › Plan (Christmas,
+/// all tab)): a ✓ on the picked accent for a title in the plan, an outlined +
+/// for one that is not. 40 dp, with a 48 dp touch area.
+class PlanToggle extends StatelessWidget {
+  const PlanToggle({
+    super.key,
+    required this.inPlan,
+    required this.title,
+    required this.onTap,
+  });
+
+  final bool inPlan;
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accents = AccentColors.of(context);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: inPlan
+          ? BorderSide.none
+          : BorderSide(color: LibraryColors.of(context).buttonOutline),
+    );
+    return TouchTarget(
+      child: Semantics(
+        button: true,
+        label: '${inPlan ? 'Remove from plan' : 'Add to plan'}: $title',
+        onTap: onTap,
+        excludeSemantics: true,
+        child: Material(
+          color: inPlan ? accents.tint : Colors.transparent,
+          shape: shape,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: shape,
+            child: SizedBox.square(
+              dimension: 40,
+              child: Center(
+                child: StrokeIcon(
+                  inPlan ? AppIcons.check : AppIcons.plus,
+                  size: 18,
+                  color: inPlan
+                      ? accents.onTint
+                      : Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

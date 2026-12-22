@@ -98,39 +98,31 @@ void main() {
     );
   });
 
-  testWidgets('remove from this plan or delete everywhere', (tester) async {
-    final container = await open(
-      tester,
-      'halloween-2026',
-      'movies/the-mummy-1999',
-    );
+  testWidgets('Remove takes it out of the plan at once, with Undo', (
+    tester,
+  ) async {
+    const id = 'movies/the-mummy-1999';
+    final container = await open(tester, 'halloween-2026', id);
+    final before = repo(container).current!.planById('halloween-2026')!.items;
     await tester.ensureVisible(find.text('Remove'));
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
-    expect(find.text('Remove The Mummy?'), findsOneWidget);
-    expect(
-      find.text('It is in the plan Halloween 2026 and in your library.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Remove from this plan'));
-    await tester.pumpAndSettle();
-    var library = repo(container).current!;
-    expect(
-      library.planById('halloween-2026')!.itemFor('movies/the-mummy-1999'),
-      isNull,
-    );
-    expect(library.entryById('movies/the-mummy-1999'), isNotNull);
+    // No question, and only this plan: the entry stays in the library.
+    expect(find.byType(Dialog), findsNothing);
     expect(find.byType(PlanEntrySheet), findsNothing);
+    final library = repo(container).current!;
+    expect(library.planById('halloween-2026')!.itemFor(id), isNull);
+    expect(library.entryById(id), isNotNull);
+    expect(find.text('Removed The Mummy from Halloween 2026'), findsOneWidget);
 
-    await tester.tap(find.text('Open'));
+    await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    // Gone from the plan: the sheet closes itself.
-    expect(find.byType(PlanEntrySheet), findsNothing);
+    // At the same place, with its repeat and dates.
+    expect(repo(container).current!.planById('halloween-2026')!.items, before);
+    expect(find.text('Undo'), findsNothing);
   });
 
-  testWidgets('remove from plan: a slow save closes only the sheet', (
-    tester,
-  ) async {
+  testWidgets('Remove: a slow save closes only the sheet', (tester) async {
     final slow = SlowSaveRepository(
       FixtureLibraryRepository(
         loadJson: () async => encodeLibrary(loadFixture()),
@@ -145,29 +137,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Remove'));
     await tester.tap(find.text('Remove'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete everywhere'));
-    // The dialog closes and the change is published; the sheet sees the
-    // entry gone in the next frame; the save completes while the sheet is
-    // still closing.
+    // The change is published; the sheet sees the item gone in the next
+    // frame; the save completes while the sheet is still closing.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
     await tester.pump(slow.delay);
     await tester.pumpAndSettle();
-    expect(find.text('Klaus'), findsNothing);
+    expect(find.byType(PlanEntrySheet), findsNothing);
     expect(find.text('Open'), findsOneWidget);
-    expect(slow.inner.current!.entryById('movies/klaus-2019'), isNull);
-  });
-
-  testWidgets('remove from plan: delete everywhere removes the entry', (
-    tester,
-  ) async {
-    final container = await open(tester, 'christmas-2026', 'movies/klaus-2019');
-    await tester.ensureVisible(find.text('Remove'));
-    await tester.tap(find.text('Remove'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete everywhere'));
-    await tester.pumpAndSettle();
-    expect(repo(container).current!.entryById('movies/klaus-2019'), isNull);
+    expect(find.text('Removed Klaus from Christmas 2026'), findsOneWidget);
+    expect(
+      slow.inner.current!
+          .planById('christmas-2026')!
+          .itemFor('movies/klaus-2019'),
+      isNull,
+    );
   });
 }

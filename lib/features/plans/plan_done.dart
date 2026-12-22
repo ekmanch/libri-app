@@ -8,8 +8,8 @@ import '../../data/models/plan.dart';
 import '../../data/models/plan_item.dart';
 import '../../data/models/season.dart';
 import '../../data/operations/operations.dart';
-import '../shell/app_shell.dart';
 import 'plan_progress.dart';
+import 'undo_toast.dart';
 
 /// The status an entry had before a plan check marked it Done, by plan
 /// item, so unticking can put it back. Session state on the device; it is
@@ -134,39 +134,17 @@ Future<void> togglePlanItemDoneWithUndo(
   );
   if (!finished) return;
   final repository = ref.read(libraryRepositoryProvider);
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text('${planTitle(plan)} finished'),
-        behavior: SnackBarBehavior.floating,
-        // A snackbar with an action stays until it is used unless told
-        // otherwise.
-        persist: false,
-        duration: const Duration(seconds: 6),
-        margin: const EdgeInsets.fromLTRB(
-          20,
-          0,
-          20,
-          AppShell.contentBottomPadding,
-        ),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () async {
-            final library = await repository.load();
-            final now = library.planById(plan.id);
-            final nowItem = now?.itemFor(entry.id);
-            final nowEntry = library.entryById(entry.id);
-            if (now == null || nowItem == null || nowEntry == null) return;
-            if (!nowItem.done) return;
-            await togglePlanItemDone(
-              ref,
-              plan: now,
-              item: nowItem,
-              entry: nowEntry,
-            );
-          },
-        ),
-      ),
-    );
+  showUndoToast(
+    messenger,
+    message: '${planTitle(plan)} finished',
+    onUndo: () async {
+      final library = await repository.load();
+      final now = library.planById(plan.id);
+      final nowItem = now?.itemFor(entry.id);
+      final nowEntry = library.entryById(entry.id);
+      if (now == null || nowItem == null || nowEntry == null) return;
+      if (!nowItem.done) return;
+      await togglePlanItemDone(ref, plan: now, item: nowItem, entry: nowEntry);
+    },
+  );
 }

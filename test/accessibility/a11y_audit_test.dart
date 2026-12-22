@@ -494,8 +494,11 @@ Future<void> _walk(_Audit a, ProviderContainer container) async {
     await a.tap(find.widgetWithText(FilledButton, 'Done'));
     await tester.ensureVisible(find.text('Remove'));
     await a.tapText('Remove');
-    await a.check('Plans › Remove from plan, or everywhere');
-    await a.tapText('Cancel');
+    await a.check('Plans › Plan (Christmas, this plan, removed)');
+    await a.tapText('Undo');
+    await tester.longPress(find.text('The Mummy'));
+    await tester.pumpAndSettle();
+    await a.check('Plans › Plan entry actions (long-press)');
     await a.closeSheet();
     await a.tap(find.byTooltip('Plan options'));
     await a.check('Plans › Plan menu');

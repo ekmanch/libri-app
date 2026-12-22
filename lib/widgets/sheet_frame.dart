@@ -238,6 +238,39 @@ class _SheetFrameState extends State<SheetFrame> {
   }
 }
 
+/// The title of a sheet of choices with a muted line under it (Plans › Plan
+/// entry actions (long-press)).
+class SheetHeading extends StatelessWidget {
+  const SheetHeading(this.title, {super.key, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Semantics(
+      header: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: textTheme.titleLarge!.copyWith(
+              fontSize: 20,
+              letterSpacing: -0.5,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(subtitle, style: textTheme.bodySmall!.copyWith(height: 1.2)),
+        ],
+      ),
+    );
+  }
+}
+
 /// Keeps a scrollable body still while [SheetFrame] moves the sheet.
 class _PullPhysics extends ScrollPhysics {
   const _PullPhysics({required this.frozen, super.parent});

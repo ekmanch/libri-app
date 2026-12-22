@@ -250,6 +250,22 @@ void main() {
     expect(light.coverShadowFor(110), light.coverShadow);
   });
 
+  test('a seasonal color leaves the tint at the picked accent', () {
+    for (final brightness in Brightness.values) {
+      final plain = of(brightness, AccentPick.defaultPick);
+      expect(plain.tint, plain.accent);
+      expect(plain.onTint, plain.onAccent);
+      final seasonal = of(
+        brightness,
+        AccentPick.defaultPick,
+        seasonal: SeasonalAccents.christmas,
+      );
+      expect(seasonal.accent, SeasonalAccents.christmas);
+      expect(seasonal.tint, plain.accent);
+      expect(seasonal.onTint, plain.onAccent);
+    }
+  });
+
   test('a seasonal color replaces the accent, light too', () {
     final theme = buildTheme(
       brightness: Brightness.light,

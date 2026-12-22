@@ -954,6 +954,93 @@ Future<void> walkSeriesRows(WidgetTester tester, {double scale = 1}) async {
   await tester.pumpAndSettle();
 }
 
+/// Acting on a title in a plan, dark and light: the ✓/+ toggle in "All
+/// Christmas" with its Undo toast, and the long-press sheet for a title in
+/// the plan and for one outside it (Plans › Plan (Christmas, all tab), Plan
+/// (Christmas, all tab, removed), Plan entry actions (long-press) and Plan
+/// entry actions (all tab, long-press)), with Move to plan and Status.
+Future<void> walkPlanActions(WidgetTester tester, {double scale = 1}) async {
+  final prefix = scale == 1 ? '' : 'large-text-';
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        ...fakeLookupOverrides(),
+        libraryRepositoryProvider.overrideWithValue(FixtureLibraryRepository()),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Plans'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Christmas 2026'));
+  await tester.pumpAndSettle();
+
+  Future<void> tapText(String text) async {
+    await tester.ensureVisible(find.text(text));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(text));
+    await tester.pumpAndSettle();
+  }
+
+  // The row's own handler: under the live test binding a second long press on
+  // a row whose first one opened a sheet is lost, in any InkWell (the press's
+  // cancel event never arrives). A finger, and the widget tests, are fine.
+  Future<void> hold(String title) async {
+    final row = tester.widget<InkResponse>(
+      find
+          .ancestor(
+            of: find.text(title),
+            matching: find.byWidgetPredicate(
+              (w) => w is InkResponse && w.onLongPress != null,
+            ),
+          )
+          .first,
+    );
+    row.onLongPress!();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> round(String p) async {
+    await hold('Klaus');
+    await capture(tester, '${p}plan-actions');
+    await tapText('Move to plan');
+    await capture(tester, '${p}plan-actions-move');
+    await closeSheet(tester);
+    await hold('Klaus');
+    await tapText('Status');
+    await capture(tester, '${p}plan-actions-status');
+    await closeSheet(tester);
+    await tapText('All Christmas');
+    await capture(tester, '${p}plan-pool-christmas');
+    await hold('The Nightmare Before Christmas');
+    await capture(tester, '${p}plan-actions-all-tab');
+    await closeSheet(tester);
+    await tester.tap(find.bySemanticsLabel('Remove from plan: Klaus'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-pool-removed');
+    await tapText('Undo');
+    await tapText('This plan');
+  }
+
+  await round(prefix);
+  final preferences = ProviderScope.containerOf(
+    tester.element(find.byType(LibraryApp)),
+  ).read(displayPreferencesProvider.notifier);
+  preferences.setThemeMode(ThemeMode.light);
+  await tester.pumpAndSettle();
+  await round('${prefix}light-');
+  preferences.setThemeMode(ThemeMode.dark);
+  await tester.pumpAndSettle();
+}
+
 /// Library › Cover, larger and its states at [scale]: a title from the
 /// grid, a series with Choose series cover and its sheet, a title with no
 /// cover yet, an artist, and a title on light, where the view stays dark;
@@ -2497,6 +2584,14 @@ void main() {
 
   testWidgets('plan dates at a larger text size', (tester) async {
     await walkPlanDates(tester, scale: 1.3);
+  });
+
+  testWidgets('plan entry actions', (tester) async {
+    await walkPlanActions(tester);
+  });
+
+  testWidgets('plan entry actions at a larger text size', (tester) async {
+    await walkPlanActions(tester, scale: 1.3);
   });
 
   testWidgets('library screens in dark and light', (tester) async {
@@ -4118,9 +4213,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Remove'));
     await tapText('Remove');
-    await shot('d4-remove');
-    await tapText('Cancel');
-    await closeSheet(tester);
+    await shot('plan-timeline-removed');
+    await tapText('Undo');
     await tester.tap(
       find.descendant(
         of: find.byType(FloatingNavBar),
@@ -4289,8 +4383,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('All Halloween'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('More actions: Hereditary'));
-    await tester.pumpAndSettle();
     await capture(tester, 's4-pool');
     await tester.tap(find.text('This plan'));
     await tester.pumpAndSettle();
@@ -4300,7 +4392,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Plans › Entry details (timeline on), When: a day or a period, and Remove
-    // from plan, or everywhere, from an item on the timeline.
+    // with its Undo toast, from an item on the timeline.
     await tester.tap(find.text('The Mummy'));
     await tester.pumpAndSettle();
     await capture(tester, 's7-plan-entry');
@@ -4317,10 +4409,9 @@ void main() {
     await tester.ensureVisible(find.text('Remove'));
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
-    await capture(tester, 'd4-remove');
-    await tester.tap(find.text('Cancel'));
+    await capture(tester, 'plan-timeline-removed');
+    await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
-    await closeSheet(tester);
     await tester.tap(
       find.descendant(
         of: find.byType(FloatingNavBar),

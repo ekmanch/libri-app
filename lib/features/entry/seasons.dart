@@ -19,7 +19,6 @@ import '../../widgets/entry_row.dart';
 import '../../widgets/labels.dart';
 import '../../widgets/page_header.dart';
 import '../../widgets/radio_mark.dart';
-import '../../widgets/row_ink_well.dart';
 import '../../widgets/section_heading.dart';
 import '../../widgets/sheet_frame.dart';
 import '../../widgets/touch_target.dart';
@@ -579,35 +578,13 @@ class _SeasonStatusSheetState extends State<SeasonStatusSheet> {
           ),
           const SizedBox(height: 8),
           for (final status in <EntryStatus?>[null, ...EntryStatus.values])
-            Semantics(
-              button: true,
+            RadioRow(
+              label: status?.labelFor(seasonsType) ?? 'Not set',
               selected: status == current.status,
-              child: RowInkWell(
-                onTap: () {
-                  Navigator.pop(context);
-                  if (status != current.status) widget.onPick(status);
-                },
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 52),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: colors.divider)),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          status?.labelFor(seasonsType) ?? 'Not set',
-                          style: theme.textTheme.bodyMedium!.copyWith(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      RadioMark(selected: status == current.status),
-                    ],
-                  ),
-                ),
-              ),
+              onTap: () {
+                Navigator.pop(context);
+                if (status != current.status) widget.onPick(status);
+              },
             ),
           if (behind) ...[
             const SizedBox(height: 16),

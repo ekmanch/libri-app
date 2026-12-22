@@ -1,57 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../data/models/entry.dart';
 import '../../data/models/plan.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/app_dialog.dart';
 import 'plan_builders.dart';
 import 'plan_progress.dart';
-
-enum RemoveChoice { fromPlan, everywhere }
-
-/// Removes an entry from this plan, or deletes it everywhere (Plans › Remove
-/// from plan, or everywhere). [plan] is
-/// the one open; [otherPlans] are the other plans it is in. Null means
-/// cancel.
-Future<RemoveChoice?> showRemoveFromPlanDialog(
-  BuildContext context, {
-  required Entry entry,
-  required Plan plan,
-  required List<Plan> otherPlans,
-}) {
-  final names = [plan, ...otherPlans].map(planTitle).toList();
-  final where = names.length == 1
-      ? 'the plan ${names.single}'
-      : 'the plans ${names.sublist(0, names.length - 1).join(', ')} '
-            'and ${names.last}';
-  return showAppDialog<RemoveChoice>(
-    context,
-    inheritTheme: true,
-    builder: (context) => AppDialog(
-      title: 'Remove ${entry.title}?',
-      body: 'It is in $where and in your library.',
-      actionsLayout: DialogActionsLayout.column,
-      actions: [
-        AppButton(
-          label: 'Remove from this plan',
-          kind: AppButtonKind.neutral,
-          onPressed: () => Navigator.pop(context, RemoveChoice.fromPlan),
-        ),
-        AppButton(
-          label: 'Delete everywhere',
-          kind: AppButtonKind.destructive,
-          onPressed: () => Navigator.pop(context, RemoveChoice.everywhere),
-        ),
-        AppButton(
-          label: 'Cancel',
-          kind: AppButtonKind.text,
-          onPressed: () => Navigator.pop(context),
-        ),
-      ],
-    ),
-  );
-}
 
 /// Deletes a plan (Plans › Delete plan). Its entries stay. Resolves true when
 /// confirmed.

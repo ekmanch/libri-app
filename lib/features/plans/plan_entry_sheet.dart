@@ -4,8 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/library_providers.dart';
 import '../../data/lookup/lookup_providers.dart';
 import '../../data/models/app_settings.dart';
-import '../../data/models/season.dart';
-import '../../data/operations/operations.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/app_icons.dart';
@@ -17,14 +15,11 @@ import '../../widgets/section_heading.dart';
 import '../../widgets/sheet_frame.dart';
 import '../entry/entry_form_screen.dart';
 import '../entry/entry_header.dart';
-import '../entry/rating_sheet.dart';
 import '../settings/display_preferences.dart';
 import '../settings/entry_view.dart';
 import 'plan_dates.dart';
-import 'plan_dialogs.dart';
 import 'plan_done.dart';
-import 'plan_note_sheet.dart';
-import 'when_sheet.dart';
+import 'plan_item_actions.dart';
 
 /// Opens an entry's details inside a plan (Plans › Entry details (timeline on)
 /// and Entry details (timeline off)). Keeps the opener's theme, so a seasonal
@@ -43,7 +38,8 @@ Future<void> showPlanEntrySheet(
 
 /// Entry details in a plan: a Mark as done button instead of the status
 /// segments, the rating, "When" when the plan has a timeline, the plan note,
-/// About, tags, Edit and Remove (Plans › Remove from plan, or everywhere).
+/// About, tags, Edit and Remove, which takes it out of this plan at once with
+/// an Undo toast ([removeFromPlanWithUndo]).
 class PlanEntrySheet extends ConsumerWidget {
   const PlanEntrySheet({
     super.key,
@@ -87,60 +83,17 @@ class PlanEntrySheet extends ConsumerWidget {
       entry: entry,
     );
 
-    Future<void> pickRating() async {
-      final choice = await showRatingSheet(
-        context,
-        title: entry.title,
-        current: entry.rating,
-      );
-      if (choice != null && choice.rating != entry.rating) {
-        await repository.apply(SetRating(entry.id, choice.rating));
-      }
-    }
-
-    Future<void> pickWhen() async {
-      final choice = await showWhenSheet(
-        context,
-        current: item.when,
-        today: seasonClock(),
-      );
-      if (choice != null && choice.when != item.when) {
-        await repository.apply(
-          SetPlanItem(plan.id, item.copyWith(when: choice.when)),
-        );
-      }
-    }
-
-    Future<void> editNote() async {
-      final note = await showPlanNoteSheet(
-        context,
-        title: entry.title,
-        current: item.note,
-      );
-      if (note != null && note != item.note) {
-        await repository.apply(SetPlanItem(plan.id, item.copyWith(note: note)));
-      }
-    }
-
     Future<void> remove() async {
-      final others = library.plans
-          .where((p) => p.id != plan.id && p.itemFor(entry.id) != null)
-          .toList();
-      final choice = await showRemoveFromPlanDialog(
-        context,
-        entry: entry,
-        plan: plan,
-        otherPlans: others,
-      );
-      if (choice == null || !context.mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       // Close first: the repository publishes the change before its apply
       // completes, and the sheet would close itself on seeing the item
       // gone, so a pop after the await would pop the screen underneath.
       Navigator.of(context).pop();
-      await repository.apply(
-        choice == RemoveChoice.fromPlan
-            ? RemovePlanItem(plan.id, entry.id)
-            : DeleteEntry(entry.id),
+      await removeFromPlanWithUndo(
+        messenger,
+        repository,
+        planId: plan.id,
+        entry: entry,
       );
     }
 
@@ -166,14 +119,19 @@ class PlanEntrySheet extends ConsumerWidget {
           ),
           const SizedBox(height: 13),
           BorderedRow(
-            onTap: pickRating,
+            onTap: () => pickEntryRating(context, repository, entry: entry),
             semanticsLabel: 'Rating, ${ratingLabel(entry.rating)}',
             leading: const RowLabel('Rating'),
             trailing: RowValue(ratingLabel(entry.rating)),
           ),
           if (plan.timeline)
             BorderedRow(
-              onTap: pickWhen,
+              onTap: () => pickPlanItemWhen(
+                context,
+                repository,
+                planId: plan.id,
+                item: item,
+              ),
               topBorder: false,
               semanticsLabel:
                   'When, ${item.when == null ? 'no date' : formatWhen(item.when!)}',
@@ -187,7 +145,13 @@ class PlanEntrySheet extends ConsumerWidget {
             button: true,
             label: 'Plan note',
             child: RowInkWell(
-              onTap: editNote,
+              onTap: () => editPlanNote(
+                context,
+                repository,
+                planId: plan.id,
+                item: item,
+                entry: entry,
+              ),
               // At least 48 dp tall to tap, however short the note.
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),

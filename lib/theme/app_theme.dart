@@ -382,6 +382,9 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
     this.tipShadow = const [
       BoxShadow(color: Color(0x40000000), blurRadius: 12, offset: Offset(0, 4)),
     ],
+    this.toastShadow = const [
+      BoxShadow(color: Color(0x80000000), blurRadius: 18, offset: Offset(0, 6)),
+    ],
   });
 
   /// Raised fill: tag chips, the floating navigation pill, sheet buttons.
@@ -538,6 +541,10 @@ class LibraryColors extends ThemeExtension<LibraryColors> {
   /// The shadow of a small tooltip in the popover's fill and border (Entry
   /// › Details: movie (rating source, long-press)).
   final List<BoxShadow> tipShadow;
+
+  /// The shadow of the toast over the navigation (Plans › Plan (Christmas,
+  /// all tab, removed)), the same in both themes.
+  final List<BoxShadow> toastShadow;
 
   /// The shadow for a cover [width] dp wide: the small one for the covers
   /// in lists, the large one for tiles, headers and grids.
@@ -743,6 +750,8 @@ class AccentColors extends ThemeExtension<AccentColors> {
   const AccentColors({
     required this.accent,
     required this.onAccent,
+    required this.tint,
+    required this.onTint,
     required this.progress,
     required this.selection,
     required this.onSelection,
@@ -762,6 +771,13 @@ class AccentColors extends ThemeExtension<AccentColors> {
   /// Text and icons on [accent]. The same as `colorScheme.onPrimary` and
   /// `colorScheme.onPrimaryContainer`.
   final Color onAccent;
+
+  /// The accent picked in Settings, which a plan's seasonal color does not
+  /// replace (the design file's `accent/tint` and `accent/on-tint`): the ✓
+  /// of a title that is in the plan (Plans › Plan (Christmas, all tab)).
+  /// Outside a seasonal plan the same as [accent] and [onAccent].
+  final Color tint;
+  final Color onTint;
 
   /// Progress bars and spinners: a plan's progress (Home, the plans list,
   /// the plan's bar and the past part of its timeline), the Settings
@@ -800,11 +816,15 @@ class AccentColors extends ThemeExtension<AccentColors> {
     Color accent, {
     required Color onAccent,
     required Color progress,
+    Color? tint,
+    Color? onTint,
     required Color text,
     required LibraryColors colors,
   }) => AccentColors(
     accent: accent,
     onAccent: onAccent,
+    tint: tint ?? accent,
+    onTint: onTint ?? onAccent,
     progress: progress,
     selection: colors.selectedFill,
     onSelection: text,
@@ -822,6 +842,8 @@ class AccentColors extends ThemeExtension<AccentColors> {
   }) => AccentColors(
     accent: accent,
     onAccent: onAccent,
+    tint: accent,
+    onTint: onAccent,
     progress: progress,
     selection: accent,
     onSelection: onAccent,
@@ -869,6 +891,8 @@ ThemeData buildTheme({
           seasonal,
           onAccent: onSeasonal,
           progress: _progressOf(seasonal),
+          tint: picked.accent,
+          onTint: picked.onAccent,
           text: text,
           colors: ext,
         )
