@@ -860,11 +860,12 @@ void main() {
       expect(sent, hasLength(1));
     });
 
-    test("an artist's songs walk their albums newest first and leave out "
-        'the songs of others', () async {
+    test("an artist's songs walk their records by section, oldest first, and "
+        'leave out the songs of others', () async {
       Map<String, Object?> track(int id, int by) => {
         'id': id,
         'title': 'Track $id',
+        'duration': 242,
         'artist': {'id': by, 'name': 'Someone'},
       };
       final deezer = source((request) async {
@@ -872,8 +873,9 @@ void main() {
           case '/artist/7/albums':
             return json({
               'data': [
-                record(2, 'album', '2018-06-01'),
                 record(1, 'album', '2022-03-11'),
+                record(2, 'album', '2018-06-01'),
+                for (var n = 3; n <= 7; n++) record(n, 'single', '2010-01-0$n'),
               ],
             });
           case '/album/1/tracks':
@@ -885,6 +887,7 @@ void main() {
               'data': [track(21, 7)],
             });
         }
+        if (request.url.path.endsWith('/tracks')) return json({'data': []});
         return http.Response('', 404);
       });
       const ghost = MusicArtist(source: 'deezer:artist:7', name: 'Ghost');
@@ -892,26 +895,101 @@ void main() {
         const MusicRequest(list: ghost, scope: MusicScope.songs),
         limit: 1,
       );
-      final song = first.matches.single;
-      expect(song.source, 'deezer:track:11');
+      expect(first.matches.map((m) => m.source), [
+        'deezer:track:21',
+        'deezer:track:11',
+      ]);
+      final song = first.matches.last;
       expect(song.creator, 'Ghost');
       expect(song.album, 'Record 1');
       expect(song.albumSource, 'deezer:album:1');
       expect(song.released, const Released(2022, 3, 11));
+      expect(song.recordType, 'album');
+      expect(song.duration, const Duration(minutes: 4, seconds: 2));
       expect(song.coverUrl, 'https://cdn/1.jpg');
-      // No count until the walk is over; the cursor is the next album.
+      // Deezer has no count of them; the cursor is the next record, after
+      // the six asked at once.
       expect(first.total, isNull);
-      expect(first.next, 1);
+      expect(first.next, 6);
       expect(sent.map((r) => r.url.path), [
         '/artist/7/albums',
-        '/album/1/tracks',
+        for (final n in [2, 1, 3, 4, 5, 6]) '/album/$n/tracks',
       ]);
       final rest = await deezer.musicPage(
-        const MusicRequest(list: ghost, scope: MusicScope.songs, cursor: 1),
+        const MusicRequest(list: ghost, scope: MusicScope.songs, cursor: 6),
         limit: 1,
       );
-      expect(rest.matches.single.source, 'deezer:track:21');
+      expect(sent.last.url.path, '/album/7/tracks');
       expect(rest.next, isNull);
+    });
+
+    test('a song search also asks for the likely titles by the likely '
+        'artists, and lists those hits first', () async {
+      Map<String, Object?> hit(int id, String title, int album) => {
+        'id': id,
+        'title': title,
+        'artist': {'id': 5, 'name': 'The Weeknd'},
+        'album': {'id': album, 'title': 'Album $album'},
+      };
+      final deezer = source((request) async {
+        final q = request.url.queryParameters['q'];
+        if (request.url.path != '/search/track') return json({'data': []});
+        return json({
+          'data': switch (q) {
+            'the hills weeknd' => [
+              hit(2, 'Often', 20),
+              hit(1, 'The Hills', 10),
+            ],
+            'the hills artist:"weeknd"' => [hit(1, 'The Hills', 10)],
+            // One that fails only leaves its hits out.
+            'track:"weeknd" artist:"the hills"' => null,
+            _ => <Object>[],
+          },
+          'total': 2,
+        });
+      });
+      final page = await deezer.musicPage(
+        const MusicRequest(
+          list: MusicSearch('the hills weeknd'),
+          scope: MusicScope.songs,
+        ),
+      );
+      expect(page.matches.map((m) => m.title), ['The Hills', 'Often']);
+      expect(page.fieldHits, {'deezer:track:1'});
+      expect(page.total, 2);
+      final asked = [
+        for (final r in sent)
+          if (r.url.path == '/search/track') r.url.queryParameters['q'],
+      ];
+      expect(asked, contains('track:"the hills" artist:"weeknd"'));
+
+      // A later page asks the plain search alone.
+      sent.clear();
+      await deezer.musicPage(
+        const MusicRequest(
+          list: MusicSearch('the hills weeknd'),
+          scope: MusicScope.songs,
+          cursor: 25,
+        ),
+      );
+      expect(sent.where((r) => r.url.path == '/search/track'), hasLength(1));
+    });
+
+    test('an album says when it came out and what it is', () async {
+      final deezer = source(
+        (request) async => request.url.path == '/album/1'
+            ? json(record(1, 'album', '2015-08-28'))
+            : json({
+                'error': {'code': 800, 'message': 'no data'},
+              }),
+      );
+      expect(await deezer.albumFacts(['deezer:album:1', 'deezer:album:2']), {
+        'deezer:album:1': (
+          released: const Released(2015, 8, 28),
+          recordType: 'album',
+        ),
+        'deezer:album:2': (released: null, recordType: null),
+      });
     });
   });
 }

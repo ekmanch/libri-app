@@ -7,6 +7,7 @@ import 'lookup_failure.dart';
 import 'lookup_match.dart';
 import 'music_lookup.dart';
 import 'music_source.dart';
+import 'song_groups.dart';
 import 'text_clean.dart';
 import 'track_info.dart';
 
@@ -121,10 +122,19 @@ class DeezerSource extends HttpLookupSource
       creator: _artistName(item),
       album: stringAt(album, 'title'),
       albumSource: albumId is num ? 'deezer:album:${albumId.toInt()}' : null,
+      duration: _duration(item),
       coverUrl: _cover(album, 250),
       largeCoverUrl: _cover(album, 500),
     );
   }
+
+  static Duration? _duration(Map<String, Object?> track) =>
+      switch (track['duration']) {
+        final num seconds when seconds > 0 => Duration(
+          seconds: seconds.toInt(),
+        ),
+        _ => null,
+      };
 
   @override
   Future<List<LookupMatch>> search(
@@ -232,6 +242,22 @@ class DeezerSource extends HttpLookupSource
   }) async {
     final album = await _albumOf(source);
     return album == null ? null : _released(album);
+  }
+
+  /// The album's own record says both; the search says neither of a song's.
+  @override
+  Future<Map<String, AlbumFacts>> albumFacts(List<String> albumSources) async {
+    final facts = <String, AlbumFacts>{};
+    for (final source in albumSources) {
+      final album = await _albumOf(source);
+      facts[source] = album == null
+          ? (released: null, recordType: null)
+          : (
+              released: _released(album),
+              recordType: stringAt(album, 'record_type'),
+            );
+    }
+    return facts;
   }
 
   @override
@@ -408,49 +434,70 @@ class DeezerSource extends HttpLookupSource
     return _discographies[id] = [for (final (_, album) in sorted) album];
   }
 
-  /// The artist's songs from their albums, newest album first, from the
-  /// album at [cursor] until [limit] songs are found; songs by others on
-  /// the artist's records (a soundtrack's) are left out. A single repeats
-  /// its album's title; the list that shows them keeps each title once.
+  /// How many records' track lists an artist's songs ask at once.
+  static const _recordsAtOnce = 6;
+
+  /// The artist's records in the order their songs are listed: the sections
+  /// of the list (albums, singles and EPs, the rest), oldest first in each,
+  /// so a page mostly adds below the ones before it.
+  Future<List<Map<String, Object?>>> _recordsBySection(String artistId) async {
+    final albums = await _discography(artistId);
+    int section(Map<String, Object?> album) => releaseKindOf(
+      stringAt(album, 'title'),
+      stringAt(album, 'record_type'),
+    ).section.index;
+    final sorted = [...albums.indexed]
+      ..sort((a, b) {
+        final bySection = section(a.$2).compareTo(section(b.$2));
+        if (bySection != 0) return bySection;
+        final byDate = compareReleased(_released(a.$2), _released(b.$2));
+        return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, album) in sorted) album];
+  }
+
+  /// The artist's songs from their records ([_recordsBySection]), from the
+  /// one at [cursor] until [limit] songs are found; songs by others on the
+  /// artist's records (a soundtrack's) are left out. A single repeats its
+  /// album's song: the list that shows them groups the two. Deezer does not
+  /// say how many songs there are, so the page has no total.
   Future<MusicPage> _artistSongs(
     String artistId,
     String artist,
     int cursor,
     int limit,
   ) async {
-    final albums = await _discography(artistId);
+    final records = await _recordsBySection(artistId);
     final matches = <LookupMatch>[];
     var at = cursor;
-    while (at < albums.length && matches.length < limit) {
-      final album = albums[at];
-      at++;
-      final albumId = album['id'];
-      if (albumId is! num) continue;
-      final tracks = await _list('/album/${albumId.toInt()}/tracks', {
-        'limit': '200',
-      });
-      for (final item in tracks) {
-        final by = (item['artist'] as Map<String, Object?>?)?['id'];
-        if (by is! num || '${by.toInt()}' != artistId) continue;
-        final id = item['id'];
-        final title = stringAt(item, 'title');
-        if (id is! num || title == null) continue;
-        matches.add(
-          LookupMatch(
-            type: MediaType.music,
-            title: title,
-            source: 'deezer:track:${id.toInt()}',
-            creator: artist,
-            album: stringAt(album, 'title'),
-            albumSource: 'deezer:album:${albumId.toInt()}',
-            released: _released(album),
-            coverUrl: _cover(album, 250),
-            largeCoverUrl: _cover(album, 500),
-          ),
-        );
+    while (at < records.length && matches.length < limit) {
+      final batch = [
+        for (final record in records.skip(at).take(_recordsAtOnce))
+          if (_idAt(record) != null) record,
+      ];
+      at = (at + _recordsAtOnce).clamp(0, records.length);
+      final lists = await Future.wait([
+        for (final record in batch)
+          _list('/album/${_idAt(record)}/tracks', {'limit': '200'}),
+      ]);
+      for (final (i, tracks) in lists.indexed) {
+        final album = batch[i];
+        for (final item in tracks) {
+          if ('${_idAt(item['artist'])}' != artistId) continue;
+          // An album's track list names no album.
+          final song = _track({...item, 'album': album});
+          if (song == null) continue;
+          matches.add(
+            song.copyWith(
+              creator: artist,
+              released: _released(album),
+              recordType: stringAt(album, 'record_type'),
+            ),
+          );
+        }
       }
     }
-    return MusicPage(matches: matches, next: at < albums.length ? at : null);
+    return MusicPage(matches: matches, next: at < records.length ? at : null);
   }
 
   /// How many albums a page of song hits asks for the copies of its
@@ -596,6 +643,59 @@ class DeezerSource extends HttpLookupSource
     return _songsWithCopies(hits, lists);
   }
 
+  /// How many hits each title-and-artist search is asked for.
+  static const _fieldHits = 10;
+
+  /// The songs Deezer's field search finds for the likely ways [query] is a
+  /// title and an artist ([titleArtistSplits]), best first. The plain search
+  /// buries a song named with its artist ("the hills weeknd") under other
+  /// versions and other songs. The likeliest split is first asked with the
+  /// title as plain words, since the strict search leaves out much that the
+  /// catalog has. A search that does not come only leaves its hits out.
+  Future<List<Map<String, Object?>>> _fieldSearch(String query) async {
+    final splits = titleArtistSplits(query);
+    final queries = [
+      if (splits.firstOrNull case final first?)
+        '${first.title} artist:"${first.artist}"',
+      for (final split in splits)
+        'track:"${split.title}" artist:"${split.artist}"',
+    ];
+    final lists = await Future.wait([
+      for (final q in queries)
+        _list('/search/track', {
+          'q': q,
+          'limit': '$_fieldHits',
+        }).then((hits) => hits, onError: (_) => const <Map<String, Object?>>[]),
+    ]);
+    return [for (final hits in lists) ...hits];
+  }
+
+  /// A page of a song search: Deezer's hits, on the first page after those
+  /// of the [_fieldSearch], each once.
+  Future<MusicPage> _songSearch(String query, int cursor, int limit) async {
+    final (page, field) = await (
+      _page('/search/track', query, cursor: cursor, limit: limit),
+      cursor == 0
+          ? _fieldSearch(query)
+          : Future.value(const <Map<String, Object?>>[]),
+    ).wait;
+    final seen = <int>{};
+    final hits = [
+      for (final hit in [...field, ...page.items])
+        if (_idAt(hit) case final id? when seen.add(id)) hit,
+    ];
+    return MusicPage(
+      matches: await _songs(hits, query),
+      total: page.total,
+      next: page.next,
+      artists: cursor == 0 ? await _matchingArtists(query) : const [],
+      fieldHits: {
+        for (final hit in field)
+          if (_idAt(hit) case final id?) 'deezer:track:$id',
+      },
+    );
+  }
+
   @override
   Future<MusicPage> musicPage(
     MusicRequest request, {
@@ -604,17 +704,17 @@ class DeezerSource extends HttpLookupSource
     final cursor = request.cursor;
     switch (request.list) {
       case MusicSearch(:final query):
-        final songs = request.scope == MusicScope.songs;
+        if (request.scope == MusicScope.songs) {
+          return _songSearch(query, cursor, limit);
+        }
         final page = await _page(
-          songs ? '/search/track' : '/search/album',
+          '/search/album',
           query,
           cursor: cursor,
           limit: limit,
         );
         return MusicPage(
-          matches: songs
-              ? await _songs(page.items, query)
-              : [for (final item in page.items) ?_album(item)],
+          matches: [for (final item in page.items) ?_album(item)],
           total: page.total,
           next: page.next,
           artists: cursor == 0 ? await _matchingArtists(query) : const [],

@@ -7,6 +7,7 @@ import '../upcoming/creator_lookup.dart';
 import 'episode_info.dart';
 import 'lookup_match.dart';
 import 'movie_dates.dart';
+import 'music_lookup.dart';
 import 'public_rating.dart';
 
 /// One provider of matches: TMDB, AniList, Open Library, IGDB, Deezer, or
@@ -112,6 +113,19 @@ abstract class LookupSource {
     String source, {
     List<String> platforms = const [],
   }) async => null;
+
+  /// When the albums with the ids [albumSources] came out and what kind of
+  /// record each is, for the song search (DESIGN.md 10c): every id is in the
+  /// answer, with nulls for what the provider does not say. Asked with
+  /// [factsAtOnce] ids at most.
+  Future<Map<String, AlbumFacts>> albumFacts(List<String> albumSources) async =>
+      {
+        for (final source in albumSources)
+          source: (released: await releaseDate(source), recordType: null),
+      };
+
+  /// How many albums one [albumFacts] request can answer.
+  int get factsAtOnce => 1;
 
   /// A movie's release dates by kind (in cinemas, digital), for the daily
   /// check and Settings › Movies › Release dates (DESIGN.md 10c); null from

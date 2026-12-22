@@ -23,6 +23,7 @@ class LookupMatch {
     this.album,
     this.albumSource,
     this.recordType,
+    this.duration,
     this.platforms = const [],
     this.platformReleases = const {},
     this.companies = const [],
@@ -66,10 +67,14 @@ class LookupMatch {
   final String? album;
   final String? albumSource;
 
-  /// For an album: what kind of record the lookup calls it, "album", "ep"
-  /// or "single" as Deezer does, for the label of its row in the music
-  /// lookup; null when the lookup does not say. Never stored.
+  /// For an album: what kind of record the lookup calls it, "album", "ep",
+  /// "single" or "compile" as Deezer does, for the label of its row in the
+  /// music lookup; for a song, what its album is. Null when the lookup does
+  /// not say. Never stored.
   final String? recordType;
+
+  /// For a song: how long it is, for the list of its versions. Never stored.
+  final Duration? duration;
 
   /// For a game: the platforms it is out on, as the lookup lists them.
   final List<String> platforms;
@@ -179,6 +184,7 @@ class LookupMatch {
     String? album,
     String? albumSource,
     String? recordType,
+    Duration? duration,
     List<String>? platforms,
     Map<String, Released?>? platformReleases,
     List<String>? companies,
@@ -210,6 +216,7 @@ class LookupMatch {
     album: album ?? this.album,
     albumSource: albumSource ?? this.albumSource,
     recordType: recordType ?? this.recordType,
+    duration: duration ?? this.duration,
     platforms: platforms ?? this.platforms,
     platformReleases: platformReleases ?? this.platformReleases,
     companies: companies ?? this.companies,
@@ -245,6 +252,7 @@ class LookupMatch {
       other.album == album &&
       other.albumSource == albumSource &&
       other.recordType == recordType &&
+      other.duration == duration &&
       listEquals(other.platforms, platforms) &&
       mapEquals(other.platformReleases, platformReleases) &&
       listEquals(other.companies, companies) &&

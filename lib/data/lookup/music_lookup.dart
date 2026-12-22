@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/entry_kind.dart';
+import '../models/released.dart';
 import 'lookup_match.dart';
 
 /// What the music lookup lists: albums or songs (Add / edit entry › Music
@@ -94,6 +95,14 @@ final class MusicArtist extends MusicList {
   int get hashCode => Object.hash(source, name);
 }
 
+/// Which music catalog a list is read from: the standard one, or the second
+/// one the Extended search button asks. Neither is named on screen.
+enum MusicCatalog { standard, extended }
+
+/// What an album's own record says of it: when it came out and what kind of
+/// record it is (as [LookupMatch.recordType]); null for what it does not say.
+typedef AlbumFacts = ({Released? released, String? recordType});
+
 /// One page of a music list: the list, albums or songs, and where the page
 /// starts (an offset, or for an artist's songs the album the walk is at;
 /// whatever [MusicPage.next] gave).
@@ -103,26 +112,31 @@ class MusicRequest {
     required this.list,
     required this.scope,
     this.cursor = 0,
+    this.catalog = MusicCatalog.standard,
   });
 
   final MusicList list;
   final MusicScope scope;
   final int cursor;
+  final MusicCatalog catalog;
 
   @override
   bool operator ==(Object other) =>
       other is MusicRequest &&
       other.list == list &&
       other.scope == scope &&
-      other.cursor == cursor;
+      other.cursor == cursor &&
+      other.catalog == catalog;
 
   @override
-  int get hashCode => Object.hash(list, scope, cursor);
+  int get hashCode => Object.hash(list, scope, cursor, catalog);
 }
 
 /// A page of a music list: its matches, how many the list holds when the
 /// source says, where the next page starts (null at the end) and, on a
-/// search's first page, the artists whose names match.
+/// search's first page, the artists whose names match. [fieldHits] are the
+/// ids of the songs the source's own title-and-artist search found, which
+/// rank a little higher.
 @immutable
 class MusicPage {
   const MusicPage({
@@ -130,12 +144,14 @@ class MusicPage {
     this.total,
     this.next,
     this.artists = const [],
+    this.fieldHits = const {},
   });
 
   final List<LookupMatch> matches;
   final int? total;
   final int? next;
   final List<ArtistHit> artists;
+  final Set<String> fieldHits;
 }
 
 /// How many matches a music page asks for.
