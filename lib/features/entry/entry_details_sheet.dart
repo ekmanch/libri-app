@@ -9,7 +9,9 @@ import '../../data/lookup/text_clean.dart';
 import '../../data/lookup/track_info.dart';
 import '../../data/lookup/track_list_service.dart';
 import '../../data/models/app_settings.dart';
+import '../../data/models/day.dart';
 import '../../data/models/entry.dart';
+import '../../data/models/season.dart' show seasonClock;
 import '../../data/models/entry_kind.dart';
 import '../../data/models/follow_kind.dart';
 import '../../data/models/media_type.dart';
@@ -152,10 +154,16 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
         onDecline: () {
           setState(() => _declinedFor = album.id);
           repository.applyMatches(
-            DeclineMatch(album.id, found.candidate.source),
+            DeclineMatch(
+              album.id,
+              found.candidate.source,
+              date: dayOf(seasonClock()),
+            ),
           );
         },
-        onStop: () => repository.applyMatches(StopSuggesting(album.id)),
+        onStop: () => repository.applyMatches(
+          StopSuggesting(album.id, date: dayOf(seasonClock())),
+        ),
       ),
     );
   }

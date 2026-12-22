@@ -150,7 +150,8 @@ List<String> _words(String title) {
   return words.isEmpty ? of(title) : words;
 }
 
-bool _same(String a, String b) {
+/// Whether two titles are the same words, edition notes aside.
+bool sameWords(String a, String b) {
   final key = _words(a).join();
   return key.isNotEmpty && key == _words(b).join();
 }
@@ -162,8 +163,9 @@ bool isVariousArtists(String artist) => const {
   'va',
 }.contains(_words(artist).join(' '));
 
-bool _sameArtist(String a, String b) =>
-    (isVariousArtists(a) && isVariousArtists(b)) || _same(a, b);
+/// Whether two artists are the same, or both stand for many.
+bool sameArtist(String a, String b) =>
+    (isVariousArtists(a) && isVariousArtists(b)) || sameWords(a, b);
 
 /// Whether the candidate may be the album at all, its tracks aside: title,
 /// artist, year and not declined.
@@ -175,8 +177,8 @@ bool passesFor(
   final artist = album.creator?.trim() ?? '';
   final (own, theirs) = (album.year, candidate.year);
   return !declined.contains(candidate.source) &&
-      _same(album.title, candidate.title) &&
-      (artist.isEmpty || _sameArtist(artist, candidate.artist)) &&
+      sameWords(album.title, candidate.title) &&
+      (artist.isEmpty || sameArtist(artist, candidate.artist)) &&
       (own == null || theirs == null || (own - theirs).abs() <= 1);
 }
 

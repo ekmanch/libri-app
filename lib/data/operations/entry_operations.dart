@@ -483,9 +483,10 @@ class SetTracks extends LibraryOperation {
 }
 
 /// Links an album to the online match the owner confirmed (Entry › Album
-/// match review: Connect), the only operation that writes the `source` of
-/// an entry already in the library outside its form. An album that got a
-/// link meanwhile, on another device, keeps that one.
+/// match review: Connect). Beside the form, only this and [RelinkEntry]
+/// write the `source` of an entry already in the library. An album that got
+/// a link meanwhile, on another device, keeps that one; with [replaces] the
+/// album's link is that dead one, and the match takes its place.
 ///
 /// [keepCover] leaves the cover the album has (one of the owner's own files
 /// is then marked as kept, `cover_keep_mine`); without it the cover is the
@@ -498,6 +499,7 @@ class ConnectAlbum extends LibraryOperation {
     this.source, {
     this.keepCover = true,
     this.tracks,
+    this.replaces,
   });
 
   factory ConnectAlbum.fromJson(Map<String, Object?> json) =>
@@ -509,17 +511,14 @@ class ConnectAlbum extends LibraryOperation {
   final String source;
   final bool keepCover;
   final List<Track>? tracks;
+  @JsonKey(includeIfNull: false)
+  final String? replaces;
 
   @override
   Library apply(Library library) {
-    for (final track in tracks ?? const <Track>[]) {
-      final rating = track.rating;
-      if (rating != null && (rating < 1 || rating > 10)) {
-        throw ArgumentError.value(rating, 'rating', 'must be 1 to 10');
-      }
-    }
+    _checkRatings(tracks);
     final entry = library.entryById(entryId);
-    if (entry == null || entry.source != null) return library;
+    if (entry == null || entry.source != replaces) return library;
     var connected = entry.copyWith(source: source);
     if (!keepCover) {
       connected = connected.copyWith(coverFrom: null, coverKeepMine: null);
@@ -535,6 +534,65 @@ class ConnectAlbum extends LibraryOperation {
   @override
   String summary(Library before) =>
       'Connect ${_title(before, entryId)} to its online match';
+}
+
+void _checkRatings(List<Track>? tracks) {
+  for (final track in tracks ?? const <Track>[]) {
+    final rating = track.rating;
+    if (rating != null && (rating < 1 || rating > 10)) {
+      throw ArgumentError.value(rating, 'rating', 'must be 1 to 10');
+    }
+  }
+}
+
+/// Puts [to] in the place of the entry's link [from], which stopped working,
+/// or back again (Undo), or takes the link off the entry ([to] null: Unlink).
+/// Everything the owner entered stays. A cover that was the old link's
+/// follows the new one, and goes with Unlink, as the TMDB show an anime's
+/// match brought does. [tracks] is as in [ConnectAlbum]. An entry whose link
+/// is another one meanwhile stays as it is.
+@JsonSerializable()
+class RelinkEntry extends LibraryOperation {
+  const RelinkEntry(this.entryId, {required this.from, this.to, this.tracks});
+
+  factory RelinkEntry.fromJson(Map<String, Object?> json) =>
+      _$RelinkEntryFromJson(json);
+
+  Map<String, Object?> toJson() => _$RelinkEntryToJson(this);
+
+  final String entryId;
+  final String from;
+  final String? to;
+  final List<Track>? tracks;
+
+  @override
+  Library apply(Library library) {
+    _checkRatings(tracks);
+    final entry = library.entryById(entryId);
+    if (entry == null || entry.source != from) return library;
+    final cover = entry.coverFrom;
+    final linksCover =
+        cover != null && (cover == from || (to == null && cover == entry.tmdb));
+    final list = tracks;
+    return _replaceEntry(
+      library,
+      entry.copyWith(
+        source: to,
+        tmdb: to == null ? null : entry.tmdb,
+        coverFrom: linksCover ? null : cover,
+        tracks: list == null
+            ? entry.tracks
+            : list.isEmpty
+            ? null
+            : list,
+      ),
+    );
+  }
+
+  @override
+  String summary(Library before) => to == null
+      ? 'Unlink ${_title(before, entryId)} from its online match'
+      : 'Give ${_title(before, entryId)} a new online link';
 }
 
 /// The match an earlier version linked an album to by itself (before

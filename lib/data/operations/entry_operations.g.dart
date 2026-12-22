@@ -123,6 +123,7 @@ ConnectAlbum _$ConnectAlbumFromJson(Map<String, dynamic> json) => ConnectAlbum(
   tracks: (json['tracks'] as List<dynamic>?)
       ?.map((e) => Track.fromJson(e as Map<String, dynamic>))
       .toList(),
+  replaces: json['replaces'] as String?,
 );
 
 Map<String, dynamic> _$ConnectAlbumToJson(ConnectAlbum instance) =>
@@ -130,6 +131,24 @@ Map<String, dynamic> _$ConnectAlbumToJson(ConnectAlbum instance) =>
       'entryId': instance.entryId,
       'source': instance.source,
       'keepCover': instance.keepCover,
+      'tracks': instance.tracks?.map((e) => e.toJson()).toList(),
+      'replaces': ?instance.replaces,
+    };
+
+RelinkEntry _$RelinkEntryFromJson(Map<String, dynamic> json) => RelinkEntry(
+  json['entryId'] as String,
+  from: json['from'] as String,
+  to: json['to'] as String?,
+  tracks: (json['tracks'] as List<dynamic>?)
+      ?.map((e) => Track.fromJson(e as Map<String, dynamic>))
+      .toList(),
+);
+
+Map<String, dynamic> _$RelinkEntryToJson(RelinkEntry instance) =>
+    <String, dynamic>{
+      'entryId': instance.entryId,
+      'from': instance.from,
+      'to': instance.to,
       'tracks': instance.tracks?.map((e) => e.toJson()).toList(),
     };
 

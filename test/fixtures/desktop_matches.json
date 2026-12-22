@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "declined": {
+    "music/z": [
+      "deezer:album:5"
+    ]
+  },
+  "no_suggestions": [
+    "music/d"
+  ],
+  "since": {
+    "music/d": "2026-11-02"
+  },
+  "suggestions": {
+    "music/a": {
+      "source": "deezer:album:7",
+      "found": "2026-12-20",
+      "seen": true
+    }
+  },
+  "broken": {
+    "music/b": {
+      "source": "deezer:album:1",
+      "not_found": [
+        "2026-12-14",
+        "2026-12-21"
+      ],
+      "last_seen": {
+        "source": "deezer:album:1",
+        "title": "Evil Urges",
+        "creator": "My Morning Jacket",
+        "released": "2008",
+        "tracks": [
+          {
+            "title": "Evil Urges",
+            "length": "5:21"
+          },
+          {
+            "title": "Touch Me I'm Going to Scream Pt. 1",
+            "length": "3:57"
+          },
+          {
+            "title": "Highly Suspicious",
+            "length": "3:07"
+          },
+          {
+            "title": "I'm Amazed",
+            "length": "4:34"
+          },
+          {
+            "title": "Thank You Too!",
+            "length": "4:12"
+          },
+          {
+            "title": "Sec Walkin",
+            "length": "3:39"
+          },
+          {
+            "title": "Two Halves",
+            "length": "2:37"
+          },
+          {
+            "title": "Librarian",
+            "length": "4:21"
+          },
+          {
+            "title": "Look at You",
+            "length": "3:41"
+          },
+          {
+            "title": "Aluminum Park",
+            "length": "3:43"
+          },
+          {
+            "title": "Remnants",
+            "length": "3:48"
+          },
+          {
+            "title": "Touch Me I'm Going to Scream Pt. 2",
+            "length": "8:51"
+          }
+        ]
+      },
+      "replacement": {
+        "source": "tmdb:tv:2",
+        "title": "Severance",
+        "creator": "Dan Erickson",
+        "released": "2022",
+        "seasons": [
+          {
+            "season": 0,
+            "episodes": [
+              {
+                "n": 1,
+                "title": "Episode 1"
+              }
+            ]
+          },
+          {
+            "season": 1,
+            "episodes": [
+              {
+                "n": 1,
+                "title": "Episode 1"
+              },
+              {
+                "n": 2,
+                "title": "Episode 2"
+              },
+              {
+                "n": 3,
+                "title": "Episode 3"
+              },
+              {
+                "n": 4,
+                "title": "Episode 4"
+              },
+              {
+                "n": 5,
+                "title": "Episode 5"
+              },
+              {
+                "n": 6,
+                "title": "Episode 6"
+              },
+              {
+                "n": 7,
+                "title": "Episode 7"
+              },
+              {
+                "n": 8,
+                "title": "Episode 8"
+              },
+              {
+                "n": 9,
+                "title": "Episode 9"
+              }
+            ]
+          },
+          {
+            "season": 2,
+            "episodes": [
+              {
+                "n": 1,
+                "title": "Hello, Ms. Cobel",
+                "aired": "2025-01-17"
+              },
+              {
+                "n": 2,
+                "title": "Goodbye, Mrs. Selvig",
+                "aired": "2025-01-24"
+              },
+              {
+                "n": 3,
+                "title": "Who Is Alive?",
+                "aired": "2025-01-31"
+              },
+              {
+                "n": 4,
+                "title": "Woe's Hollow",
+                "aired": "2025-02-07"
+              },
+              {
+                "n": 5,
+                "title": "Trojan's Horse",
+                "aired": "2025-02-14"
+              },
+              {
+                "n": 6,
+                "title": "Attila",
+                "aired": "2025-02-21"
+              },
+              {
+                "n": 7,
+                "title": "Chikhai Bardo",
+                "aired": "2025-02-28"
+              },
+              {
+                "n": 8,
+                "title": "Sweet Vitriol",
+                "aired": "2025-03-07"
+              },
+              {
+                "n": 9,
+                "title": "The After Hours",
+                "aired": "2025-03-14"
+              },
+              {
+                "n": 10,
+                "title": "Cold Harbor",
+                "aired": "2025-03-21"
+              }
+            ]
+          }
+        ],
+        "imdb": "tt11280740"
+      }
+    },
+    "movies/m": {
+      "source": "tmdb:movie:3",
+      "not_found": [
+        "2026-12-14",
+        "2026-12-18",
+        "2026-12-21"
+      ],
+      "last_seen": {
+        "source": "tmdb:movie:3",
+        "title": "Weapons",
+        "creator": "Amélie \"A\" Björk / ü 🎬",
+        "released": "2026-12-25",
+        "cover": "https://image.tmdb.org/t/p/w342/a.jpg",
+        "seen_on": "2026-12-01",
+        "runtime": 118,
+        "director": "Zach Cregger",
+        "cast": [
+          "Julia Garner",
+          "Josh Brolin"
+        ],
+        "imdb": "tt26581740"
+      },
+      "seen": true
+    },
+    "games/g": {
+      "source": "igdb:9",
+      "not_found": [
+        "2026-12-14",
+        "2026-12-18",
+        "2026-12-21"
+      ],
+      "last_seen": {
+        "source": "igdb:9",
+        "title": "Silksong",
+        "released": "2026-12",
+        "developer": "Team Cherry",
+        "platforms": [
+          "PC",
+          "Switch"
+        ]
+      },
+      "seen": true
+    },
+    "books/b": {
+      "source": "openlibrary:OL1W",
+      "not_found": [
+        "2026-12-14",
+        "2026-12-18",
+        "2026-12-21"
+      ],
+      "last_seen": {
+        "source": "openlibrary:OL1W",
+        "title": "Dracula",
+        "pages": 418,
+        "publisher": "Archibald Constable",
+        "edition": "Hardcover",
+        "isbn": "9780141439846"
+      },
+      "replacement": {
+        "source": "deezer:track:1",
+        "title": "Rooster",
+        "album": "Dirt",
+        "length": "4:31"
+      },
+      "seen": true
+    }
+  },
+  "relinked": {
+    "anime/c": {
+      "from": "anilist:1",
+      "to": "anilist:2",
+      "reason": "merged",
+      "date": "2026-12-12",
+      "split": true,
+      "seen": true
+    }
+  },
+  "kept": {
+    "movies/e": "tmdb:movie:9"
+  }
+}

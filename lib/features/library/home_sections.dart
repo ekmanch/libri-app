@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/lookup/movie_dates.dart';
 import '../../data/lookup/season_parts.dart';
 import '../../data/lookup/series_check.dart';
+import '../../data/models/day.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_status.dart';
 import '../../data/models/media_type.dart';
@@ -324,14 +325,6 @@ HomeSection _recentlyAdded(List<Entry> entries, DateTime today) {
       ),
   ], total: recent.length);
 }
-
-/// Calendar days from [from] to [to], counted in UTC so a daylight saving
-/// change in between does not lose a day.
-int daysBetween(DateTime from, DateTime to) => DateTime.utc(
-  to.year,
-  to.month,
-  to.day,
-).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
 
 String? _creator(Entry entry) {
   final creator = entry.creator;
