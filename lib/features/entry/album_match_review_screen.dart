@@ -10,11 +10,15 @@ import '../../data/lookup/album_match.dart';
 import '../../data/lookup/http_lookup_source.dart';
 import '../../data/lookup/lookup_failure.dart';
 import '../../data/lookup/lookup_providers.dart';
+import '../../data/images/artwork_providers.dart';
+import '../../data/models/day.dart';
 import '../../data/models/entry.dart';
+import '../../data/models/season.dart';
 import '../../data/models/track.dart';
 import '../../data/operations/operations.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/app_buttons.dart';
+import '../../widgets/answer_footer.dart';
+import '../../widgets/compared_columns.dart';
 import '../../widgets/check_box_mark.dart';
 import '../../widgets/cover_image.dart';
 import '../../widgets/lookup_notice.dart';
@@ -33,12 +37,33 @@ Future<AlbumMatchAnswer?> openAlbumMatchReview(
   BuildContext context, {
   required String entryId,
   required AlbumCandidate candidate,
+  String? replaces,
 }) => Navigator.of(context, rootNavigator: true).push<AlbumMatchAnswer>(
   MaterialPageRoute(
-    builder: (_) =>
-        AlbumMatchReviewScreen(entryId: entryId, candidate: candidate),
+    builder: (_) => AlbumMatchReviewScreen(
+      entryId: entryId,
+      candidate: candidate,
+      replaces: replaces,
+    ),
   ),
 );
+
+/// "Find a new match…" on an album whose link is dead (Settings › Library
+/// data › Broken link): the lookup, and the Review screen on what is picked
+/// there. Connect then replaces the dead link.
+Future<AlbumMatchAnswer?> findReplacementAlbum(
+  BuildContext context,
+  Entry album,
+) async {
+  final candidate = await _pickAlbum(context, album);
+  if (candidate == null || !context.mounted) return null;
+  return openAlbumMatchReview(
+    context,
+    entryId: album.id,
+    candidate: candidate,
+    replaces: album.source,
+  );
+}
 
 /// "Find online match…" on [album]: the match already found, else a look
 /// now, also for an album whose suggestions are stopped, and the Review
@@ -90,10 +115,22 @@ class AlbumMatchReviewScreen extends ConsumerStatefulWidget {
     super.key,
     required this.entryId,
     required this.candidate,
+    this.replaces,
+    this.header,
+    this.onSkip,
   });
 
   final String entryId;
   final AlbumCandidate candidate;
+
+  /// The dead link Connect replaces; null for an album without a link.
+  final String? replaces;
+
+  /// The header in place of the screen's own, and what Skip does in place
+  /// of Stop suggesting: one of the rows of Settings › Library data ›
+  /// Suggestions, which moves on by itself after an answer.
+  final Widget? header;
+  final VoidCallback? onSkip;
 
   /// How many tracks show before "N more" is tapped.
   static const collapsedCount = 4;
@@ -162,7 +199,7 @@ class _AlbumMatchReviewScreenState
   void _answer(AlbumMatchAnswer answer, Future<Object?> Function() apply) {
     if (_answered) return;
     _answered = true;
-    Navigator.of(context).pop(answer);
+    if (widget.onSkip == null) Navigator.of(context).pop(answer);
     unawaited(apply());
   }
 
@@ -170,7 +207,9 @@ class _AlbumMatchReviewScreenState
     final repository = ref.read(libraryRepositoryProvider);
     final lists = ref.read(trackListServiceProvider);
     final candidate = _candidate;
+    final artwork = ref.read(artworkResolverProvider);
     _answer(AlbumMatchAnswer.connected, () async {
+      if (widget.replaces != null) artwork.forget(album.id);
       // The list is known already: the details need not fetch it again.
       if (candidate.tracks.isNotEmpty) {
         await lists.store.write(candidate.source, candidate.tracks);
@@ -181,6 +220,7 @@ class _AlbumMatchReviewScreenState
           candidate.source,
           keepCover: keepCover,
           tracks: tracks,
+          replaces: widget.replaces,
         ),
       );
     });
@@ -189,10 +229,14 @@ class _AlbumMatchReviewScreenState
   @override
   Widget build(BuildContext context) {
     final entry = ref.watch(libraryProvider).value?.entryById(widget.entryId);
-    if (entry == null || !entry.isUnlinkedAlbum) {
+    final there = widget.replaces == null
+        ? entry?.isUnlinkedAlbum ?? false
+        : entry?.source == widget.replaces;
+    if (entry == null || !there) {
       // Deleted or connected from somewhere else meanwhile.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_answered || !context.mounted) return;
+        // Library data's own list closes, or goes on, by itself.
+        if (_answered || widget.onSkip != null || !context.mounted) return;
         if (ModalRoute.of(context)?.isCurrent ?? false) {
           Navigator.of(context).pop();
         }
@@ -222,20 +266,14 @@ class _AlbumMatchReviewScreenState
                 // The mockup's room between the last box and the footer.
                 padding: const EdgeInsets.only(bottom: 30),
                 children: [
-                  PageHeader(
-                    title: 'Is this the same album?',
-                    onBack: () => Navigator.maybePop(context),
-                  ),
+                  widget.header ??
+                      PageHeader(
+                        title: 'Is this the same album?',
+                        onBack: () => Navigator.maybePop(context),
+                      ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: _yours(entry)),
-                        const SizedBox(width: 16),
-                        Expanded(child: _theirs(entry)),
-                      ],
-                    ),
+                    child: ComparedColumns([_yours(entry), _theirs(entry)]),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -270,34 +308,51 @@ class _AlbumMatchReviewScreenState
                 ],
               ),
             ),
-            _Footer(
+            AnswerFooter(
               warning: lostRatingsLine(moved?.lost ?? const []),
-              onDecline: () {
+              second: AnswerButton('Not this one', () {
+                if (widget.replaces != null) {
+                  // The album has a link, dead as it is: nothing is suggested
+                  // for it, so there is nothing to decline.
+                  Navigator.of(context).pop();
+                  return;
+                }
                 final repository = ref.read(libraryRepositoryProvider);
                 final source = _candidate.source;
                 _answer(
                   AlbumMatchAnswer.declined,
-                  () => repository.applyMatches(DeclineMatch(entry.id, source)),
+                  () => repository.applyMatches(
+                    DeclineMatch(entry.id, source, date: dayOf(seasonClock())),
+                  ),
                 );
-              },
-              // The ratings move to the match's tracks, so those must be here.
-              onConnect: replacesTracks && !known
-                  ? null
-                  : () => _connect(
-                      entry,
-                      keepCover: !hasOwnCover || keepCover,
-                      tracks: moved?.tracks,
-                    ),
-              onLookForAnother: () => _lookForAnother(entry),
-              onStop: stopped
-                  ? null
-                  : () {
-                      final repository = ref.read(libraryRepositoryProvider);
-                      _answer(
-                        AlbumMatchAnswer.stopped,
-                        () => repository.applyMatches(StopSuggesting(entry.id)),
-                      );
-                    },
+              }),
+              main: AnswerButton(
+                'Connect',
+                // The ratings move to the match's tracks, so those must be
+                // here.
+                replacesTracks && !known
+                    ? null
+                    : () => _connect(
+                        entry,
+                        keepCover: !hasOwnCover || keepCover,
+                        tracks: moved?.tracks,
+                      ),
+              ),
+              quiet: [
+                AnswerButton('Look for another…', () => _lookForAnother(entry)),
+                if (widget.onSkip case final onSkip?)
+                  AnswerButton('Skip', onSkip)
+                else if (!stopped && widget.replaces == null)
+                  AnswerButton('Stop suggesting', () {
+                    final repository = ref.read(libraryRepositoryProvider);
+                    _answer(
+                      AlbumMatchAnswer.stopped,
+                      () => repository.applyMatches(
+                        StopSuggesting(entry.id, date: dayOf(seasonClock())),
+                      ),
+                    );
+                  }),
+              ],
             ),
           ],
         ),
@@ -329,7 +384,7 @@ class _AlbumMatchReviewScreenState
   static int _ratedOf(Entry entry) =>
       (entry.tracks ?? const []).where((t) => t.rating != null).length;
 
-  Widget _yours(Entry entry) {
+  ComparedColumn _yours(Entry entry) {
     final url = ref.watch(entryCoverUrlProvider(entry.id)).value;
     final rated = _ratedOf(entry);
     // Rated tracks alone say nothing of how many the album has.
@@ -337,7 +392,7 @@ class _AlbumMatchReviewScreenState
       entry.year,
       entry.hasOwnTracks ? entry.tracks!.length : null,
     );
-    return _AlbumColumn(
+    return _column(
       heading: 'Your album',
       cover: CoverImage(entry: entry, width: 96, large: true),
       title: entry.title,
@@ -352,9 +407,9 @@ class _AlbumMatchReviewScreenState
     );
   }
 
-  Widget _theirs(Entry entry) {
+  ComparedColumn _theirs(Entry entry) {
     final url = _candidate.coverUrl;
-    return _AlbumColumn(
+    return _column(
       heading: 'Online match',
       cover: CandidateCover(_candidate, width: 96, radius: 8, large: true),
       title: _candidate.title,
@@ -365,6 +420,24 @@ class _AlbumMatchReviewScreenState
           : _sized('Cover', ref.watch(coverSizeProvider(url)).value),
     );
   }
+
+  static ComparedColumn _column({
+    required String heading,
+    required Widget cover,
+    required String title,
+    required String artist,
+    required String facts,
+    required String coverLine,
+  }) => ComparedColumn(
+    heading: heading,
+    cover: cover,
+    title: [(text: title, differs: false)],
+    lines: [
+      for (final line in [artist, facts])
+        if (line.isNotEmpty) [(text: line, differs: false)],
+    ],
+    footnote: coverLine,
+  );
 
   /// "Cover · 600 × 600", the numbers on one line (no-break spaces).
   static String _sized(String label, CoverSize? size) =>
@@ -397,10 +470,16 @@ class _AlbumMatchReviewScreenState
       );
     }
     final own = entry.tracks ?? const <Track>[];
-    final rows = <({int? number, String title, String? online})>[];
+    final rows =
+        <({int? number, String title, String? online, String? length})>[];
     if (own.isEmpty) {
       for (final (i, track) in _candidate.tracks.indexed) {
-        rows.add((number: i + 1, title: track.title, online: null));
+        rows.add((
+          number: i + 1,
+          title: track.title,
+          online: null,
+          length: null,
+        ));
       }
     } else {
       final pairs = pairWith(entry, _candidate);
@@ -417,6 +496,7 @@ class _AlbumMatchReviewScreenState
               : sameText(track.title, theirs)
               ? null
               : 'Online: $theirs',
+          length: track.length,
         ));
       }
     }
@@ -479,6 +559,11 @@ class _AlbumMatchReviewScreenState
                       ],
                     ),
                   ),
+                  // Known for a track list made by hand.
+                  if (row.length case final length?) ...[
+                    const SizedBox(width: 12),
+                    Text(length, style: muted.copyWith(fontSize: 14)),
+                  ],
                 ],
               ),
             ),
@@ -501,64 +586,6 @@ class _AlbumMatchReviewScreenState
               ),
             ),
           ),
-      ],
-    );
-  }
-}
-
-/// One of the two albums compared: the label, the cover, the title, the
-/// artist, "1999 · 16 tracks" and the cover's size in pixels.
-class _AlbumColumn extends StatelessWidget {
-  const _AlbumColumn({
-    required this.heading,
-    required this.cover,
-    required this.title,
-    required this.artist,
-    required this.facts,
-    required this.coverLine,
-  });
-
-  final String heading;
-  final Widget cover;
-  final String title;
-  final String artist;
-  final String facts;
-  final String coverLine;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium!.copyWith(
-      fontSize: 14,
-      height: 1.2,
-      // Half a screen is narrow: "Your cover · 1400 × 1400" fits so.
-      letterSpacing: 0,
-      color: LibraryColors.of(context).muted,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeading(heading, padding: EdgeInsets.zero),
-        const SizedBox(height: 11),
-        cover,
-        const SizedBox(height: 12),
-        Text(
-          title,
-          style: theme.textTheme.titleMedium!.copyWith(
-            fontWeight: FontWeight.w700,
-            height: 1.2,
-          ),
-        ),
-        if (artist.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(artist, style: muted),
-        ],
-        if (facts.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Text(facts, style: muted),
-        ],
-        const SizedBox(height: 2),
-        Text(coverLine, style: muted.copyWith(fontSize: 13)),
       ],
     );
   }
@@ -622,104 +649,6 @@ class _KeepOption extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The pinned answers, four buttons in two rows: Not this one and Connect,
-/// and under them the way to another match and the end of the suggestions
-/// (the way alone, across the row, when they are stopped already). [warning] says which
-/// ratings Connect would lose.
-class _Footer extends StatelessWidget {
-  const _Footer({
-    required this.warning,
-    required this.onDecline,
-    required this.onConnect,
-    required this.onLookForAnother,
-    required this.onStop,
-  });
-
-  final String? warning;
-  final VoidCallback onDecline;
-  final VoidCallback? onConnect;
-  final VoidCallback onLookForAnother;
-
-  /// Null when the suggestions are stopped already.
-  final VoidCallback? onStop;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = LibraryColors.of(context);
-    return Container(
-      // The second row's buttons are drawn 44 dp tall in a 48 dp target: 2 of
-      // the mockup's 10 dp above them and of its 30 below are theirs.
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
-        border: Border(top: BorderSide(color: colors.divider)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (warning case final warning?) ...[
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                warning,
-                style: theme.textTheme.bodyMedium!.copyWith(
-                  fontSize: 14,
-                  height: 1.3,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  label: 'Not this one',
-                  kind: AppButtonKind.outline,
-                  onPressed: onDecline,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: AppButton(label: 'Connect', onPressed: onConnect),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton(
-                  label: 'Look for another…',
-                  kind: AppButtonKind.raised,
-                  compact: true,
-                  horizontalPadding: 8,
-                  onPressed: onLookForAnother,
-                ),
-              ),
-              if (onStop != null) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: AppButton(
-                    label: 'Stop suggesting',
-                    kind: AppButtonKind.raised,
-                    compact: true,
-                    horizontalPadding: 8,
-                    onPressed: onStop,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
       ),
     );
   }

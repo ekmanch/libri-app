@@ -64,7 +64,8 @@ class AppButton extends StatelessWidget {
   /// 44 px tall and only as wide as its label, e.g. "Done" on a sheet.
   final bool compact;
 
-  /// Side padding of a [compact] button; 18 by default.
+  /// Side padding: 18 by default on a [compact] button, else the theme's.
+  /// Less of it lets a label keep its size in half a row.
   final double? horizontalPadding;
 
   @override
@@ -102,7 +103,13 @@ class AppButton extends StatelessWidget {
               EdgeInsets.symmetric(horizontal: horizontalPadding ?? 18),
             ),
           )
-        : null;
+        : horizontalPadding == null
+        ? null
+        : ButtonStyle(
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: horizontalPadding!),
+            ),
+          );
     final softShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(14),
     );
