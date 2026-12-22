@@ -11,17 +11,23 @@ import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/data/repository/library_repository.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
+import 'package:library_app/dev/linked_albums.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/theme/app_theme.dart';
 
 import 'package_info.dart';
 
-/// The bundled fixture, read once per test file.
+/// The bundled fixture, read once per test file. Its albums have no
+/// `source`; [loadLinkedFixture] links them.
 Library loadFixture() =>
     decodeLibrary(File(FixtureLibraryRepository.assetPath).readAsStringSync());
 
+/// The fixture with its albums linked, as in a real library.
+Library loadLinkedFixture() => withLinkedAlbums(loadFixture());
+
 /// Pumps [home] inside a MaterialApp with the app theme and a provider
-/// container whose repository serves [library] and whose lookups are the
+/// container whose repository serves [library] (the fixture with its albums
+/// linked unless given) and whose lookups are the
 /// fake (or [lookupOverrides]), and whose settings start as [settings].
 /// Returns the container.
 Future<ProviderContainer> pumpApp(
@@ -35,7 +41,7 @@ Future<ProviderContainer> pumpApp(
   List<Override> overrides = const [],
   List<Override>? lookupOverrides,
 }) async {
-  final lib = library ?? loadFixture();
+  final lib = library ?? loadLinkedFixture();
   mockPackageInfo();
   final container = ProviderContainer(
     overrides: [

@@ -18,6 +18,7 @@ import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/dev/fake_github_api.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
+import 'package:library_app/dev/linked_albums.dart';
 import 'package:library_app/features/entry/new_entry_screen.dart';
 import 'package:library_app/features/shell/app_shell.dart';
 import 'package:library_app/features/shell/floating_nav_bar.dart';
@@ -399,7 +400,7 @@ void main() {
             overrides: [
               ...fakeLookupOverrides(),
               libraryRepositoryProvider.overrideWithValue(
-                FixtureLibraryRepository(),
+                FixtureLibraryRepository(loadJson: linkedFixtureJson),
               ),
               gitHubApiFactoryProvider.overrideWithValue(
                 ({required token, required repository}) => FakeGitHubApi.demo(

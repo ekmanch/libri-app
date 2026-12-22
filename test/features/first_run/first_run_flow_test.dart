@@ -49,6 +49,7 @@ void main() {
   Future<ProviderContainer> pumpKept(WidgetTester tester) => pumpApp(
     tester,
     const FirstRunFlow(initialStep: FirstRunStep.connect),
+    library: loadFixture(),
     overrides: [
       gitHubApiFactoryProvider.overrideWithValue(
         ({required token, required repository}) => github,

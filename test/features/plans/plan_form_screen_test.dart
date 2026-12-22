@@ -348,7 +348,7 @@ void main() {
     testWidgets('edit plan: a plan without dates saves byte-identical', (
       tester,
     ) async {
-      final fixture = loadFixture();
+      final fixture = loadLinkedFixture();
       final container = await pumpApp(
         tester,
         PlanFormScreen.edit(fixture.planById('christmas-2026')!),

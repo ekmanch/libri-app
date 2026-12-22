@@ -33,6 +33,7 @@ Entry album(String title, String artist, int year) => Entry(
   status: EntryStatus.done,
   added: DateTime(2026, 1, year % 28 + 1),
   kind: EntryKind.album,
+  source: 'fake:${title.toLowerCase()}',
 );
 
 void main() {
@@ -43,7 +44,7 @@ void main() {
 
   final library = Library(
     entries: [
-      dirt,
+      dirt.copyWith(source: 'fake:dirt'),
       album('Facelift', 'Alice in Chains', 1990),
       album('Impera', 'Ghost', 2022),
     ],

@@ -22,6 +22,7 @@ import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/data/sync/sync_status.dart';
 import 'package:library_app/dev/fake_github_api.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
+import 'package:library_app/dev/linked_albums.dart';
 import 'package:library_app/features/first_run/first_run_flow.dart';
 import 'package:library_app/features/library/coming_soon_screen.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
@@ -91,7 +92,8 @@ void main() {
           overrides: [
             ...fakeLookupOverrides(),
             libraryRepositoryProvider.overrideWithValue(
-              repository ?? FixtureLibraryRepository(),
+              repository ??
+                  FixtureLibraryRepository(loadJson: linkedFixtureJson),
             ),
             ...overrides,
           ],
