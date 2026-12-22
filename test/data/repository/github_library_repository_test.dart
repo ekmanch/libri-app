@@ -14,6 +14,7 @@ import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/data/repository/github_library_repository.dart';
 import 'package:library_app/data/repository/local_library_repository.dart';
 import 'package:library_app/data/settings_codec.dart';
+import 'package:library_app/data/sync/sync_meta.dart';
 import 'package:library_app/data/sync/sync_status.dart';
 import 'package:library_app/dev/fake_github_api.dart';
 
@@ -87,6 +88,21 @@ void main() {
     expect(emitted, [sampleLibrary()]);
     expect(github.requests, hasLength(2));
     expect(repo.status.lastChecked, isNotNull);
+    repo.dispose();
+  });
+
+  test('watching the settings on a new install fetches the library first, '
+      'so their base is kept', () async {
+    final repo = repository();
+    final sub = repo.watchSettings().listen((_) {});
+    await repo.load();
+    await repo.loadSettings();
+    await pumpEventQueue();
+    await repo.flush();
+    await sub.cancel();
+    expect(github.requests.take(2), ['GET library.json', 'GET settings.json']);
+    final meta = await SyncMetaStore(File('${dir.path}/sync.json')).load();
+    expect(meta!.settings, isNotNull);
     repo.dispose();
   });
 

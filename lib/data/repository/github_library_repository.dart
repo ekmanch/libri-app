@@ -175,9 +175,15 @@ class GitHubLibraryRepository
   }
 
   @override
-  Stream<AppSettings> watchSettings() {
-    unawaited(loadSettings().then((_) {}, onError: (Object _) {}));
-    return _settings.watch();
+  Stream<AppSettings> watchSettings() async* {
+    // The library first: on a new install the settings' own load would ask
+    // GitHub before there is a meta to keep their base in.
+    try {
+      await loadSettings();
+    } on Object {
+      // The library could not be loaded, which its own stream reports.
+    }
+    yield* _settings.watch();
   }
 
   @override
