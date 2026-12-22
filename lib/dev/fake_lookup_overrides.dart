@@ -29,6 +29,33 @@ import 'fake_artists.dart';
 import 'fake_images.dart';
 import 'fake_lookup.dart';
 
+/// The part of [fakeLookupOverrides] that stands in for the network alone:
+/// the lookups, the images and Apple's artists. The stores stay as they
+/// are, so an integration test can run the app as `bootstrap` builds it, on
+/// its real files. The parameters are those of [fakeLookupOverrides].
+List<Override> fakeNetworkOverrides({
+  Duration latency = Duration.zero,
+  LookupFailure? failure,
+  bool configured = true,
+  Set<String>? failingImages,
+  FakeLookupSource? source,
+  FakeAppleArtists? appleArtists,
+}) => [
+  // Apple's artists and their photos: nobody is asked.
+  appleArtistsProvider.overrideWithValue(appleArtists ?? FakeAppleArtists()),
+  lookupSourcesProvider.overrideWithValue([
+    source ??
+        FakeLookupSource(
+          latency: latency,
+          failure: failure,
+          configured: configured,
+        ),
+  ]),
+  imageFetcherProvider.overrideWithValue(
+    FakeImageFetcher(latency: latency, failing: failingImages),
+  ),
+];
+
 /// Provider overrides that keep every lookup and image off the network,
 /// for the widget tests, the screenshot walks and the accessibility
 /// audit: the fake catalog answers, covers are drawn, and the cache lives
@@ -58,22 +85,17 @@ List<Override> fakeLookupOverrides({
   List<String> systemLanguages = const ['sv', 'en'],
   FakeAppleArtists? appleArtists,
 }) => [
-  // Apple's artists and their photos: nobody is asked.
-  appleArtistsProvider.overrideWithValue(appleArtists ?? FakeAppleArtists()),
+  ...fakeNetworkOverrides(
+    latency: latency,
+    failure: failure,
+    configured: configured,
+    failingImages: failingImages,
+    source: source,
+    appleArtists: appleArtists,
+  ),
   systemLanguagesProvider.overrideWithValue(systemLanguages),
   movieDateStoreProvider.overrideWithValue(
     movieDates ?? MemoryMovieDateStore(),
-  ),
-  lookupSourcesProvider.overrideWithValue([
-    source ??
-        FakeLookupSource(
-          latency: latency,
-          failure: failure,
-          configured: configured,
-        ),
-  ]),
-  imageFetcherProvider.overrideWithValue(
-    FakeImageFetcher(latency: latency, failing: failingImages),
   ),
   appCacheDirectoryProvider.overrideWithValue(
     cacheDirectory ?? Directory.systemTemp.createTempSync('libri-cache-'),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show DeviceOrientation, SystemChrome, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app_info.dart';
@@ -52,12 +53,14 @@ Future<void> main() async {
 /// and its caches (images, track lists, the IGDB token) in
 /// [cacheDirectory], a `cache` subfolder of [directory] when not given.
 /// The integration tests pass a temporary folder, a memory [tokenStore]
-/// and a fake [api].
+/// and a fake [api], and keep the lookups off the network with [overrides]
+/// (`fakeNetworkOverrides`), of providers not overridden here.
 Future<Widget> bootstrap(
   Directory directory, {
   Directory? cacheDirectory,
   TokenStore? tokenStore,
   GitHubApiFactory? api,
+  List<Override> overrides = const [],
 }) async {
   File file(String name) =>
       File('${directory.path}${Platform.pathSeparator}$name');
@@ -126,6 +129,7 @@ Future<Widget> bootstrap(
         libraryRepositoryProvider.overrideWithValue(
           FixtureLibraryRepository(loadJson: _loadPaddedFixture),
         ),
+      ...overrides,
     ],
     child: const LibraryApp(),
   );

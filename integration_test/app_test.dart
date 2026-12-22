@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:library_app/data/github/github_api.dart';
 import 'package:library_app/data/github/token_store.dart';
@@ -12,8 +14,10 @@ import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/dev/fake_github_api.dart';
+import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/features/first_run/first_run_flow.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
+import 'package:library_app/features/upcoming/upcoming_checks.dart';
 import 'package:library_app/main.dart';
 
 // Run on the Linux dev target:
@@ -23,8 +27,12 @@ void main() {
 
   late Directory dir;
   late FakeGitHubApi github;
+  final leaked = <Uri>[];
+  final dirs = <Directory>[];
   setUp(() async {
+    leaked.clear();
     dir = Directory.systemTemp.createTempSync('libri-app-');
+    dirs.add(dir);
     github = FakeGitHubApi(
       files: {
         'library.json': await File(FixtureLibraryRepository.assetPath)
@@ -32,7 +40,37 @@ void main() {
       },
     );
   });
-  tearDown(() => dir.deleteSync(recursive: true));
+  tearDown(() {
+    expect(leaked, isEmpty, reason: 'requests that went past the fakes');
+  });
+  // Not after each test: the checks of a closed app may still be writing.
+  tearDownAll(() {
+    for (final dir in dirs) {
+      dir.deleteSync(recursive: true);
+    }
+  });
+
+  /// The commits of the library. The first run also saves the languages
+  /// read, to `settings.json`.
+  int librarySaves() =>
+      github.requests.where((r) => r == 'PUT library.json').length;
+
+  /// The app on [dir], with the fake GitHub and the fake lookups. A request
+  /// that gets past them is refused and fails the test.
+  Future<Widget> app(TokenStore tokens) => bootstrap(
+    dir,
+    tokenStore: tokens,
+    api: ({required token, required repository}) => github,
+    overrides: [
+      ...fakeNetworkOverrides(),
+      httpClientProvider.overrideWithValue(
+        MockClient((request) async {
+          leaked.add(request.url);
+          return http.Response('', 503);
+        }),
+      ),
+    ],
+  );
 
   /// A phone that was connected on an earlier run.
   void storeConnection() {
@@ -42,26 +80,34 @@ void main() {
     );
   }
 
+  ProviderContainer container(WidgetTester tester) =>
+      ProviderScope.containerOf(tester.element(find.byType(LibraryApp)));
+
   /// Starts the app on [dir] and waits until the library is loaded, which
-  /// is real file I/O and takes more than one frame.
+  /// is real file I/O and takes more than one frame, and until the day's
+  /// check for new releases is over, so no test ends in the middle of it.
   Future<void> launch(WidgetTester tester, {String? token = 'x'}) async {
-    await tester.pumpWidget(
-      await bootstrap(
-        dir,
-        tokenStore: MemoryTokenStore(token),
-        api: ({required token, required repository}) => github,
-      ),
-    );
+    await tester.pumpWidget(await app(MemoryTokenStore(token)));
+    // Refreshed at the end of the check.
+    var checked = false;
+    final schedule = container(tester)
+        .listen(upcomingScheduleProvider, (_, next) {
+          if (next.value?.lastChecked != null) checked = true;
+        });
     for (var i = 0; i < 50; i++) {
       await tester.pump(const Duration(milliseconds: 100));
       if (find.text('ACTIVE PLAN').evaluate().isNotEmpty) break;
       if (find.byType(FirstRunFlow).evaluate().isNotEmpty) break;
     }
+    if (find.text('ACTIVE PLAN').evaluate().isNotEmpty) {
+      for (var i = 0; i < 50 && !checked; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(checked, isTrue, reason: 'the check for new releases ended');
+    }
+    schedule.close();
     await tester.pumpAndSettle();
   }
-
-  ProviderContainer container(WidgetTester tester) =>
-      ProviderScope.containerOf(tester.element(find.byType(LibraryApp)));
 
   testWidgets('a new install starts with the first run', (tester) async {
     await launch(tester, token: null);
@@ -86,13 +132,7 @@ void main() {
 
   testWidgets('an unreadable token means the first run', (tester) async {
     storeConnection();
-    await tester.pumpWidget(
-      await bootstrap(
-        dir,
-        tokenStore: _BrokenTokenStore(),
-        api: ({required token, required repository}) => github,
-      ),
-    );
+    await tester.pumpWidget(await app(_BrokenTokenStore()));
     await tester.pumpAndSettle();
     expect(find.byType(FirstRunFlow), findsOneWidget);
   });
@@ -115,7 +155,7 @@ void main() {
         .read(displayPreferencesProvider.notifier)
         .setThemeMode(ThemeMode.light);
     await tester.pumpAndSettle();
-    expect(github.putCount, 0);
+    expect(librarySaves(), 0);
 
     // A fresh app on the same folder, as after a restart, back online.
     await tester.pumpWidget(const SizedBox());
@@ -132,10 +172,10 @@ void main() {
       Brightness.light,
     );
     // The queued change went out on load.
-    for (var i = 0; i < 50 && github.putCount == 0; i++) {
+    for (var i = 0; i < 50 && librarySaves() == 0; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(github.putCount, 1);
+    expect(librarySaves(), 1);
     expect(
       decodeLibrary(github.text('library.json')!).entryById(entry.id)!.status,
       status,
