@@ -219,7 +219,8 @@ class _AlbumMatchReviewScreenState
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.only(bottom: 16),
+                // The mockup's room between the last box and the footer.
+                padding: const EdgeInsets.only(bottom: 30),
                 children: [
                   PageHeader(
                     title: 'Is this the same album?',
@@ -626,8 +627,9 @@ class _KeepOption extends StatelessWidget {
   }
 }
 
-/// The pinned answers: Not this one and Connect, and under them the way to
-/// another match and the end of the suggestions. [warning] says which
+/// The pinned answers, four buttons in two rows: Not this one and Connect,
+/// and under them the way to another match and the end of the suggestions
+/// (the way alone, across the row, when they are stopped already). [warning] says which
 /// ratings Connect would lose.
 class _Footer extends StatelessWidget {
   const _Footer({
@@ -650,13 +652,10 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
-    ButtonStyle link(Color color) => TextButton.styleFrom(
-      foregroundColor: color,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      minimumSize: const Size(48, 48),
-    );
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      // The second row's buttons are drawn 44 dp tall in a 48 dp target: 2 of
+      // the mockup's 10 dp above them and of its 30 below are theirs.
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
       decoration: BoxDecoration(
         color: theme.scaffoldBackgroundColor,
         border: Border(top: BorderSide(color: colors.divider)),
@@ -694,20 +693,30 @@ class _Footer extends StatelessWidget {
               ),
             ],
           ),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
+          const SizedBox(height: 8),
+          Row(
             children: [
-              TextButton(
-                onPressed: onLookForAnother,
-                style: link(AccentColors.of(context).link),
-                child: const Text('Look for another…'),
-              ),
-              if (onStop != null)
-                TextButton(
-                  onPressed: onStop,
-                  style: link(colors.muted),
-                  child: const Text('Stop suggesting'),
+              Expanded(
+                child: AppButton(
+                  label: 'Look for another…',
+                  kind: AppButtonKind.raised,
+                  compact: true,
+                  horizontalPadding: 8,
+                  onPressed: onLookForAnother,
                 ),
+              ),
+              if (onStop != null) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AppButton(
+                    label: 'Stop suggesting',
+                    kind: AppButtonKind.raised,
+                    compact: true,
+                    horizontalPadding: 8,
+                    onPressed: onStop,
+                  ),
+                ),
+              ],
             ],
           ),
         ],

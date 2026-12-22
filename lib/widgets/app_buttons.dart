@@ -24,6 +24,10 @@ enum AppButtonKind {
   /// whose own color that nearly is, the lighter neutral one.
   neutralDestructive,
 
+  /// Raised gray fill, main text color: the second row of a screen's pinned
+  /// answers (Entry › Album match review).
+  raised,
+
   /// Plain text, 44 px tall: "Cancel" under a stack of choices.
   text,
 
@@ -121,6 +125,16 @@ class AppButton extends StatelessWidget {
         style: style(
           FilledButton.styleFrom(
             backgroundColor: colors.neutralFill,
+            foregroundColor: scheme.onSurface,
+          ),
+        ),
+        child: child,
+      ),
+      AppButtonKind.raised => FilledButton(
+        onPressed: onPressed,
+        style: style(
+          FilledButton.styleFrom(
+            backgroundColor: colors.surfaceHigh,
             foregroundColor: scheme.onSurface,
           ),
         ),

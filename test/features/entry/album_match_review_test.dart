@@ -14,6 +14,7 @@ import 'package:library_app/dev/fake_music.dart';
 import 'package:library_app/features/entry/album_match_card.dart';
 import 'package:library_app/features/entry/album_match_review_screen.dart';
 import 'package:library_app/features/entry/entry_details_sheet.dart';
+import 'package:library_app/widgets/app_buttons.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/music/music_tab.dart';
 import 'package:library_app/features/settings/entry_view.dart';
@@ -340,6 +341,52 @@ void main() {
       expect(find.text('Is this the same album?'), findsNothing);
       expect(repo.currentMatches.declined.values.single, [_match]);
       expect(stored(repo).source, isNull);
+    });
+
+    testWidgets('the footer is four buttons in two rows, and the last box '
+        'scrolls clear of it', (tester) async {
+      await open(tester, irishPubSongs(coverFrom: 'repo:music/a.jpg'));
+      await tap(tester, 'Review…');
+      final screen = find.byType(AlbumMatchReviewScreen);
+      expect(
+        find.descendant(of: screen, matching: find.byType(TextButton)),
+        findsNothing,
+      );
+      Rect drawn(String label) => tester.getRect(
+        find.descendant(
+          of: find.widgetWithText(AppButton, label),
+          matching: find.byType(Material),
+        ),
+      );
+      final decline = drawn('Not this one');
+      final connect = drawn('Connect');
+      final another = drawn('Look for another…');
+      final stop = drawn('Stop suggesting');
+      for (final button in [decline, connect]) {
+        expect(button.height, 48);
+      }
+      for (final button in [another, stop]) {
+        expect(button.height, 44);
+      }
+      for (final button in [connect, another, stop]) {
+        expect(button.width, decline.width);
+      }
+      expect(connect.left - decline.right, 10);
+      expect(stop.left - another.right, 10);
+      expect(another.top - decline.bottom, 10);
+      expect(tester.getRect(screen).bottom - another.bottom, 30);
+
+      await tester.drag(
+        find.descendant(of: screen, matching: find.byType(ListView)),
+        const Offset(0, -2000),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getRect(find.text('Your 16 tracks stay as you entered them.'))
+            .bottom,
+        lessThan(decline.top - 12),
+      );
     });
 
     testWidgets('Look for another… opens the album lookup, and the pick '
