@@ -160,10 +160,11 @@ EntrySection _keyOf(Entry entry, LibrarySort sort, DateTime now) {
     case LibrarySort.yearOldest:
       final decade = Decade.of(entry.year);
       if (decade == null) {
+        // No date says neither that a title is out nor that it is not.
         return const EntrySection(
-          label: 'Not released yet',
-          railLabel: 'TBA',
-          bubbleLabel: 'Not released yet',
+          label: 'No date',
+          railLabel: 'None',
+          bubbleLabel: 'No date',
           entries: [],
         );
       }

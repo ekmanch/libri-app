@@ -612,7 +612,18 @@ void main() {
     },
   );
 
-  test('every season with a date is listable, announced ones too', () {
+  test('every season but the specials is listable; in an episode group one '
+      'without a date needs a dated one after it', () {
+    const undated = [
+      Season(season: 1),
+      Season(season: 2, released: Released(2025)),
+      Season(season: 3),
+    ];
+    expect(Season.listable(undated), undated);
+    expect(
+      Season.listable(undated, from: 'tmdb:group:5f'),
+      undated.take(2).toList(),
+    );
     expect(
       Season.listable(const [
         Season(season: 2, released: Released(2025)),
@@ -625,6 +636,7 @@ void main() {
         Season(season: 1, released: Released(2024)),
         Season(season: 2, released: Released(2025)),
         Season(season: 3, released: Released(2027)),
+        Season(season: 4),
       ],
     );
   });

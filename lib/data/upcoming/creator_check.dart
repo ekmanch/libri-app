@@ -1,3 +1,4 @@
+import '../lookup/announced.dart';
 import '../lookup/check_day_store.dart';
 import '../lookup/lookup_failure.dart';
 import '../lookup/lookup_match.dart';
@@ -6,6 +7,7 @@ import '../lookup/lookup_source.dart';
 import '../lookup/movie_dates.dart';
 import '../lookup/text_clean.dart';
 import '../models/follow_kind.dart';
+import '../models/library.dart';
 import '../models/media_type.dart';
 import 'check_control.dart';
 import 'creator_lookup.dart';
@@ -33,8 +35,9 @@ typedef CreatorCheckResult = ({
 /// unless the owner ticked them anyway. A found book is kept only when it
 /// has an edition in the [languages] the owner reads, dated by that
 /// edition (DESIGN.md 10c); a found movie's dates by kind go to
-/// [movieDates] and its date is the first of them. Nothing is written to
-/// `library.json`.
+/// [movieDates] and its date is the first of them. A game is dated by the
+/// default platform; a title without a date is kept while it is in
+/// production ([Announced]). Nothing is written to `library.json`.
 ///
 /// Offline or rate limited, the lookup is not asked further and the day is
 /// not recorded, so the next open takes it up again; the records written so
@@ -85,15 +88,18 @@ class CreatorCheck {
 
   /// Runs the check when it is due today (always with [force]: Check now)
   /// over the creators of [follows], or with [include] only those it says.
-  /// [languages] are the ones the owner reads, for the books found.
-  /// [control] hears of each creator asked and can stop the run, which
-  /// then records no day.
+  /// [languages] are the ones the owner reads, for the books found,
+  /// [platform] the default platform, for the games, and [library] says
+  /// what a studio makes. [control] hears of each creator asked and can stop
+  /// the run, which then records no day.
   Future<CreatorCheckResult> run(
     Follows follows,
     DateTime now, {
     bool force = false,
     bool Function(Follow follow)? include,
     Set<String> languages = const {},
+    String? platform,
+    Library? library,
     CheckControl? control,
   }) async {
     const nothing = (wrote: false, found: 0);
@@ -195,6 +201,19 @@ class CreatorCheck {
                 sifted.add(named);
                 continue;
               }
+            } else if (m.type == MediaType.games) {
+              final found = Announced.ofGame(m, platform);
+              if (m.stage == Stage.canceled ||
+                  (found.released == null &&
+                      !found.isListed(Via.person, game: true))) {
+                continue;
+              }
+              sifted.add(
+                found.released == null
+                    ? m.copyWith(undated: true)
+                    : m.copyWith(released: found.released),
+              );
+              continue;
             } else if (m.type == MediaType.movies) {
               final found = await source?.movieDates(m.source);
               if (found != null && !found.isEmpty) {
@@ -208,7 +227,15 @@ class CreatorCheck {
           }
           kept[f.key] = [
             for (final m in sifted)
-              if (isRecentOrAhead(m.released, today) ||
+              // Without a date the games were sifted above, and TMDB gives
+              // only what is in production.
+              if ((m.released == null &&
+                      const {
+                        MediaType.movies,
+                        MediaType.shows,
+                        MediaType.games,
+                      }.contains(m.type)) ||
+                  isRecentOrAhead(m.released, today) ||
                   isRecentOrAhead(dates[m.source]?.digital, today))
                 FoundRelease(
                   kind: f.kind,

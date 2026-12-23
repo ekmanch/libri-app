@@ -40,7 +40,7 @@ List<Season> carryOverStatus(
   if (seasons.length == 1) return [seasons.single.copyWith(status: status)];
   final out = [
     for (final s in seasons)
-      if (s.isReleasedOn(today)) s.season,
+      if (!s.isAhead(seasons, today)) s.season,
   ];
   if (out.isEmpty) return seasons;
   final latest = out.last;

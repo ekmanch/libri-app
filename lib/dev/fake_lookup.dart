@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../data/lookup/announced.dart';
 import '../data/lookup/episode_info.dart';
 import '../data/lookup/igdb_source.dart';
 import '../data/lookup/lookup_failure.dart';
@@ -59,7 +60,18 @@ class FakeLookupSource extends LookupSource
     this.records = const {},
     this.recordsByExternal = const {},
     this.matchesByTitle = const {},
+    this.announcedBySource = const {},
   });
+
+  /// What [announced] says of a title without a date, by source; null for
+  /// one it does not know.
+  final Map<String, Announced> announcedBySource;
+
+  @override
+  Future<Announced?> announced(String source, {String? platform}) async {
+    await _call('announced:$source');
+    return announcedBySource[source];
+  }
 
   /// What [rawRecord] answers per lookup id, as the id's own provider would;
   /// a [LookupException] is thrown. An id without a row gets no answer.

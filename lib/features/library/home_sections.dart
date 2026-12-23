@@ -3,12 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/lookup/movie_dates.dart';
 import '../../data/lookup/season_parts.dart';
 import '../../data/lookup/series_check.dart';
+import '../../data/models/app_settings.dart';
 import '../../data/models/day.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_status.dart';
 import '../../data/models/media_type.dart';
-import '../../data/models/release_dates.dart';
-import '../../data/models/released.dart';
 import '../../data/models/season.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/cover_image.dart';
@@ -24,8 +23,8 @@ import 'upcoming.dart';
 /// The three sections of the library home on All (Library › Home), each
 /// shown only when it has something, up to [HomeSection.limit] rows each.
 enum HomeSectionKind {
-  /// Entries the owner wants whose release date is still ahead, nearest
-  /// first ([wantsRelease]).
+  /// What the owner wants that is not out, nearest first, what has no date
+  /// last (`ownUpcoming`).
   comingSoon('Coming soon'),
 
   /// Entries In progress, the most recently changed first.
@@ -50,13 +49,14 @@ enum HomeSectionKind {
 class HomeRowData {
   HomeRowData(
     Entry this.entry, {
+    String? id,
     this.kind,
     this.detail,
     this.right = '',
     this.emphasized = false,
     this.action,
     this.actionEmphasized = false,
-  }) : id = entry.id,
+  }) : id = id ?? entry.id,
        title = entry.title,
        type = entry.type;
 
@@ -115,15 +115,15 @@ class HomeSection {
 /// The home's sections for [entries] (seasonal-only ones already left out by
 /// the filter), skipping the empty ones. [changes] says when an entry last
 /// changed on this phone ([RecentChanges]); an entry without a record counts
-/// from the day it was added. [movieDates] (by lookup id) and
-/// [releaseDates] pick the date a movie is listed by (Settings › Movies ›
-/// Release dates).
+/// from the day it was added. [movieDates] (by lookup id) and the Release
+/// dates of [settings] pick the date a movie is listed by; the settings
+/// also hold what is hidden from Coming soon.
 List<HomeSection> homeSections(
   Iterable<Entry> entries, {
   required DateTime today,
   Map<String, DateTime> changes = const {},
   Map<String, MovieDates> movieDates = const {},
-  ReleaseDates releaseDates = ReleaseDates.both,
+  AppSettings settings = AppSettings.defaults,
   List<ComingPart> comingParts = const [],
 }) {
   final list = entries.toList();
@@ -132,7 +132,7 @@ List<HomeSection> homeSections(
       list,
       today,
       movieDates: movieDates,
-      releaseDates: releaseDates,
+      settings: settings,
       comingParts: comingParts,
     ),
     _inProgress(list, changes),
@@ -144,41 +144,13 @@ List<HomeSection> homeSections(
   ];
 }
 
-/// A release still ahead: an entry's own date, or for a show or an anime
-/// series the earliest season not yet out ("Wednesday · Season 3"). For a
-/// movie, the date Settings › Movies › Release dates shows ([shownRelease]
-/// of its [dates] by kind), so under Digital a movie out in cinemas with
-/// its digital date ahead is still coming.
-({Released released, Season? season})? upcomingRelease(
-  Entry entry,
-  DateTime today, {
-  MovieDates? dates,
-  ReleaseDates releaseDates = ReleaseDates.both,
-}) {
-  if (entry.usesSeasons) {
-    Season? next;
-    for (final season in entry.seasons ?? const <Season>[]) {
-      final released = season.released;
-      if (released == null || released.isReleasedOn(today)) continue;
-      if (next == null ||
-          released.availableFrom.isBefore(next.released!.availableFrom)) {
-        next = season;
-      }
-    }
-    return next == null ? null : (released: next.released!, season: next);
-  }
-  final released = shownRelease(entry.released, dates, releaseDates);
-  if (released == null || released.isReleasedOn(today)) return null;
-  return (released: released, season: null);
-}
-
-/// Whether a release still ahead is one the owner asked for, so that the
-/// home lists it in Coming soon (owner's decision, 2026-10-29: the home
-/// shows only what is set Want): [entry] is Want, or [season], its coming
-/// season from [upcomingRelease], was set Want in its season sheet. A show
-/// Done or In progress whose announced season is not set stays out.
-bool wantsRelease(Entry entry, Season? season) =>
-    entry.status == EntryStatus.want || season?.status == EntryStatus.want;
+/// Whether [season] of [entry], still to come, is one the owner asked for:
+/// it is Want, or not set in a show that is (owner's decision, 2026-10-29:
+/// the home shows only what is set Want). A season with a status of its own
+/// goes by that, whatever the show's; a show Done or In progress whose
+/// announced season is not set stays out.
+bool wantsRelease(Entry entry, Season season) =>
+    (season.status ?? entry.status) == EntryStatus.want;
 
 /// The parts the daily series check recorded ([SeriesCheck]) that are worth
 /// listing: of a series still followed (a part of it in [library] Done or
@@ -218,7 +190,7 @@ List<UpcomingPart> upcomingPartsToShow(
           (
             number: part.number,
             title: part.title,
-            year: part.released.year,
+            year: part.released?.year,
             released: part.released,
             source: part.source,
             creator: null,
@@ -235,59 +207,33 @@ List<UpcomingPart> upcomingPartsToShow(
   return shown;
 }
 
+/// The first rows of Library › Coming soon: Library tab, in its order.
 HomeSection _comingSoon(
   List<Entry> entries,
   DateTime today, {
   required Map<String, MovieDates> movieDates,
-  required ReleaseDates releaseDates,
+  required AppSettings settings,
   List<ComingPart> comingParts = const [],
 }) {
-  final rows = <(Released, HomeRowData)>[];
-  // The later parts of seasons still to come, of seasons Want, In
-  // progress or Done ("Season 3, Part 2"; owner's decision, 2026-11-04).
-  for (final item in comingPartItems(entries, comingParts, today: today)) {
-    if (!item.wanted) continue;
-    rows.add((
-      item.released!,
+  final items = wantedUpcoming(
+    ownUpcoming(
+      entries,
+      comingParts: comingParts,
+      settings: settings,
+      movieDates: movieDates,
+      today: today,
+    ),
+  );
+  return HomeSection(HomeSectionKind.comingSoon, [
+    for (final item in items.take(HomeSection.limit))
       HomeRowData(
         item.entry!,
+        id: item.id,
         detail: item.detail,
-        right: comingSoonLabel(item.released!, today: today),
-        emphasized: true,
+        right: item.rightLabel(today),
+        emphasized: item.emphasized,
       ),
-    ));
-  }
-  for (final entry in entries) {
-    final upcoming = upcomingRelease(
-      entry,
-      today,
-      dates: movieDates[entry.source],
-      releaseDates: releaseDates,
-    );
-    if (upcoming == null) continue;
-    final (:released, :season) = upcoming;
-    if (!wantsRelease(entry, season)) continue;
-    rows.add((
-      released,
-      HomeRowData(
-        entry,
-        detail: season != null ? 'Season ${season.season}' : _creator(entry),
-        right: comingSoonLabel(released, today: today),
-        emphasized: true,
-      ),
-    ));
-  }
-  // The order of Library › Coming soon: Library tab (`compareUpcoming`), so
-  // the home is the first rows of that list: by the first day the release
-  // counts as out (within a month the exact dates come before the month
-  // alone), then by title.
-  rows.sort((a, b) {
-    final c = a.$1.availableFrom.compareTo(b.$1.availableFrom);
-    return c != 0 ? c : compareTitles(a.$2.title, b.$2.title);
-  });
-  return HomeSection(HomeSectionKind.comingSoon, [
-    for (final (_, row) in rows.take(HomeSection.limit)) row,
-  ], total: rows.length);
+  ], total: items.length);
 }
 
 HomeSection _inProgress(List<Entry> entries, Map<String, DateTime> changes) {

@@ -5,6 +5,7 @@ import '../models/media_type.dart';
 import '../models/released.dart';
 import '../models/season.dart';
 import '../models/series.dart';
+import 'announced.dart';
 
 /// One candidate from a title lookup (Add / edit entry › New entry: pick a
 /// match), or the match a cover was resolved from. Filled by the sources in
@@ -44,6 +45,7 @@ class LookupMatch {
     this.editionYear,
     this.searchedPlatform,
     this.creditRole,
+    this.stage,
   });
 
   final MediaType type;
@@ -171,13 +173,20 @@ class LookupMatch {
   /// creator, and from every lookup but the creator check's.
   final String? creditRole;
 
+  /// For a game: how far along it is, as the lookup says; null when it does
+  /// not. Never stored.
+  final Stage? stage;
+
   /// The provider part of a lookup id: "tmdb" for "tmdb:movie:603".
   static String providerOf(String source) =>
       source.substring(0, source.indexOf(':').clamp(0, source.length));
 
+  /// [undated] takes the date away: a game with none for the platform the
+  /// owner plays on.
   LookupMatch copyWith({
     String? title,
     Released? released,
+    bool undated = false,
     bool? releasedFromEbook,
     String? creator,
     String? description,
@@ -209,7 +218,7 @@ class LookupMatch {
     type: type,
     title: title ?? this.title,
     source: source,
-    released: released ?? this.released,
+    released: undated ? null : released ?? this.released,
     releasedFromEbook: releasedFromEbook ?? this.releasedFromEbook,
     creator: creator ?? this.creator,
     description: description ?? this.description,
@@ -237,6 +246,7 @@ class LookupMatch {
     editionYear: editionYear ?? this.editionYear,
     searchedPlatform: searchedPlatform ?? this.searchedPlatform,
     creditRole: creditRole ?? this.creditRole,
+    stage: stage,
   );
 
   @override

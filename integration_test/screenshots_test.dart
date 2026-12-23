@@ -89,6 +89,7 @@ import 'package:library_app/widgets/search_field.dart';
 import 'package:library_app/widgets/underline_tabs.dart';
 import 'package:library_app/widgets/entry_row.dart';
 import 'package:library_app/features/entry/tag_picker_sheet.dart';
+import 'package:library_app/features/library/upcoming.dart';
 import 'package:library_app/widgets/tag_group.dart';
 import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/tag_category.dart';
@@ -4959,7 +4960,7 @@ void main() {
       entries: [
         for (final e in fixture.entries)
           if (e.status != EntryStatus.inProgress &&
-              upcomingRelease(e, homeDay) == null)
+              !ownUpcoming([e], today: homeDay).any((i) => i.wanted))
             e.copyWith(added: DateTime(2025, 1, 1)),
       ],
     );

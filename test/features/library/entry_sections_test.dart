@@ -23,9 +23,9 @@ void main() {
       '2020s',
       '1990s',
       'Older',
-      'Not released yet',
+      'No date',
     ]);
-    expect(sections.map((s) => s.railLabel), ['20s', '90s', 'Older', 'TBA']);
+    expect(sections.map((s) => s.railLabel), ['20s', '90s', 'Older', 'None']);
     expect(sections[1].entries.map((e) => e.title), ['a', 'e']);
     expect(sections[0].bubbleLabel, '2020s');
 
@@ -33,12 +33,7 @@ void main() {
       sortEntries(entries, LibrarySort.yearOldest),
       LibrarySort.yearOldest,
     );
-    expect(oldest.map((s) => s.label), [
-      'Older',
-      '1990s',
-      '2020s',
-      'Not released yet',
-    ]);
+    expect(oldest.map((s) => s.label), ['Older', '1990s', '2020s', 'No date']);
   });
 
   test('newest added groups by month this year, then by year', () {

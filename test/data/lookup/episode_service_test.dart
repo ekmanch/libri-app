@@ -145,7 +145,10 @@ void main() {
       ], now);
       final b = build(splitStore: splitStore);
       final inArcs = _show.copyWith(
-        seasons: const [Season(season: 1), Season(season: 2)],
+        seasons: const [
+          Season(season: 1, status: EntryStatus.done),
+          Season(season: 2, status: EntryStatus.done),
+        ],
       );
       await b.service.preload(inArcs, [2]);
       expect(b.fake.calls, ['episodes:$_source:2:tmdb:group:arcs']);

@@ -288,7 +288,7 @@ abstract class SeasonSplit with _$SeasonSplit {
   bool fits(List<Season> seasons, DateTime today) {
     final byNumber = {for (final s in this.seasons) s.season: s};
     for (final s in seasons) {
-      if (s.isManual || !s.isReleasedOn(today)) continue;
+      if (s.isManual || s.isAhead(seasons, today)) continue;
       final span = byNumber[s.season];
       if (span == null) return false;
       if (!agree(s.released, span.released)) return false;
@@ -319,10 +319,13 @@ abstract class SeasonSplit with _$SeasonSplit {
     );
   }
 
-  /// How many seasons this split has beyond [seasons]' highest.
+  /// How many dated seasons this split has beyond [seasons]' highest: one
+  /// only announced says nothing about which split they are in.
   int beyond(List<Season> seasons) {
     final highest = seasons.isEmpty ? 0 : seasons.last.season;
-    return this.seasons.where((s) => s.season > highest).length;
+    return this.seasons
+        .where((s) => s.season > highest && s.released != null)
+        .length;
   }
 
   /// Of [splits], the one an entry's [seasons] are in, told by their shape
@@ -387,9 +390,12 @@ abstract class SeasonSplit with _$SeasonSplit {
     DateTime today,
     bool markNew,
   ) {
+    // Only the statuses count: marked manual, a season without its date does
+    // not read as announced.
     final withStatus = [
       for (final s in overlapped)
-        if (s.status != null) Season(season: s.season, status: s.status),
+        if (s.status != null)
+          Season(season: s.season, status: s.status, manual: true),
     ];
     final EntryStatus? status = withStatus.isEmpty
         ? null

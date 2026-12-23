@@ -289,7 +289,7 @@ class SeasonRow extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
     final today = DateTime.now();
-    final isNew = season.isNewOn(today);
+    final isNew = season.isNewOn(show.seasons ?? const [], today);
     final date = seasonDateLabel(season, today);
     // "Hunter Exam" in a split by story arc, else "Season 3".
     final name = SeasonSplitService.seasonName(

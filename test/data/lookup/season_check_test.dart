@@ -123,13 +123,15 @@ void main() {
     },
   );
 
-  test('adds dated seasons above the highest as New, announced too', () async {
+  test('adds seasons above the highest as New, announced too', () async {
     setUpCheck();
     final watching = show('want', EntryStatus.done, seasons: two);
     final result = await check.run(library([watching]), now);
     final added = result.operations.single as AddSeasons;
     expect(added.seasons, const [
       Season(season: 3, released: Released(2027), fresh: true),
+      // Announced without a date.
+      Season(season: 4, fresh: true),
     ]);
     final after = added.apply(library([watching])).entries.single;
     // Not out yet: no badge, and the show stays Done.
@@ -154,14 +156,17 @@ void main() {
         'splits:tmdb:tv:watching',
       ]);
       final added = result.operations.single as AddSeasons;
-      expect([for (final s in added.seasons) s.fresh], [null, null, null]);
+      expect(
+        [for (final s in added.seasons) s.fresh],
+        [null, null, null, null],
+      );
       final after = added.apply(library([old])).entries.single;
       expect(after.released, isNull);
       // In progress goes to the latest season out, the earlier ones are
       // Done.
       expect(
         [for (final s in after.seasons!) s.status],
-        [EntryStatus.done, EntryStatus.inProgress, null],
+        [EntryStatus.done, EntryStatus.inProgress, null, null],
       );
       expect(after.status, EntryStatus.inProgress);
     },
@@ -591,6 +596,7 @@ void main() {
         expect(after.seasons!.map((s) => s.status), [
           EntryStatus.done,
           EntryStatus.done,
+          null,
           null,
         ]);
         expect(after.status, EntryStatus.done);

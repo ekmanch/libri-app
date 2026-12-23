@@ -28,6 +28,7 @@ import 'package:library_app/features/library/library_search.dart';
 import 'package:library_app/features/library/search_results.dart';
 import 'package:library_app/widgets/search_field.dart';
 import 'package:library_app/features/library/tag_list_screen.dart';
+import 'package:library_app/features/library/upcoming.dart';
 import 'package:library_app/data/models/tag_category.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/settings/entry_view.dart';
@@ -374,7 +375,7 @@ void main() {
       entries: [
         for (final e in fixture.entries)
           if (e.status != EntryStatus.inProgress &&
-              upcomingRelease(e, homeDay) == null)
+              !ownUpcoming([e], today: homeDay).any((i) => i.wanted))
             e.copyWith(added: DateTime(2025, 1, 1)),
       ],
     );

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/images/artwork_resolver.dart';
+import 'package:library_app/data/lookup/announced.dart';
 import 'package:library_app/data/lookup/check_day_store.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_service.dart';
@@ -323,6 +324,128 @@ void main() {
       'editions:openlibrary:OL45W:en',
       'editions:openlibrary:OL46W:en',
     ]);
+  });
+
+  test('without a date the next part is recorded, though only rumored, and '
+      'kept while the series is not asked about', () async {
+    final SeriesParts parts = (
+      name: 'The Lord of the Rings',
+      parts: [
+        ...lotr.parts.take(2),
+        listed(3, 'Canceled', source: 'tmdb:movie:3'),
+        listed(4, 'Rumored', source: 'tmdb:movie:4'),
+        listed(5, 'Rumored too', source: 'tmdb:movie:5'),
+        // No lookup id: nothing says it is on its way.
+        listed(6, 'Untitled'),
+      ],
+    );
+    setUpCheck();
+    fake = FakeLookupSource(
+      seriesBySource: {'tmdb:movie:120': parts},
+      announcedBySource: const {
+        'tmdb:movie:3': Announced(stage: Stage.canceled),
+        'tmdb:movie:4': Announced(stage: Stage.planned),
+        'tmdb:movie:5': Announced(stage: Stage.planned),
+      },
+    );
+    final lookups = LookupService([fake]);
+    check = SeriesCheck(
+      series: SeriesService(
+        lookups: lookups,
+        resolver: ArtworkResolver(lookups: lookups),
+        store: series,
+      ),
+      store: days,
+      upcoming: upcoming,
+    );
+    final watched = towers.copyWith(status: EntryStatus.done);
+    final library = Library(entries: [fellowship, watched]);
+    await check.run(library, now);
+    final recorded = await upcoming.read();
+    expect(recorded.single.title, 'Rumored');
+    expect(recorded.single.released, isNull);
+    expect(UpcomingPart.fromJson(recorded.single.toJson()), recorded.single);
+    // Another day, another series' turn: nothing is asked, the part stays.
+    fake.calls.clear();
+    await check.run(
+      library,
+      now.add(const Duration(days: 1)),
+      include: (_, _) => false,
+    );
+    expect(fake.calls, isEmpty);
+    expect(await upcoming.read(), recorded);
+    // A part wanted and still to come is the next one: no rumors then.
+    await check.run(
+      Library(
+        entries: [
+          fellowship,
+          towers.copyWith(released: const Released(2027)),
+        ],
+      ),
+      now.add(const Duration(days: 9)),
+    );
+    expect(await upcoming.read(), isEmpty);
+  });
+
+  test('a game goes by the default platform: no date there yet, out there, '
+      'canceled', () async {
+    final first = part(
+      'games/one',
+      'Quest',
+      1,
+      type: MediaType.games,
+      source: 'igdb:1',
+    );
+    setUpCheck();
+    fake = FakeLookupSource(
+      seriesBySource: {
+        'igdb:1': (
+          name: 'Quest',
+          parts: [
+            listed(
+              2,
+              'Port to come',
+              released: const Released(2026, 9, 1),
+              source: 'igdb:2',
+            ),
+            listed(
+              3,
+              'Out here',
+              released: const Released(2026, 9, 1),
+              source: 'igdb:3',
+            ),
+            listed(
+              4,
+              'Canceled',
+              released: const Released(2027),
+              source: 'igdb:4',
+            ),
+          ],
+        ),
+      },
+      announcedBySource: const {
+        'igdb:2': Announced(stage: Stage.production),
+        'igdb:3': Announced(
+          stage: Stage.released,
+          released: Released(2026, 10, 1),
+        ),
+        'igdb:4': Announced(stage: Stage.canceled, released: Released(2027)),
+      },
+    );
+    final lookups = LookupService([fake]);
+    check = SeriesCheck(
+      series: SeriesService(
+        lookups: lookups,
+        resolver: ArtworkResolver(lookups: lookups),
+        store: series,
+      ),
+      store: days,
+      upcoming: upcoming,
+    );
+    await check.run(Library(entries: [first]), now, platform: 'PC');
+    final recorded = await upcoming.read();
+    expect(recorded.single.title, 'Port to come');
+    expect(recorded.single.released, isNull);
   });
 
   test('a part that came out, or has no date, is not recorded', () async {

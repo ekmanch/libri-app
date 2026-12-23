@@ -13,12 +13,13 @@ import 'type_kicker.dart';
 
 /// The years a show ran, from its first season out to its last one out:
 /// "2025–2026", or "2025" when they are the same. Null when no season is
-/// out yet.
+/// out yet, or none that is has a date.
 String? showYears(Entry entry, {DateTime? today}) {
   final day = today ?? DateTime.now();
+  final seasons = entry.seasons ?? const <Season>[];
   final years = [
-    for (final s in entry.seasons ?? const <Season>[])
-      if (s.isReleasedOn(day)) ?s.released?.year,
+    for (final s in seasons)
+      if (s.isOut(seasons, day)) ?s.released?.year,
   ];
   if (years.isEmpty) return null;
   final first = years.first, last = years.last;
@@ -28,13 +29,23 @@ String? showYears(Entry entry, {DateTime? today}) {
 /// What stands in the year's place for a title that is not out.
 const notReleasedYet = 'Not released yet';
 
+/// Whether the first season of the show [entry] is still to come. Seasons
+/// without a date say nothing on their own, unless a lookup announced them.
+bool _isStillToCome(Entry entry, DateTime? today) {
+  final day = today ?? DateTime.now();
+  final seasons = entry.seasons ?? const <Season>[];
+  return seasons.any((s) => s.isAhead(seasons, day)) &&
+      !seasons.any((s) => s.isOut(seasons, day));
+}
+
 /// The second line under a cover in the grid (the Library "Grid cells"
 /// note): the year; for a show or an anime with seasons the years it ran
 /// ("2011–2019", one year when they are the same), without the season
 /// count, which would wrap there. "Not released yet" as in [entrySubtitle].
 String gridYears(Entry entry, {DateTime? today}) {
   if (entry.seasons?.isNotEmpty ?? false) {
-    return showYears(entry, today: today) ?? notReleasedYet;
+    return showYears(entry, today: today) ??
+        (_isStillToCome(entry, today) ? notReleasedYet : '');
   }
   final released = entry.released;
   if (released != null && !released.isReleasedOn(today ?? DateTime.now())) {
@@ -53,12 +64,12 @@ String? seasonCountLabel(Entry entry) {
 /// and the year; for a song its album and the year; for a show or an anime
 /// with seasons the years it ran, and the count when there is more than
 /// one ("2025–2026 · 2 seasons"). "Not released yet" when the release date
-/// is still ahead, or no season is out or dated.
+/// is still ahead, or no season is out and one is to come.
 String entrySubtitle(Entry entry, {DateTime? today}) {
   if (entry.seasons?.isNotEmpty ?? false) {
     final years = showYears(entry, today: today);
-    if (years == null) return notReleasedYet;
-    return [years, ?seasonCountLabel(entry)].join(' · ');
+    if (years == null && _isStillToCome(entry, today)) return notReleasedYet;
+    return [?years, ?seasonCountLabel(entry)].join(' · ');
   }
   final released = entry.released;
   if (released != null && !released.isReleasedOn(today ?? DateTime.now())) {

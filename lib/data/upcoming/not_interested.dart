@@ -47,7 +47,7 @@ List<String> staleNotInterested(
       final season = show?.seasons
           ?.where((s) => s.season == number)
           .firstOrNull;
-      if (show == null || season == null || season.isReleasedOn(day)) {
+      if (show == null || season == null || season.isOut(show.seasons!, day)) {
         stale.add(key);
       }
       continue;

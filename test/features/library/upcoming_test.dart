@@ -448,12 +448,12 @@ void main() {
         rows(show, settings: const AppSettings(notInterested: {'frieren#new'})),
         isEmpty,
       );
-      // A show never started: listed under Discover.
+      // A show never started but set Want: its new episodes are too.
       final unset = show.copyWith(
         status: EntryStatus.want,
         seasons: [for (final s in show.seasons!) s.copyWith(status: null)],
       );
-      expect(rows(unset).single.wanted, isFalse);
+      expect(rows(unset).single.wanted, isTrue);
       // A season of the show's own coming on that date (the split got
       // one since, or an older build wrote one): that row alone.
       final placed = show.copyWith(
@@ -699,7 +699,13 @@ void main() {
       expect(
         [for (final item in list) item.title],
         // A book dated to this year counts as coming until the year is out.
-        ['Out tomorrow', 'A book of this year', 'The Hunt for Gollum'],
+        // What the checks recorded without a date is announced, and last.
+        [
+          'Out tomorrow',
+          'A book of this year',
+          'The Hunt for Gollum',
+          'No date',
+        ],
       );
     });
 

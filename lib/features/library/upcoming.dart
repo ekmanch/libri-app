@@ -25,11 +25,11 @@ import 'library_sort.dart';
 /// Where an upcoming row comes from.
 enum UpcomingKind {
   /// An entry of the library with a release date still ahead, or one set
-  /// Want with no date at all ("Date not set").
+  /// Want that nothing says is out ("Date not set").
   entry,
 
-  /// The coming season of a show or anime series in the library, or a
-  /// later part of one of its seasons ("Season 3, Part 2").
+  /// A coming season of a show or anime series in the library, or a later
+  /// part of one of its seasons ("Season 3, Part 2").
   season,
 
   /// A part of a followed series that is not in the library, as the daily
@@ -66,7 +66,8 @@ class UpcomingItem {
     this.dates,
   });
 
-  /// An entry with a release ahead, or set Want with no date; a movie
+  /// An entry with a release ahead, or set Want and not known to be out; a
+  /// movie
   /// listed by the date Settings › Movies › Release dates picks from its
   /// [dates] by kind ([shownRelease]).
   factory UpcomingItem.entry(
@@ -89,7 +90,8 @@ class UpcomingItem {
     entry: entry,
   );
 
-  /// The coming [season] of [show] (a show or an anime series).
+  /// A coming [season] of [show] (a show or an anime series), announced
+  /// with a date or without.
   factory UpcomingItem.season(Entry show, Season season, {DateTime? today}) =>
       UpcomingItem._(
         kind: UpcomingKind.season,
@@ -136,7 +138,7 @@ class UpcomingItem {
   /// has no season for ([ComingPart.newEpisodes]; owner's decision,
   /// 2026-12-05): "New episodes" with their date, never a season numbered
   /// as a source numbers it. Wanted when a season of the show is Want, In
-  /// progress or Done ([wantsNewEpisodes]).
+  /// progress or Done, or the show is Want ([wantsNewEpisodes]).
   factory UpcomingItem.newEpisodes(
     Entry show,
     ComingPart part, {
@@ -235,14 +237,20 @@ class UpcomingItem {
   final UpcomingKind kind;
 
   /// Tells the row apart, and is the key Not interested hides an entry, a
-  /// season or a found release by (`AppSettings.notInterested`); a part is
-  /// hidden through its series' Choose what to show instead.
+  /// season or a found release by (`AppSettings.notInterested`); a part of a
+  /// series is hidden by its [source] ([hiddenBy]).
   final String id;
+
+  /// The key Not interested writes for this row; null for a part of a
+  /// series without a lookup id, which is hidden through its series' Choose
+  /// what to show.
+  String? get hiddenBy => kind == UpcomingKind.part ? source : id;
 
   final MediaType type;
   final String title;
 
-  /// Null for a Want entry without a date ("Date not set").
+  /// Null for a title announced, or set Want, without a date ("Date not
+  /// set").
   final Released? released;
 
   /// After the type: the creator, "Season 3", or the series name.
@@ -321,25 +329,23 @@ bool wantsPart(Season season) => switch (season.status) {
 };
 
 /// The same for a part of [season] of [show]: a season not set counts too
-/// while the show itself is not dropped and another season of it is
-/// wanted. A re-split brings a season the old split had no episodes for
+/// while the show wants its new episodes ([wantsNewEpisodes]). A re-split brings a season the old split had no episodes for
 /// in without a status, and the check adds seasons without one: the part
 /// is new episodes of something watched all the same (One Punch Man's
 /// season 3 after "Split into", 2026-12-06; the desktop's
 /// `wants_part_of`). What decides a part's row in Coming soon and on the
 /// home.
 bool wantsPartOf(Entry show, Season season) =>
-    wantsPart(season) ||
-    (season.status == null &&
-        show.status != EntryStatus.dnf &&
-        (show.seasons ?? const []).any(wantsPart));
+    wantsPart(season) || (season.status == null && wantsNewEpisodes(show));
 
 /// Whether new episodes of [show] with no place in its split are ones the
-/// owner asked for: the show is not dropped and one of its seasons is
-/// Want, In progress or Done, as a part's season must be ([wantsPart]). A
-/// show with no season set (never started) has them under Discover.
+/// owner asked for: the show is Want, or it is not dropped and one of its
+/// seasons is Want, In progress or Done, as a part's season must be
+/// ([wantsPart]).
 bool wantsNewEpisodes(Entry show) =>
-    show.status != EntryStatus.dnf && (show.seasons ?? const []).any(wantsPart);
+    show.status == EntryStatus.want ||
+    (show.status != EntryStatus.dnf &&
+        (show.seasons ?? const []).any(wantsPart));
 
 /// The rows of the coming parts of seasons ([ComingPart], as the season
 /// check recorded them) among [entries]: each part whose show and season
@@ -360,7 +366,8 @@ List<UpcomingItem> comingPartItems(
     if (part.isUnplaced) {
       final placed = seasons.any(
         (s) =>
-            !s.isReleasedOn(today) &&
+            s.released != null &&
+            !s.released!.isReleasedOn(today) &&
             SeasonCheck.sameRelease(part.released, s.released),
       );
       if (!placed) {
@@ -385,18 +392,108 @@ class UpcomingGroup {
   final List<UpcomingItem> items;
 }
 
+/// What the library itself has on its way (DESIGN.md section 8; owner's
+/// decision, 2026-12-23, the same in the desktop app, whose `upcoming` and
+/// `discover` run the same `coming_titles.json`), in the order of
+/// [compareUpcoming]. [entries] have the seasonal-only ones left out.
+///
+/// Wanted, for the home and the Library tab, is everything set Want that is
+/// not out: every season still to come, dated or only announced, that is
+/// Want, or not set in a show that is; the later parts of seasons
+/// ([comingParts], [wantsPartOf]); any other entry until its release; and,
+/// without a date, what nothing says is out ([Standing]).
+///
+/// The rest is for Discover: the seasons to come without a status of a
+/// show followed and not dropped, and an entry of another status than Want
+/// whose release is ahead. What was dropped is in neither. The keys of
+/// [AppSettings.notInterested] hide Discover's rows and parts of seasons,
+/// never what is set Want.
+List<UpcomingItem> ownUpcoming(
+  Iterable<Entry> entries, {
+  List<ComingPart> comingParts = const [],
+  AppSettings settings = AppSettings.defaults,
+  Map<String, MovieDates> movieDates = const {},
+  required DateTime today,
+}) {
+  final list = entries.toList();
+  final hidden = settings.notInterested;
+  return [
+    for (final entry in list)
+      ..._entryUpcoming(
+        entry,
+        today,
+        dates: movieDates[entry.source],
+        settings: settings,
+      ).where((item) => item.wanted || !hidden.contains(item.id)),
+    for (final item in comingPartItems(list, comingParts, today: today))
+      if (item.wanted && !hidden.contains(item.id)) item,
+  ]..sort(compareUpcoming);
+}
+
+/// What of [entry] is on its way: a row for each season of a show or an
+/// anime series, else one for the entry itself.
+Iterable<UpcomingItem> _entryUpcoming(
+  Entry entry,
+  DateTime today, {
+  required MovieDates? dates,
+  required AppSettings settings,
+}) sync* {
+  final wanted = entry.status == EntryStatus.want;
+  UpcomingItem row() => UpcomingItem.entry(
+    entry,
+    dates: dates,
+    releaseDates: settings.releaseDates,
+  );
+  if (entry.usesSeasons) {
+    final seasons = entry.settledSeasons;
+    final followed = settings.isFollowed(
+      FollowKind.shows,
+      entry.id,
+      defaultOn: FollowKind.shows.defaultOn,
+    );
+    var any = false;
+    for (final season in seasons) {
+      final standing = season.standing(seasons, today);
+      final asked = wantsRelease(entry, season);
+      final listed = switch (standing) {
+        Standing.out => false,
+        Standing.ahead =>
+          asked ||
+              (season.status == null &&
+                  entry.status != EntryStatus.dnf &&
+                  followed),
+        // Typed in without a date: only when it is set Want itself.
+        Standing.unknown => season.status == EntryStatus.want,
+      };
+      any = any || standing == Standing.out || listed;
+      if (listed) yield UpcomingItem.season(entry, season, today: today);
+    }
+    if (any || !wanted) return;
+    yield row();
+    return;
+  }
+  if (wanted) {
+    final released = shownRelease(entry.released, dates, settings.releaseDates);
+    if (entry.standingBy(released, today) != Standing.out) yield row();
+  } else if (entry.status != EntryStatus.dnf && !entry.isReleasedOn(today)) {
+    // By its first release: a movie seen in the cinema is not on its way
+    // for its digital date.
+    yield row();
+  }
+}
+
 /// Everything coming for [entries] (seasonal-only ones already left out),
-/// nearest first: every entry with a release ahead, the coming season of
-/// every show and anime series, the later parts of their seasons the
-/// season check recorded ([comingParts]), every Want entry without a
-/// date, the parts of followed series the series check recorded ([parts],
-/// sifted by [upcomingPartsToShow]), and the [releases] of followed creators the
+/// nearest first: what the library has ([ownUpcoming], with [comingParts]),
+/// the parts of followed series the series check recorded ([parts], sifted
+/// by [upcomingPartsToShow]), and the [releases] of followed creators the
 /// creator check recorded that are not in the library, each only while its
-/// date is still ahead, as for an entry. Rows the owner
-/// marked Not interested are left out ([AppSettings.notInterested]; a part
-/// through its series in [prefs]). Movies are listed by the date
-/// [settings]' Release dates picks from their [movieDates] (by lookup id).
-/// The Library tab is [wantedUpcoming] of this, Discover the rest.
+/// date is still ahead; one recorded without a date was found to be
+/// announced (`Announced`) and stands last. Rows the owner marked Not
+/// interested are left out ([AppSettings.notInterested]; a part through its
+/// series in [prefs] too). Movies are listed by the date [settings]'
+/// Release dates picks from their [movieDates] (by lookup id). The Library
+/// tab is [wantedUpcoming] of this, Discover the rest, which is empty with
+/// "Check for new releases" off.
 List<UpcomingItem> upcomingItems(
   Iterable<Entry> entries, {
   required List<UpcomingPart> parts,
@@ -408,32 +505,16 @@ List<UpcomingItem> upcomingItems(
   required DateTime today,
 }) {
   final list = entries.toList();
+  final own = ownUpcoming(
+    list,
+    comingParts: comingParts,
+    settings: settings,
+    movieDates: movieDates,
+    today: today,
+  );
+  if (!settings.upcomingEnabled) return wantedUpcoming(own);
   final items = <UpcomingItem>[];
   final releaseDates = settings.releaseDates;
-  for (final entry in list) {
-    final dates = movieDates[entry.source];
-    final upcoming = upcomingRelease(
-      entry,
-      today,
-      dates: dates,
-      releaseDates: releaseDates,
-    );
-    if (upcoming != null) {
-      items.add(switch (upcoming.season) {
-        final season? => UpcomingItem.season(entry, season, today: today),
-        null => UpcomingItem.entry(
-          entry,
-          dates: dates,
-          releaseDates: releaseDates,
-        ),
-      });
-    } else if (!entry.usesSeasons &&
-        entry.released == null &&
-        entry.status == EntryStatus.want) {
-      items.add(UpcomingItem.entry(entry));
-    }
-  }
-  items.addAll(comingPartItems(list, comingParts, today: today));
   // A release that is a recorded part of a followed series is that part's
   // row (or nothing, when the owner hid the part); one that is an entry of
   // the library, or another release already listed, is left out.
@@ -509,18 +590,21 @@ List<UpcomingItem> upcomingItems(
       items.add(item);
     }
   }
-  items.removeWhere((item) => settings.notInterested.contains(item.id));
-  items.sort(compareUpcoming);
+  items.removeWhere((item) => settings.notInterested.contains(item.hiddenBy));
+  items
+    ..addAll(own)
+    ..sort(compareUpcoming);
   return items;
 }
 
 /// Whether a part or a found release is still ahead on [today] by the
-/// release rule, as an entry must be ([upcomingRelease]). The checks keep
+/// release rule, or announced without a date, which the checks record only
+/// for what is. The checks keep
 /// what came out in the last thirty days ([isRecentOrAhead]), so that it is
 /// still matched to the library and to other paths, but Coming soon lists
 /// only what is still to come (owner's decision, 2026-10-31).
 bool _isAhead(Released? released, DateTime today) =>
-    released != null && !released.isReleasedOn(today);
+    released == null || !released.isReleasedOn(today);
 
 /// Whether [item] is a show named after a followed series that premiered
 /// within the last thirty days (owner's decision, 2026-11-29): the one row

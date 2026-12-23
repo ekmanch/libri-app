@@ -374,7 +374,12 @@ void main() {
         ], today),
         isTrue,
       );
-      expect(three.fits([const Season(season: 7)], today), isFalse);
+      // Nor is one only announced; one that was started is out.
+      expect(three.fits([const Season(season: 7)], today), isTrue);
+      expect(
+        three.fits([const Season(season: 7, status: EntryStatus.done)], today),
+        isFalse,
+      );
     });
   });
 

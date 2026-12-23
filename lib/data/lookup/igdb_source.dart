@@ -7,6 +7,7 @@ import '../models/platform_names.dart';
 import '../models/released.dart';
 import '../models/series.dart';
 import '../storage/json_file.dart';
+import 'announced.dart';
 import 'http_lookup_source.dart';
 import 'igdb_token_store.dart';
 import 'lookup_failure.dart';
@@ -61,11 +62,20 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
   static const coverSize = 't_cover_big';
 
   static const _fields =
-      'name,first_release_date,summary,cover.image_id,platforms.name,'
-      'involved_companies.company.name,involved_companies.developer,'
+      'name,first_release_date,game_status,summary,cover.image_id,'
+      'platforms.name,involved_companies.company.name,involved_companies.developer,'
       'genres.name,language_supports.language.locale,'
       'language_supports.language_support_type,release_dates.platform,'
-      'release_dates.date,release_dates.date_format';
+      'release_dates.date,release_dates.date_format,release_dates.status';
+
+  /// IGDB's release statuses that are not the full release (alpha, beta,
+  /// early access, offline, cancelled, advanced access), and of those the
+  /// ones that put nothing in anyone's hands.
+  static const _notFull = {1, 2, 3, 4, 5, 34};
+  static const _noRelease = {4, 5};
+
+  /// IGDB's date format of a release announced without a date ("TBD").
+  static const _toBeDecided = 7;
 
   /// [_fields] and what ranks a search hit: its platforms' types, how many
   /// ratings it has and the game it is a port of.
@@ -228,7 +238,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
   static String _platform(String name) =>
       name.replaceAll(RegExp(r'\s*\([^)]*\)'), '').trim();
 
-  LookupMatch? _match(Map<String, Object?> game) {
+  static LookupMatch? matchOf(Map<String, Object?> game) {
     final id = game['id'];
     final name = stringAt(game, 'name');
     if (id is! num || name == null) return null;
@@ -259,6 +269,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
       tags: [for (final g in objectsAt(game, 'genres')) ?stringAt(g, 'name')],
       language: _language(game),
       coverUrl: imageId == null ? null : coverUrlFor(imageId),
+      stage: stageOf(game),
     );
   }
 
@@ -290,7 +301,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
         ...searched,
         ...named.skip(half),
       ])
-        if (seen.add(game['id'])) ?_match(game),
+        if (seen.add(game['id'])) ?matchOf(game),
     ].take(limit).toList();
   }
 
@@ -363,7 +374,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
     );
     return [
       for (final game in games)
-        if (_match(game) case final match?)
+        if (matchOf(game) case final match?)
           match.copyWith(released: _releasedOn(game, platform.id)),
     ];
   }
@@ -371,18 +382,26 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
   /// The game's first release on the platform [platformId], as precise as
   /// IGDB has it (a year-only date sits on December 31, so its format
   /// says what is known); null when it lists none there. With no platform
-  /// given, its first release anywhere.
+  /// given, its first release anywhere. The full release counts, so Hades
+  /// is 2020 and not its early access of 2018; a game with early access
+  /// alone is dated by that (the desktop's rule).
   static Released? _releasedOn(Map<String, Object?> game, int? platformId) {
-    Map<String, Object?>? first;
-    for (final r in objectsAt(game, 'release_dates')) {
-      if ((platformId != null && r['platform'] != platformId) ||
-          r['date'] is! num) {
-        continue;
+    Map<String, Object?>? firstWithout(Set<int> leftOut) {
+      Map<String, Object?>? first;
+      for (final r in objectsAt(game, 'release_dates')) {
+        if ((platformId != null && r['platform'] != platformId) ||
+            r['date'] is! num ||
+            leftOut.contains(r['status'])) {
+          continue;
+        }
+        if (first == null || (r['date']! as num) < (first['date']! as num)) {
+          first = r;
+        }
       }
-      if (first == null || (r['date']! as num) < (first['date']! as num)) {
-        first = r;
-      }
+      return first;
     }
+
+    final first = firstWithout(_notFull) ?? firstWithout(_noRelease);
     if (first == null) return null;
     final date = DateTime.fromMillisecondsSinceEpoch(
       (first['date']! as num).toInt() * 1000,
@@ -393,6 +412,42 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
       1 => Released(date.year, date.month),
       _ => Released(date.year),
     };
+  }
+
+  /// How far along a game is: IGDB's own status, which few games have before
+  /// they are out; without one a game with a release to come, dated or "to
+  /// be decided", is on its way, and one with none is only a record.
+  static Stage stageOf(Map<String, Object?> game) {
+    switch (game['game_status']) {
+      // Offline, cancelled and delisted.
+      case 5 || 6 || 8:
+        return Stage.canceled;
+      // Rumored.
+      case 7:
+        return Stage.planned;
+      case 0:
+        return Stage.released;
+      // Alpha, beta and early access, without a date.
+      case num _:
+        return Stage.production;
+    }
+    final coming = objectsAt(game, 'release_dates').any(
+      (r) =>
+          !_noRelease.contains(r['status']) &&
+          (r['date'] is num || r['date_format'] == _toBeDecided),
+    );
+    return coming || game['first_release_date'] is num
+        ? Stage.production
+        : Stage.planned;
+  }
+
+  @override
+  Future<Announced?> announced(String source, {String? platform}) async {
+    final games = await _games(
+      'fields $_fields; where id = ${_parse(source)}; limit 1;',
+    );
+    final match = games.isEmpty ? null : matchOf(games.first);
+    return match == null ? null : Announced.ofGame(match, platform);
   }
 
   /// The game's platforms by spelled-out name, each with its first release
@@ -438,7 +493,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
   }) async {
     final games = await _games(
       'fields first_release_date,platforms.name,release_dates.platform,'
-      'release_dates.date,release_dates.date_format; '
+      'release_dates.date,release_dates.date_format,release_dates.status; '
       'where id = ${_parse(source)}; limit 1;',
     );
     final game = games.firstOrNull;
@@ -805,8 +860,10 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
     return (providerId: 'igdb:company:${id.toInt()}', inactive: null);
   }
 
-  /// The games the company is involved in that came out from thirty days
-  /// ago on, soonest first; packs and updates left out.
+  /// The games the company is involved in with a release on any platform
+  /// from thirty days ago on (a port still to come counts), and those with
+  /// one to be decided that are not out anywhere, or have been for a year at
+  /// most; the newest first, packs and updates left out.
   @override
   Future<List<LookupMatch>> creatorReleases(
     String providerId,
@@ -820,15 +877,18 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
         message: 'not an IGDB company id: $providerId',
       );
     }
-    final from =
-        today.subtract(const Duration(days: 30)).millisecondsSinceEpoch ~/ 1000;
+    int daysAgo(int days) =>
+        today.subtract(Duration(days: days)).millisecondsSinceEpoch ~/ 1000;
     final games = await _games(
       'fields $_searchFields; '
       'where involved_companies.company = ${parts[2]} & '
-      'first_release_date >= $from & version_parent = null & '
-      'game_type != (13, 14); '
-      'sort first_release_date asc; limit 50;',
+      '(release_dates.date >= ${daysAgo(30)} | '
+      '(release_dates.date_format = $_toBeDecided & '
+      '(first_release_date = null | '
+      'first_release_date >= ${daysAgo(365)}))) & '
+      'version_parent = null & game_type != (13, 14); '
+      'sort first_release_date desc; limit 50;',
     );
-    return [for (final game in games) ?_match(game)];
+    return [for (final game in games) ?matchOf(game)];
   }
 }

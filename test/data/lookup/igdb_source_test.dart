@@ -109,12 +109,12 @@ void main() {
     expect(games.headers['Client-ID'], 'cid');
     expect(games.headers['Authorization'], 'Bearer tok1');
     const fields =
-        'fields name,first_release_date,summary,'
+        'fields name,first_release_date,game_status,summary,'
         'cover.image_id,platforms.name,involved_companies.company.name,'
         'involved_companies.developer,genres.name,'
         'language_supports.language.locale,language_supports.language_support_type,'
         'release_dates.platform,release_dates.date,release_dates.date_format,'
-        'platforms.platform_type,total_rating_count,parent_game';
+        'release_dates.status,platforms.platform_type,total_rating_count,parent_game';
     expect(
       sent[1].body,
       '$fields; where version_parent = null & game_type != (13, 14) & '
@@ -413,8 +413,8 @@ void main() {
     expect(
       sent.last.body,
       endsWith(
-        ',release_dates.platform,release_dates.date,release_dates.date_format; '
-        'where version_parent = null & game_type != (13, 14) & '
+        ',release_dates.platform,release_dates.date,release_dates.date_format,'
+        'release_dates.status; where version_parent = null & game_type != (13, 14) & '
         'platforms = (48); limit 5;',
       ),
     );
@@ -867,7 +867,7 @@ void main() {
           }
           expect(request.body, contains('involved_companies.company = 70'));
           // 2026-09-30, thirty days before the day asked.
-          expect(request.body, contains('first_release_date >= 1790726400'));
+          expect(request.body, contains('release_dates.date >= 1790726400'));
           return json(200, [
             {
               ...tlou,

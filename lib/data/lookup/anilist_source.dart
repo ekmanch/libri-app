@@ -687,10 +687,24 @@ query (\$id: Int) {
   ];
 
   /// One season per group, dated by its first part's start.
-  static List<Season> chainSeasons(List<AniNode> chain) => [
-    for (final (i, group) in seasonGroups(chain).indexed)
-      Season(season: i + 1, released: group.first.start),
-  ];
+  static List<Season> chainSeasons(List<AniNode> chain) =>
+      _listed([for (final group in seasonGroups(chain)) group.first]);
+
+  /// The seasons the entries [starts] start, numbered in their order. One
+  /// without a date is listed while it is announced, or when a later one is
+  /// dated; AniList calls the rest canceled, finished or airing, and their
+  /// numbers stay theirs.
+  static List<Season> _listed(List<AniNode> starts) {
+    final last = starts.lastIndexWhere((node) => node.start != null);
+    return [
+      for (final (i, node) in starts.indexed)
+        if (node.start != null ||
+            i < last ||
+            node.status == null ||
+            node.status == 'NOT_YET_RELEASED')
+          Season(season: i + 1, released: node.start),
+    ];
+  }
 
   /// The episodes of a group: the parts' counts added up as far as they
   /// are known; null when the first part's is not.
@@ -954,10 +968,7 @@ query (\$id: Int) {
     if (from == SeasonSplit.anilistPartsId) {
       final chain = await _chain(_parse(source));
       return (
-        seasons: [
-          for (final (i, node) in seasonEntries(chain).indexed)
-            Season(season: i + 1, released: node.start),
-        ],
+        seasons: _listed(seasonEntries(chain)),
         canceled: chain.last.status == 'CANCELLED',
         kind: EntryKind.series,
       );

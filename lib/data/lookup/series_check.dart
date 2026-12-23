@@ -5,9 +5,11 @@ import '../models/entry_status.dart';
 import '../models/library.dart';
 import '../models/media_type.dart';
 import '../models/released.dart';
+import '../models/season.dart';
 import '../storage/json_file.dart';
 import '../upcoming/check_control.dart';
 import '../upcoming/creator_lookup.dart';
+import 'announced.dart';
 import 'check_day_store.dart';
 import 'lookup_failure.dart';
 import 'lookup_service.dart';
@@ -47,7 +49,10 @@ class UpcomingPart {
   final String entryId;
 
   final String title;
-  final Released released;
+
+  /// Null for a part without a date that Discover lists all the same
+  /// ([Announced.undatedParts]).
+  final Released? released;
   final int? number;
 
   /// The part's lookup id, by which a library entry is matched to it, and
@@ -74,7 +79,10 @@ class UpcomingPart {
     seriesName: json['series'] as String,
     entryId: json['entry'] as String,
     title: json['title'] as String,
-    released: Released.parse(json['released'] as String),
+    released: switch (json['released']) {
+      final String date => Released.parse(date),
+      _ => null,
+    },
     number: json['number'] as int?,
     source: json['source'] as String?,
     cover: json['cover'] as String?,
@@ -86,7 +94,7 @@ class UpcomingPart {
     'series': seriesName,
     'entry': entryId,
     'title': title,
-    'released': released.toString(),
+    'released': released?.toString(),
     'number': number,
     'source': source,
     'cover': ?cover,
@@ -178,8 +186,9 @@ class MemoryUpcomingPartsStore implements UpcomingPartsStore {
 /// [SeriesService.refresh] (a list with a part still to come is fetched
 /// again daily, the rest weekly), and records every part whose release is
 /// still ahead in [upcoming], for Library › Coming soon: Discover tab
-/// to show. Nothing is written to
-/// `library.json`.
+/// to show, with the parts without a date that are announced
+/// ([Announced.undatedParts]). A game is dated by the default platform when
+/// it is listed for it. Nothing is written to `library.json`.
 ///
 /// Offline or rate limited, the lookup is not asked further; the stored
 /// lists still give the record, and the day is not recorded, so the next
@@ -198,7 +207,8 @@ class SeriesCheck {
   LookupService get lookups => series.lookups;
 
   /// How long after its listed release a book part is still asked for its
-  /// edition in the languages read.
+  /// edition in the languages read, and a game for its release on the
+  /// default platform.
   static const editionWindow = 365;
 
   bool _running = false;
@@ -230,7 +240,8 @@ class SeriesCheck {
   /// says (by the key of [seriesOf]); the rest keep their stored lists.
   /// A book part is recorded only when it has an edition in the
   /// [languages] the owner reads, dated by that edition (DESIGN.md 10c);
-  /// the series page keeps listing it. [control] hears of each series
+  /// the series page keeps listing it. Games go by the release on
+  /// [platform], the default platform. [control] hears of each series
   /// asked and can stop the run, which then records no day.
   Future<bool> run(
     Library library,
@@ -238,6 +249,7 @@ class SeriesCheck {
     bool force = false,
     bool Function(String key, List<Entry> parts)? include,
     Set<String> languages = const {},
+    String? platform,
     CheckControl? control,
   }) async {
     if (_running) return false;
@@ -246,6 +258,7 @@ class SeriesCheck {
     final ctl = control ?? CheckControl.none;
     _running = true;
     try {
+      final before = await upcoming.read();
       final found = <UpcomingPart>[];
       var complete = true;
       for (final MapEntry(:key, value: parts) in seriesOf(library).entries) {
@@ -257,12 +270,9 @@ class SeriesCheck {
           (e) => e.source != null,
           orElse: () => parts.first,
         );
-        final result = await series.refresh(
-          through,
-          now: now,
-          askLookup: asked && complete,
-        );
-        if (asked && complete) ctl.tick();
+        final asks = asked && complete;
+        final result = await series.refresh(through, now: now, askLookup: asks);
+        if (asks) ctl.tick();
         final listed = result.parts;
         if (result.failure case final failure?) {
           if (failure.failure == LookupFailure.offline ||
@@ -272,10 +282,39 @@ class SeriesCheck {
           }
         }
         if (listed == null) continue;
-        for (final part in listed.parts) {
-          var released = seriesPartRelease(part);
-          if (released == null) continue;
-          final out = released.isReleasedOn(today);
+        // What was recorded of a part, for a series not asked about now.
+        UpcomingPart? recorded(SeriesPart part) => before
+            .where(
+              (p) =>
+                  p.type == through.type &&
+                  titleKey(p.seriesName) == titleKey(through.series!.name) &&
+                  (part.source == null
+                      ? titleKey(p.title) == titleKey(part.title)
+                      : p.source == part.source),
+            )
+            .firstOrNull;
+        final Map<int, Released?> undated;
+        if (asks) {
+          final (parts: listing, :answered) = await _undatedParts(
+            listed.parts,
+            parts,
+            today,
+            platform,
+          );
+          undated = listing;
+          if (!answered) complete = false;
+        } else {
+          undated = {
+            for (final (i, part) in listed.parts.indexed)
+              if (seriesPartRelease(part) == null)
+                if (recorded(part) case final kept?) i: kept.released,
+          };
+        }
+        for (final (i, part) in listed.parts.indexed) {
+          final dated = seriesPartRelease(part);
+          if (dated == null && !undated.containsKey(i)) continue;
+          var released = dated ?? undated[i];
+          final out = released?.isReleasedOn(today) ?? false;
           // A book out within the last year may still be to come in the
           // languages read: an English volume follows the Japanese one by
           // months.
@@ -283,16 +322,44 @@ class SeriesCheck {
               through.type == MediaType.books &&
               languages.isNotEmpty &&
               part.source != null &&
+              dated != null &&
               (!out || isRecentOrAhead(released, today, days: editionWindow));
-          if (out && !asksEdition) continue;
+          // A game out elsewhere within the last year may still be to come
+          // on the default platform.
+          final asksPlatform =
+              through.type == MediaType.games &&
+              platform != null &&
+              part.source != null &&
+              dated != null &&
+              (!out || isRecentOrAhead(released, today, days: editionWindow));
+          if (out && !asksEdition && !asksPlatform) continue;
           if (asksEdition) {
             final edition = await _edition(part.source!, languages);
             if (edition != null) {
               if (!edition.inLanguages) continue;
               released = edition.released ?? released;
             }
-            if (released.isReleasedOn(today)) continue;
           }
+          if (asksPlatform) {
+            if (asks) {
+              final (:announced, :answered) = await _announced(
+                part.source!,
+                platform,
+              );
+              if (!answered) complete = false;
+              if (announced != null) {
+                if (announced.stage == Stage.canceled) continue;
+                released = announced.released;
+              }
+            } else {
+              // The list's date is the first anywhere: only the record has
+              // the platform's.
+              final kept = recorded(part);
+              if (kept == null) continue;
+              released = kept.released;
+            }
+          }
+          if (released?.isReleasedOn(today) ?? false) continue;
           found.add(
             UpcomingPart(
               type: through.type,
@@ -314,6 +381,129 @@ class SeriesCheck {
     } finally {
       _running = false;
     }
+  }
+
+  /// The parts of a series without a date that Discover lists, by their
+  /// place in [listed], each with the date its own record has by now
+  /// ([Announced.undatedParts]). A part in the library ([owned]), or one
+  /// whose provider gives no answer, is not listed; [answered] is false when
+  /// one gave none for now.
+  Future<({Map<int, Released?> parts, bool answered})> _undatedParts(
+    List<SeriesPart> listed,
+    List<Entry> owned,
+    DateTime today,
+    String? platform,
+  ) async {
+    bool isAhead(Released? r) => r != null && !r.isReleasedOn(today);
+    final parts = listed.where((p) => !p.extra);
+    final coming =
+        parts.any((p) => isAhead(seriesPartRelease(p))) ||
+        owned.any(
+          (e) =>
+              e.status == EntryStatus.want &&
+              e.standingBy(e.released, today) != Standing.out,
+        );
+    // The number of the last part that is out.
+    var out = 0;
+    for (final p in parts) {
+      final released = seriesPartRelease(p);
+      if (released == null || isAhead(released)) continue;
+      if ((p.number ?? 0) > out) out = p.number!;
+    }
+    final places = <int>[];
+    final stages = <Announced?>[];
+    var answered = true;
+    for (final (i, part) in listed.indexed) {
+      if (part.extra || seriesPartRelease(part) != null) continue;
+      if (owned.any(
+        (e) =>
+            (part.source != null && e.source == part.source) ||
+            titleKey(e.title) == titleKey(part.title),
+      )) {
+        continue;
+      }
+      Announced? found;
+      if (owned.first.type == MediaType.books) {
+        if ((part.number ?? 0) > out) {
+          final book = await _bookAnnounced(part, owned);
+          found = book.announced;
+          answered = answered && book.answered;
+        }
+      } else if (part.source case final source?) {
+        final asked = await _announced(source, platform);
+        found = asked.announced;
+        answered = answered && asked.answered;
+      }
+      final released = found?.released;
+      if (released != null && !isAhead(released)) found = null;
+      places.add(i);
+      stages.add(
+        // A date the list did not have: it is on its way.
+        found != null && released != null && found.stage != Stage.canceled
+            ? Announced(
+                stage: Stage.production,
+                released: released,
+                listed: found.listed,
+              )
+            : found,
+      );
+    }
+    final shown = Announced.undatedParts(coming, stages);
+    return (
+      parts: {
+        for (final (j, i) in places.indexed)
+          if (shown[j]) i: stages[j]?.released,
+      },
+      answered: answered,
+    );
+  }
+
+  /// How far along the title with [source] is, by its own record.
+  Future<({Announced? announced, bool answered})> _announced(
+    String source,
+    String? platform,
+  ) async {
+    final lookup = lookups.sourceOf(source);
+    if (lookup == null || !lookup.isConfigured) {
+      return (announced: null, answered: true);
+    }
+    try {
+      return (
+        announced: await lookup.announced(source, platform: platform),
+        answered: true,
+      );
+    } on LookupException catch (e) {
+      return (announced: null, answered: !e.isTransient);
+    }
+  }
+
+  /// The same for a book, whose sources give no stage and often no date for
+  /// one long out: it is the next one planned when it is numbered after
+  /// every part that is out and no edition of it is found.
+  Future<({Announced? announced, bool answered})> _bookAnnounced(
+    SeriesPart part,
+    List<Entry> owned,
+  ) async {
+    final creator =
+        part.creator ?? owned.map((e) => e.creator).nonNulls.firstOrNull;
+    Released? released;
+    for (final source in lookups.sourcesFor(MediaType.books)) {
+      try {
+        final match = await source.match(
+          part.title,
+          type: MediaType.books,
+          creator: creator,
+        );
+        released = match?.released;
+      } on LookupException catch (e) {
+        return (announced: null, answered: !e.isTransient);
+      }
+      if (released != null) break;
+    }
+    return (
+      announced: Announced(stage: Stage.planned, released: released),
+      answered: true,
+    );
   }
 
   /// A part's edition in the owner's languages; null when the lookup

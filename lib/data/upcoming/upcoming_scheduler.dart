@@ -337,7 +337,7 @@ class UpcomingScheduler {
       final movieDates = await releases?.movieDates.read() ?? const {};
       final datedSeries = {
         for (final p in recordedParts)
-          if (p.released.day != null || p.released.month != null)
+          if (p.released?.day != null || p.released?.month != null)
             '${p.type.name}/${titleKey(p.seriesName)}',
       };
 
@@ -440,6 +440,7 @@ class UpcomingScheduler {
           force: everything,
           include: seriesDue,
           languages: languages,
+          platform: settings.defaultPlatform,
           control: control,
         );
       }
@@ -453,6 +454,7 @@ class UpcomingScheduler {
           include: franchiseDue,
           notInterested: settings.notInterested,
           languages: languages,
+          platform: settings.defaultPlatform,
           control: control,
         );
         releasesChanged = result.wrote;
@@ -465,6 +467,8 @@ class UpcomingScheduler {
           force: everything,
           include: creatorDue,
           languages: languages,
+          platform: settings.defaultPlatform,
+          library: library,
           control: control,
         );
         releasesChanged = releasesChanged || result.wrote;

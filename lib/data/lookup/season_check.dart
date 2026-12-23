@@ -414,9 +414,15 @@ class SeasonCheck {
         final highest = existing.isEmpty ? 0 : existing.last.season;
         final listed = {for (final s in inSplit.seasons) s.season: s};
 
+        final lookedUp = Season.listable(
+          inSplit.seasons,
+          from: show.seasonsFrom ?? inSplit.from ?? inSplit.found,
+        );
         final added = [
-          for (final s in Season.listable(inSplit.seasons))
-            if (s.season > highest)
+          for (final s in lookedUp)
+            if (s.season > highest &&
+                // Nothing of a canceled show is on its way.
+                !(fetched.canceled && s.isAhead(lookedUp, today)))
               existing.isEmpty ? s : s.copyWith(fresh: true),
         ];
         if (added.isNotEmpty) {
@@ -431,7 +437,7 @@ class SeasonCheck {
 
         final redated = <Season>[];
         for (final s in existing) {
-          if (s.isManual || s.isReleasedOn(today)) continue;
+          if (s.isManual || !s.isAhead(existing, today)) continue;
           final date = listed[s.season]?.released;
           if (date != null && date != s.released) {
             redated.add(Season(season: s.season, released: date));
@@ -442,7 +448,7 @@ class SeasonCheck {
         }
 
         for (final s in existing) {
-          if (s.isManual || s.isReleasedOn(today)) continue;
+          if (s.isManual || !s.isAhead(existing, today)) continue;
           if (!fetched.canceled && listed.containsKey(s.season)) continue;
           final key = _key(show.id, s.season);
           missing.add(key);
@@ -498,15 +504,16 @@ class SeasonCheck {
     DateTime today,
   ) async {
     final found = <Released>[
-      for (final s in Season.listable(regular.seasons))
-        if (!s.isReleasedOn(today)) ?s.released,
+      for (final s in regular.seasons)
+        if (s.season > 0)
+          if (s.released case final date? when !date.isReleasedOn(today)) date,
       if (show.type == MediaType.anime)
         for (final p in await source.seasonParts(show.source!))
           if (!p.released.isReleasedOn(today)) p.released,
     ];
     final placed = [
       for (final s in [...inSplit.seasons, ...?show.seasons])
-        if (!s.isReleasedOn(today)) s.released,
+        if (s.released case final date? when !date.isReleasedOn(today)) date,
     ];
     Released? first;
     for (final date in found) {
@@ -599,7 +606,6 @@ class SeasonCheck {
         found: null,
       );
     }
-    // Only dated seasons count: an undated one is never added anyway.
     final own = SeasonSplit(
       ids: const ['own'],
       seasons: [

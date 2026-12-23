@@ -40,7 +40,7 @@ Entry _withStatus(Entry entry, EntryStatus status) {
   final today = seasonClock();
   return entry.withSeasons([
     for (final s in seasons)
-      seasons.length == 1 || s.isReleasedOn(today)
+      seasons.length == 1 || !s.isAhead(seasons, today)
           ? s.copyWith(status: status, fresh: null)
           : s,
   ], today: today);

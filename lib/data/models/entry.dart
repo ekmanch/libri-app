@@ -198,7 +198,7 @@ abstract class Entry with _$Entry {
 
   /// A season added by the daily check, out and with no status yet.
   bool hasNewSeasonOn(DateTime today) =>
-      seasons?.any((s) => s.isNewOn(today)) ?? false;
+      seasons?.any((s) => s.isNewOn(seasons!, today)) ?? false;
 
   /// The categories [tag] is picked in here, for a tag in more than one
   /// category: the entry's own pick, else [all], the tag's categories, which
@@ -224,4 +224,12 @@ abstract class Entry with _$Entry {
 
   /// False only when a release date is known and still in the future.
   bool isReleasedOn(DateTime today) => released?.isReleasedOn(today) ?? true;
+
+  /// Whether the entry is out on [today], going by [released] (its own date,
+  /// or the one Settings picks for a movie). Without a date it is out once
+  /// it was started, and not known otherwise.
+  Standing standingBy(Released? released, DateTime today) {
+    if (released != null) return Standing.of(released, today);
+    return isStarted(status) ? Standing.out : Standing.unknown;
+  }
 }

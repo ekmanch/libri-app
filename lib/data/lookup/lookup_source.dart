@@ -4,6 +4,7 @@ import '../models/released.dart';
 import '../models/season.dart';
 import '../models/season_split.dart';
 import '../upcoming/creator_lookup.dart';
+import 'announced.dart';
 import 'episode_info.dart';
 import 'lookup_failure.dart';
 import 'lookup_match.dart';
@@ -127,6 +128,12 @@ abstract class LookupSource {
         for (final source in albumSources)
           source: (released: await releaseDate(source), recordType: null),
       };
+
+  /// How far along the title with [source] is, for one the lists give no
+  /// date for (DESIGN.md 10c), with the date its own record has; a game as
+  /// it stands on [platform]. Null when the provider does not know the title
+  /// or cannot say.
+  Future<Announced?> announced(String source, {String? platform}) async => null;
 
   /// How many albums one [albumFacts] request can answer.
   int get factsAtOnce => 1;

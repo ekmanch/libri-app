@@ -137,7 +137,7 @@ void main() {
             const Season(season: 2, released: Released(2026, 12)),
           ],
         ),
-        // A season without a date counts as out, like an entry.
+        // A season without a date is an announced one: listed last.
         entry(
           'undated-show',
           MediaType.shows,
@@ -148,14 +148,15 @@ void main() {
         homeSections(entries, today: today),
         HomeSectionKind.comingSoon,
       )!;
-      expect(soon.total, 6);
+      expect(soon.total, 7);
       expect(soon.rows.map((r) => r.id), [
         'book',
-        'soon-show',
+        'soon-show#2',
         'movie',
         'anime',
         'game',
-        'show',
+        'show#3',
+        'undated-show#1',
       ]);
       expect(soon.rows.map((r) => r.right), [
         'Nov 10',
@@ -164,6 +165,7 @@ void main() {
         'Jan 2027',
         '2027',
         '2027',
+        'Date not set',
       ]);
       expect(soon.rows.map((r) => r.emphasized), [
         true,
@@ -172,6 +174,7 @@ void main() {
         true,
         true,
         true,
+        false,
       ]);
       expect(soon.rows.map((r) => r.subtitle), [
         'Book · Stephen King',
@@ -180,6 +183,7 @@ void main() {
         'Anime',
         'Game · Konami',
         'Show · Season 3',
+        'Show · Season 1',
       ]);
     });
 

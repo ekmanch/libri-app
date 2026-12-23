@@ -1,3 +1,4 @@
+import '../lookup/announced.dart';
 import '../lookup/check_day_store.dart';
 import '../lookup/lookup_failure.dart';
 import '../lookup/lookup_match.dart';
@@ -102,7 +103,8 @@ class FranchiseCheck {
   /// over the followed series of [follows], or with [include] only those it
   /// says; the rest keep what was recorded for them. [notInterested] are
   /// the keys the owner hid (`AppSettings.notInterested`), [languages] the
-  /// ones the owner reads, for the books found. [control] hears of each
+  /// ones the owner reads, for the books found, and [platform] the default
+  /// platform, for the games. [control] hears of each
   /// series asked and can stop the run, which then records no day.
   Future<CreatorCheckResult> run(
     Library library,
@@ -112,6 +114,7 @@ class FranchiseCheck {
     bool Function(Follow follow)? include,
     Set<String> notInterested = const {},
     Set<String> languages = const {},
+    String? platform,
     CheckControl? control,
   }) async {
     const nothing = (wrote: false, found: 0);
@@ -168,7 +171,18 @@ class FranchiseCheck {
               }
               for (final m in matches) {
                 if (m.type != type || !namesSeries(m.title, name)) continue;
-                if (!isRecentOrAhead(m.released, today)) continue;
+                // Without a date only a game that is to come to the owner's
+                // platform is listed ([Announced]).
+                final game = type == MediaType.games
+                    ? Announced.ofGame(m, platform)
+                    : null;
+                if (game?.stage == Stage.canceled) continue;
+                final undated = game?.isListed(Via.name, game: true) ?? false;
+                if (m.released == null
+                    ? !undated
+                    : !isRecentOrAhead(m.released, today)) {
+                  continue;
+                }
                 if (owned.contains(m.source) ||
                     listed.contains(m.source) ||
                     notInterested.contains(m.source)) {
@@ -187,6 +201,15 @@ class FranchiseCheck {
                     hits.add(m.copyWith(released: released));
                     continue;
                   }
+                }
+                if (game != null) {
+                  final released = game.released;
+                  if (released == null) {
+                    if (undated) hits.add(m.copyWith(undated: true));
+                  } else if (isRecentOrAhead(released, today)) {
+                    hits.add(m.copyWith(released: released));
+                  }
+                  continue;
                 }
                 hits.add(m);
               }
@@ -225,7 +248,9 @@ class FranchiseCheck {
       final mine = [
         for (final f in asked)
           for (final r in kept[f.id] ?? const <FoundRelease>[])
-            if (isRecentOrAhead(r.match.released, today)) r,
+            if (r.match.released == null ||
+                isRecentOrAhead(r.match.released, today))
+              r,
       ];
       final next = [...mine, ...others];
       final wrote = !_sameList(next, recorded);

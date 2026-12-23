@@ -8,6 +8,7 @@ import '../models/season_split.dart';
 import '../models/series.dart';
 import '../upcoming/creator_lookup.dart';
 import '../upcoming/creator_status.dart';
+import 'announced.dart';
 import 'episode_info.dart';
 import 'http_lookup_source.dart';
 import 'lookup_failure.dart';
@@ -216,7 +217,7 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
       ],
       cast: cast,
       tags: [for (final g in objectsAt(json, 'genres')) ?stringAt(g, 'name')],
-      seasons: tv ? _seasons(json) : const [],
+      seasons: tv ? seasonsOf(json) : const [],
       series: series,
       language: stringAt(json, 'original_language'),
       // A show's first network is its Streaming tag (#netflix), when the
@@ -360,16 +361,65 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
     return MovieDates(cinema: theatrical ?? limited, digital: digital);
   }
 
-  /// A show's seasons with their air dates, and with none for a season not
-  /// dated yet. Season 0 holds the specials and is left out.
-  static List<Season> _seasons(Map<String, Object?> json) => [
-    for (final s in objectsAt(json, 'seasons'))
-      if (s['season_number'] case final num number when number > 0)
-        Season(
-          season: number.toInt(),
-          released: Released.tryParse(stringAt(s, 'air_date') ?? ''),
-        ),
-  ];
+  /// A show's seasons with their air dates; season 0 holds the specials and
+  /// is left out. A season without a date is an announced one, so it is left
+  /// out when the show has ended with nothing dated after it; one with an
+  /// episode on the air already is dated by that episode's year.
+  static List<Season> seasonsOf(Map<String, Object?> json) {
+    final aired = json['last_episode_to_air'];
+    final onAir = aired is Map<String, Object?> ? aired : const {};
+    final airedYear = Released.tryParse('${onAir['air_date'] ?? ''}')?.year;
+    final seasons = [
+      for (final s in objectsAt(json, 'seasons'))
+        if (s['season_number'] case final num number when number > 0)
+          Season(
+            season: number.toInt(),
+            released:
+                Released.tryParse(stringAt(s, 'air_date') ?? '') ??
+                (airedYear != null && onAir['season_number'] == number
+                    ? Released(airedYear)
+                    : null),
+          ),
+    ];
+    if (json['status'] != 'Ended' && json['status'] != 'Canceled') {
+      return seasons;
+    }
+    var last = 0;
+    for (final s in seasons) {
+      if (s.released != null && s.season > last) last = s.season;
+    }
+    return [
+      for (final s in seasons)
+        if (s.released != null || s.season < last) s,
+    ];
+  }
+
+  /// How far along a movie or a show is, by its own record.
+  static Stage stageOf(Map<String, Object?> json) => switch (json['status']) {
+    'Released' || 'Returning Series' || 'Ended' => Stage.released,
+    'In Production' || 'Post Production' => Stage.production,
+    'Canceled' => Stage.canceled,
+    _ => Stage.planned,
+  };
+
+  /// The status of `/movie/{id}` or `/tv/{id}`.
+  @override
+  Future<Announced?> announced(String source, {String? platform}) async {
+    final (kind, id) = _parse(source);
+    final Map<String, Object?> json;
+    try {
+      json = await _get('$kind/$id');
+    } on LookupException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+    return Announced(
+      stage: stageOf(json),
+      released: Released.tryParse(
+        stringAt(json, kind == 'tv' ? 'first_air_date' : 'release_date') ?? '',
+      ),
+    );
+  }
 
   /// The episode group types in the order their splits are offered after
   /// the show's own season list: Production, TV, Digital (a streaming
@@ -571,7 +621,7 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
     if (kind != 'tv') return null;
     final json = await _get('tv/$id');
     return (
-      seasons: _seasons(json),
+      seasons: seasonsOf(json),
       canceled: json['status'] == 'Canceled',
       kind: anime ? EntryKind.series : null,
     );
@@ -582,14 +632,18 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
   Future<List<SeasonSpan>?> seasonSpans(String source) async {
     final (kind, id) = _parse(source);
     if (kind != 'tv') return null;
+    final json = await _get('tv/$id');
+    final episodes = {
+      for (final s in objectsAt(json, 'seasons'))
+        s['season_number']: (s['episode_count'] as num?)?.toInt(),
+    };
     return [
-      for (final s in objectsAt(await _get('tv/$id'), 'seasons'))
-        if (s['season_number'] case final num number when number > 0)
-          SeasonSpan(
-            season: number.toInt(),
-            episodes: (s['episode_count'] as num?)?.toInt(),
-            released: Released.tryParse(stringAt(s, 'air_date') ?? ''),
-          ),
+      for (final s in seasonsOf(json))
+        SeasonSpan(
+          season: s.season,
+          episodes: episodes[s.season],
+          released: s.released,
+        ),
     ];
   }
 
@@ -669,7 +723,7 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
     final (kind, id) = _parse(source);
     if (kind != 'tv') return null;
     final day = start.availableFrom;
-    final seasons = _seasons(await _get('tv/$id'))
+    final seasons = seasonsOf(await _get('tv/$id'))
       ..sort((a, b) => a.season.compareTo(b.season));
     var first = 0;
     for (final (i, s) in seasons.indexed) {
@@ -848,7 +902,9 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
 
   /// A person's credits: the movies and shows they directed (or created, for
   /// a show) or acted in; a company's movies by discover, from thirty days
-  /// ago on, soonest first.
+  /// ago on, soonest first. A credit without a date is asked how far along
+  /// it is, and kept, last, only while it is in production; a company's list
+  /// has no titles without a date.
   @override
   Future<List<LookupMatch>> creatorReleases(
     String providerId,
@@ -889,7 +945,7 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
         ? objectsAt(json, 'cast')
         : crewCredits(objectsAt(json, 'crew'));
     final seen = <Object?>{};
-    return [
+    final found = [
       for (final credit in credits)
         if (seen.add('${credit['media_type']}:${credit['id']}'))
           if (credit['media_type'] case final String media
@@ -899,7 +955,8 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
                   media == 'tv' ? MediaType.shows : MediaType.movies,
                 )
                 case final match?
-                when isRecentOrAhead(match.released, today) ||
+                when match.released == null ||
+                    isRecentOrAhead(match.released, today) ||
                     (match.type == MediaType.movies &&
                         isRecentOrAhead(
                           match.released,
@@ -909,9 +966,23 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
               kind == FollowKind.actors
                   ? match
                   : match.copyWith(creditRole: creditRole(credit['job'])),
-    ]..sort(
-      (a, b) => a.released!.availableFrom.compareTo(b.released!.availableFrom),
-    );
+    ];
+    final dated =
+        [
+          for (final match in found)
+            if (match.released != null) match,
+        ]..sort(
+          (a, b) =>
+              a.released!.availableFrom.compareTo(b.released!.availableFrom),
+        );
+    return [
+      ...dated,
+      for (final match in found)
+        if (match.released == null)
+          if (await announced(match.source) case final a?
+              when a.isListed(Via.person, game: false))
+            match,
+    ];
   }
 
   /// The crew jobs a followed director's credit counts for, the ones that

@@ -128,9 +128,7 @@ class HomeSectionsPage extends ConsumerWidget {
       today: seasonClock(),
       changes: ref.watch(recentChangesProvider),
       movieDates: ref.watch(movieDatesProvider).value ?? const {},
-      releaseDates:
-          (ref.watch(appSettingsProvider).value ?? AppSettings.defaults)
-              .releaseDates,
+      settings: ref.watch(appSettingsProvider).value ?? AppSettings.defaults,
       comingParts: ref.watch(comingPartsProvider).value ?? const [],
     );
     final rows = <Widget>[];

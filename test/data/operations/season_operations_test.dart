@@ -85,13 +85,13 @@ void main() {
           season: 2,
           fresh: true,
           status: EntryStatus.want,
-        ).isNewOn(today),
+        ).isNewOn(const [], today),
         isFalse,
       );
-      expect(const Season(season: 2).isNewOn(today), isFalse);
+      expect(const Season(season: 2).isNewOn(const [], today), isFalse);
       const coming = Season(season: 3, released: Released(2027), fresh: true);
-      expect(coming.isNewOn(today), isFalse);
-      expect(coming.isNewOn(DateTime(2028)), isTrue);
+      expect(coming.isNewOn(const [coming], today), isFalse);
+      expect(coming.isNewOn(const [coming], DateTime(2028)), isTrue);
     });
 
     test('manual is written only while true, after new', () {
@@ -162,7 +162,7 @@ void main() {
 
     test('clearing to Not set keeps a season New', () {
       final result = SetSeasonStatus(wednesday.id, 2, null).apply(withShow());
-      expect(showIn(result).seasons![1].isNewOn(today), isTrue);
+      expect(showIn(result).hasNewSeasonOn(today), isTrue);
       final cleared = SetSeasonStatus(wednesday.id, 1, null).apply(result);
       expect(showIn(cleared).seasons![0].status, isNull);
     });
