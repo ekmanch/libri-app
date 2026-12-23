@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/lookup/album_match.dart';
+import '../../data/discs.dart';
 import '../../data/lookup/link_check.dart';
 import '../../data/lookup/lookup_providers.dart';
 import '../../data/models/day.dart';

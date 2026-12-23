@@ -182,9 +182,24 @@ void main() {
       );
       final tracks = await music.albumTracks('itunes:album:10');
       expect(tracks, [
-        TrackInfo(id: 'itunes:track:1', title: 'Sundance Kid', artist: 'Kent'),
-        TrackInfo(id: 'itunes:track:2', title: 'Dom andra', artist: 'Kent'),
-        TrackInfo(id: 'itunes:track:3', title: 'Pärlor', artist: 'Kent'),
+        TrackInfo(
+          id: 'itunes:track:1',
+          title: 'Sundance Kid',
+          artist: 'Kent',
+          disc: 1,
+        ),
+        TrackInfo(
+          id: 'itunes:track:2',
+          title: 'Dom andra',
+          artist: 'Kent',
+          disc: 1,
+        ),
+        TrackInfo(
+          id: 'itunes:track:3',
+          title: 'Pärlor',
+          artist: 'Kent',
+          disc: 2,
+        ),
       ]);
       expect(sent.single.url.queryParameters, {
         'id': '10',

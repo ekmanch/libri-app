@@ -1,3 +1,4 @@
+import '../models/link_snapshot.dart' show minutesText;
 import '../models/media_type.dart';
 import '../models/released.dart';
 import 'http_lookup_source.dart';
@@ -287,7 +288,7 @@ class ITunesMusicSource extends LookupSource
         ).compareTo(at(b.$2, 'trackNumber'));
         return byTrack != 0 ? byTrack : a.$1.compareTo(b.$1);
       });
-    return [
+    return tidyDiscs([
       for (final (_, item) in ordered)
         if (item['trackId'] case final num trackId)
           if (stringAt(item, 'trackName') case final title?)
@@ -295,8 +296,15 @@ class ITunesMusicSource extends LookupSource
               id: '${ITunesBooks.id}:track:${trackId.toInt()}',
               title: title,
               artist: stringAt(item, 'artistName'),
+              length: switch (item['trackTimeMillis']) {
+                final num millis when millis >= 500 => minutesText(
+                  (millis + 500) ~/ 1000,
+                ),
+                _ => null,
+              },
+              disc: at(item, 'discNumber') > 0 ? at(item, 'discNumber') : null,
             ),
-    ];
+    ]);
   }
 
   /// Apple's rows for [term] in every store, each once in the stores'

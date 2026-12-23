@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/images/large_cover.dart';
 import '../../data/library_providers.dart';
-import '../../data/lookup/album_match.dart';
+import '../../data/discs.dart';
 import '../../data/lookup/link_check_store.dart';
 import '../../data/lookup/lookup_service.dart';
 import '../../data/models/entry.dart';

@@ -1,4 +1,5 @@
 import '../models/follow_kind.dart';
+import '../models/link_snapshot.dart' show minutesText;
 import '../models/media_type.dart';
 import '../models/released.dart';
 import '../upcoming/creator_lookup.dart';
@@ -301,7 +302,7 @@ class DeezerSource extends HttpLookupSource
       );
     }
     final items = await _list('/album/$id/tracks', {'limit': '200'});
-    return [
+    return tidyDiscs([
       for (final item in items)
         if (item['id'] case final num trackId)
           if (stringAt(item, 'title') case final title?)
@@ -309,8 +310,18 @@ class DeezerSource extends HttpLookupSource
               id: 'deezer:track:${trackId.toInt()}',
               title: title,
               artist: _artistName(item),
+              length: switch (item['duration']) {
+                final num seconds when seconds > 0 => minutesText(
+                  seconds.toInt(),
+                ),
+                _ => null,
+              },
+              disc: switch (item['disk_number']) {
+                final num disc when disc > 0 => disc.toInt(),
+                _ => null,
+              },
             ),
-    ];
+    ]);
   }
 
   /// How many albums a page of a title's search holds, and how many pages

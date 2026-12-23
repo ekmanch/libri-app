@@ -1,4 +1,5 @@
 import '../models/entry.dart';
+import 'lookup_failure.dart';
 import 'lookup_service.dart';
 import 'music_source.dart';
 import 'track_info.dart';
@@ -41,16 +42,27 @@ class TrackListService {
   /// [TrackList.own] for an album without a `source` or with a list made by
   /// hand; null when the source has no list for the album. Throws
   /// [LookupException] when the fetch fails, so the sheet can tell a list
-  /// that could not be loaded from an album without one.
+  /// that could not be loaded from an album without one; a list kept from
+  /// before lists had discs is fetched again, and stands while it cannot be.
   Future<TrackList?> load(Entry album) async {
     final source = album.source;
     if (source == null || album.hasOwnTracks) return const TrackList.own();
-    final cached = await store.read(source);
+    final cached = await store.read(source, current: true);
     if (cached != null) return TrackList(cached, fromCache: true);
+    Future<TrackList?> kept() async => switch (await store.read(source)) {
+      final old? => TrackList(old, fromCache: true),
+      null => null,
+    };
     final music = _tracksOf(source);
-    if (music == null) return null;
-    final tracks = await music.albumTracks(source);
-    if (tracks.isEmpty) return null;
+    if (music == null) return kept();
+    final List<TrackInfo> tracks;
+    try {
+      tracks = await music.albumTracks(source);
+    } on LookupException {
+      if (await kept() case final old?) return old;
+      rethrow;
+    }
+    if (tracks.isEmpty) return kept();
     await store.write(source, tracks);
     return TrackList(tracks, fromCache: false);
   }

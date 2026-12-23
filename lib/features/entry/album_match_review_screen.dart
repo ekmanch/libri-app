@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/covers/cover_files.dart';
 import '../../data/images/cover_size.dart';
 import '../../data/library_providers.dart';
+import '../../data/discs.dart';
 import '../../data/lookup/album_match.dart';
 import '../../data/lookup/http_lookup_source.dart';
 import '../../data/lookup/lookup_failure.dart';
@@ -132,8 +133,11 @@ class AlbumMatchReviewScreen extends ConsumerStatefulWidget {
   final Widget? header;
   final VoidCallback? onSkip;
 
-  /// How many tracks show before "N more" is tapped.
+  /// How many tracks show before "N more" is tapped: of an album on one disc,
+  /// of a disc of several, and of a disc only one side has.
   static const collapsedCount = 4;
+  static const collapsedOnDisc = 2;
+  static const collapsedOnly = 1;
 
   @override
   ConsumerState<AlbumMatchReviewScreen> createState() =>
@@ -145,7 +149,9 @@ class _AlbumMatchReviewScreenState
   late AlbumCandidate _candidate = widget.candidate;
   bool _loading = false;
   bool _failed = false;
-  bool _expanded = false;
+
+  /// The parts of the track list that show all their tracks, by their place.
+  final _expanded = <int>{};
 
   /// The boxes as they were set; null until one is tapped, so the cover's
   /// follows the album's cover. They stay through "Look for another…".
@@ -189,7 +195,7 @@ class _AlbumMatchReviewScreenState
     if (picked == null || !mounted) return;
     setState(() {
       _candidate = picked;
-      _expanded = false;
+      _expanded.clear();
     });
     await _fill();
   }
@@ -368,39 +374,80 @@ class _AlbumMatchReviewScreenState
   static String _coverWords(CoverSize? size) =>
       size == null ? 'Your cover' : 'Your ${size.width} × ${size.height} cover';
 
-  /// "Your 16 tracks and 1 rating stay as you entered them."
-  static String _tracksStay(Entry entry) {
+  /// "Your 16 tracks and 1 rating stay as you entered them.", and "Disc 2
+  /// isn’t added." for the discs only the match has.
+  String _tracksStay(Entry entry) {
     final count = entry.tracks?.length ?? 0;
     final rated = _ratedOf(entry);
+    final String stay;
     if (rated > 0) {
-      return 'Your ${countOf(count, 'track')} and '
+      stay =
+          'Your ${countOf(count, 'track')} and '
           '${countOf(rated, 'rating')} stay as you entered them.';
+    } else {
+      stay = count == 1
+          ? 'Your 1 track stays as you entered it.'
+          : 'Your $count tracks stay as you entered them.';
     }
-    return count == 1
-        ? 'Your 1 track stays as you entered it.'
-        : 'Your $count tracks stay as you entered them.';
+    final extra = _loading || _failed || _candidate.tracks.isEmpty
+        ? const <int>[]
+        : fitAlbum(entry, _candidate).extra;
+    if (extra.isEmpty) return stay;
+    return '$stay ${discsNamed(extra)} '
+        '${extra.length == 1 ? 'isn’t' : 'aren’t'} added.';
   }
 
   static int _ratedOf(Entry entry) =>
       (entry.tracks ?? const []).where((t) => t.rating != null).length;
 
+  /// How many discs the album has, when its whole list is known.
+  static int? _discsOf(Entry entry) => entry.hasOwnTracks
+      ? discCount(entry.tracks!.map((track) => track.disc))
+      : null;
+
+  /// Whether either side is on several discs: both then say how many.
+  bool _onDiscs(Entry entry) =>
+      _candidate.discs > 1 || (_discsOf(entry) ?? 1) > 1;
+
+  /// The lines under a title: the artist and "1999 · 16 tracks", or, with
+  /// discs, "Lady Gaga · 2009" and "2 discs · 22 tracks".
+  static List<({String text, bool differs})> _factLines({
+    required String artist,
+    required int? year,
+    required int? tracks,
+    required int? discs,
+    String? rated,
+    bool differs = false,
+  }) => [
+    for (final (parts, orange) in [
+      if (discs == null) ...[
+        ([artist], false),
+        ([yearAndTracks(year, tracks), rated], false),
+      ] else ...[
+        ([artist, if (year != null) '$year'], false),
+        ([discsText(discs), if (tracks != null) tracksText(tracks)], differs),
+      ],
+    ])
+      if (parts.nonNulls.where((part) => part.isNotEmpty).join(' · ')
+          case final line when line.isNotEmpty)
+        (text: line, differs: orange),
+  ];
+
   ComparedColumn _yours(Entry entry) {
     final url = ref.watch(entryCoverUrlProvider(entry.id)).value;
     final rated = _ratedOf(entry);
-    // Rated tracks alone say nothing of how many the album has.
-    final facts = yearAndTracks(
-      entry.year,
-      entry.hasOwnTracks ? entry.tracks!.length : null,
-    );
     return _column(
       heading: 'Your album',
       cover: CoverImage(entry: entry, width: 96, large: true),
       title: entry.title,
-      artist: entry.creator ?? '',
-      facts: [
-        if (facts.isNotEmpty) facts,
-        if (rated > 0) '$rated rated',
-      ].join(' · '),
+      lines: _factLines(
+        artist: entry.creator ?? '',
+        year: entry.year,
+        // Rated tracks alone say nothing of how many the album has.
+        tracks: entry.hasOwnTracks ? entry.tracks!.length : null,
+        discs: _onDiscs(entry) ? _discsOf(entry) : null,
+        rated: rated > 0 ? '$rated rated' : null,
+      ),
       coverLine: url == null
           ? 'No cover'
           : _sized('Your cover', _ownCoverSize(entry)),
@@ -413,8 +460,13 @@ class _AlbumMatchReviewScreenState
       heading: 'Online match',
       cover: CandidateCover(_candidate, width: 96, radius: 8, large: true),
       title: _candidate.title,
-      artist: _candidate.artist,
-      facts: yearAndTracks(_candidate.year, _candidate.trackCount),
+      lines: _factLines(
+        artist: _candidate.artist,
+        year: _candidate.year,
+        tracks: _candidate.trackCount,
+        discs: _onDiscs(entry) ? _candidate.discs : null,
+        differs: entry.hasOwnTracks && _discsOf(entry) != _candidate.discs,
+      ),
       coverLine: url == null
           ? 'No cover'
           : _sized('Cover', ref.watch(coverSizeProvider(url)).value),
@@ -425,16 +477,14 @@ class _AlbumMatchReviewScreenState
     required String heading,
     required Widget cover,
     required String title,
-    required String artist,
-    required String facts,
+    required List<({String text, bool differs})> lines,
     required String coverLine,
   }) => ComparedColumn(
     heading: heading,
     cover: cover,
     title: [(text: title, differs: false)],
     lines: [
-      for (final line in [artist, facts])
-        if (line.isNotEmpty) [(text: line, differs: false)],
+      for (final line in lines) [line],
     ],
     footnote: coverLine,
   );
@@ -470,123 +520,324 @@ class _AlbumMatchReviewScreenState
       );
     }
     final own = entry.tracks ?? const <Track>[];
-    final rows =
-        <({int? number, String title, String? online, String? length})>[];
-    if (own.isEmpty) {
-      for (final (i, track) in _candidate.tracks.indexed) {
-        rows.add((
-          number: i + 1,
-          title: track.title,
-          online: null,
-          length: null,
-        ));
-      }
+    final fit = own.isEmpty ? null : fitAlbum(entry, _candidate);
+    final parts = _parts(own, fit, entry.hasOwnTracks ? entry.discNames : null);
+    final differs = parts.any(
+      (part) => part.only == null && part.rows.any((row) => row.online != null),
+    );
+    final said = <String>[];
+    if (fit == null) {
+      said.add('Your album has no tracks to compare.');
+    } else if (!fit.byDisc) {
+      said.add('${matchEvidence(entry, fit.matched)}.');
+      if (differs) said.add('Differences are marked in orange.');
     } else {
-      final pairs = pairWith(entry, _candidate);
-      for (final (i, track) in own.indexed) {
-        final theirs = switch (pairs[i]) {
-          final place? => _candidate.tracks[place].title,
-          null => null,
-        };
-        rows.add((
-          number: track.n,
-          title: track.title,
-          online: theirs == null
-              ? 'Not on the online album'
-              : sameText(track.title, theirs)
-              ? null
-              : 'Online: $theirs',
-          length: track.length,
-        ));
+      final (said: lines, :extra) = discEvidence(
+        own.map((track) => track.disc),
+        fit,
+        'the online album',
+      );
+      said.addAll(lines);
+      final missing = parts.any((part) => part.only != null && !part.online);
+      if (extra != null) {
+        said.add(
+          differs || missing
+              ? '$extra. Differences are marked in orange.'
+              : '$extra, marked in orange.',
+        );
+      } else if (differs || missing) {
+        said.add('Differences are marked in orange.');
       }
     }
-    final differs = rows.any((row) => row.online != null);
-    final summary = own.isEmpty
-        ? 'Your album has no tracks to compare.'
-        : '${matchEvidence(entry, matchedTracks(entry, _candidate))}.'
-              '${differs ? ' Differences are marked in orange.' : ''}';
-    final more = rows.length - AlbumMatchReviewScreen.collapsedCount;
-    final shown = _expanded || more <= 0
-        ? rows
-        : rows.sublist(0, AlbumMatchReviewScreen.collapsedCount);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         heading,
         const SizedBox(height: 1),
-        Text(summary, style: muted),
-        for (final row in shown)
-          MergeSemantics(
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 40),
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: colors.divider)),
-              ),
-              child: Row(
-                children: [
-                  if (row.number case final number?)
-                    SizedBox(
-                      width: MediaQuery.textScalerOf(context).scale(26),
-                      child: Text(
-                        '$number',
-                        style: muted.copyWith(fontSize: 14),
+        Text(said.join(' '), style: muted),
+        for (final (at, part) in parts.indexed) ..._part(at, part, muted),
+      ],
+    );
+  }
+
+  /// The list in the parts it is shown in: one, or one per disc of the album
+  /// and then each disc only the match has.
+  List<_Part> _parts(List<Track> own, TrackFit? fit, DiscNames? names) {
+    final online = _candidate.tracks;
+    List<_Row> theirs(List<int> places) => [
+      for (final (i, at) in places.indexed)
+        (
+          number: i + 1,
+          title: online[at].title,
+          online: null,
+          length: online[at].length,
+        ),
+    ];
+    final onlineDiscs = splitDiscs(online.map((track) => track.disc));
+    if (fit == null) {
+      if (onlineDiscs.length > 1) {
+        return [
+          for (final (disc, places) in onlineDiscs)
+            _Part(discTitle(disc), theirs(places)),
+        ];
+      }
+      return [
+        _Part(null, [
+          for (final (i, track) in online.indexed)
+            (number: i + 1, title: track.title, online: null, length: null),
+        ]),
+      ];
+    }
+    _Row mine(int at) {
+      final track = own[at];
+      final their = switch (fit.places[at]) {
+        final place? => online[place].title,
+        null => null,
+      };
+      return (
+        number: track.n,
+        title: track.title,
+        online: their == null
+            ? 'Not on the online album'
+            : sameText(track.title, their)
+            ? null
+            : 'Online: $their',
+        length: track.length,
+      );
+    }
+
+    final discs = splitDiscs(own.map((track) => track.disc));
+    if (!fit.byDisc && discs.length < 2) {
+      return [
+        _Part(null, [for (var at = 0; at < own.length; at++) mine(at)]),
+      ];
+    }
+    final missing = {
+      for (final pair in fit.discs)
+        if (pair.their == null) pair.own,
+    };
+    return [
+      for (final (disc, places) in discs)
+        _Part(discTitle(disc, names?[disc]), [
+          for (final at in places) mine(at),
+        ], only: missing.contains(disc) ? 'Only in your album' : null),
+      for (final (disc, places) in onlineDiscs)
+        if (fit.extra.contains(disc))
+          _Part(
+            discTitle(disc),
+            theirs(places),
+            only: 'Only in the online album',
+            online: true,
+          ),
+    ];
+  }
+
+  /// A part's heading, its first tracks and the row that shows the others.
+  Iterable<Widget> _part(int at, _Part part, TextStyle muted) sync* {
+    final title = part.title;
+    if (title != null) yield _DiscHead(title, part);
+    final count = title == null
+        ? AlbumMatchReviewScreen.collapsedCount
+        : part.only == null
+        ? AlbumMatchReviewScreen.collapsedOnDisc
+        : AlbumMatchReviewScreen.collapsedOnly;
+    final more = part.rows.length - count;
+    // On a disc one more is shown rather than counted.
+    final folds = more > (title == null ? 0 : 1);
+    final open = _expanded.contains(at);
+    for (final row in folds && !open ? part.rows.take(count) : part.rows) {
+      yield _ReviewRow(row, differs: part.only != null, onDisc: title != null);
+    }
+    if (!folds) return;
+    final String label;
+    if (open) {
+      label = 'Show fewer';
+    } else if (title == null) {
+      label = '$more more';
+    } else {
+      final matching =
+          part.only == null &&
+          part.rows.skip(count).every((row) => row.online == null);
+      label = matching ? '… $more more, all matching' : '… $more more';
+    }
+    yield Semantics(
+      button: true,
+      child: RowInkWell(
+        onTap: () => setState(() {
+          if (!_expanded.remove(at)) _expanded.add(at);
+        }),
+        child: Container(
+          constraints: BoxConstraints(minHeight: title == null ? 48 : 40),
+          padding: EdgeInsets.only(
+            left: MediaQuery.textScalerOf(context)
+                .scale(title == null ? 26 : 34),
+          ),
+          alignment: Alignment.centerLeft,
+          child: Text(
+            label,
+            style: muted.copyWith(
+              fontSize: 14,
+              color: part.only == null
+                  ? null
+                  : LibraryColors.of(context).differs,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A track of the Review screen's list; [online] is what the match has for it
+/// where that differs.
+typedef _Row = ({int? number, String title, String? online, String? length});
+
+/// A part of the list: the whole of it without a [title], or a disc.
+class _Part {
+  const _Part(this.title, this.rows, {this.only, this.online = false});
+
+  final String? title;
+  final List<_Row> rows;
+
+  /// Which side alone has the disc, and whether that is the match.
+  final String? only;
+  final bool online;
+}
+
+/// "Disc 1" with "8 tracks · 34:13" at its end; a disc only one side has is
+/// orange and says which.
+class _DiscHead extends StatelessWidget {
+  const _DiscHead(this.title, this.part);
+
+  final String title;
+  final _Part part;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = LibraryColors.of(context);
+    final only = part.only;
+    final muted = theme.textTheme.bodyMedium!.copyWith(
+      fontSize: 13.5,
+      height: 1.2,
+      color: only == null ? colors.muted : colors.differs,
+    );
+    return MergeSemantics(
+      child: Semantics(
+        header: true,
+        child: Container(
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.divider)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium!.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                        color: only == null ? null : colors.differs,
                       ),
                     ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          row.title,
-                          style: theme.textTheme.bodyMedium!.copyWith(
-                            fontSize: 16,
-                            height: 1.2,
-                          ),
-                        ),
-                        if (row.online case final online?) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            online,
-                            style: theme.textTheme.bodyMedium!.copyWith(
-                              fontSize: 14,
-                              height: 1.2,
-                              fontWeight: FontWeight.w500,
-                              color: colors.differs,
-                            ),
-                          ),
-                        ],
-                      ],
+                    if (only != null) ...[
+                      const SizedBox(height: 2),
+                      Text(only, style: muted.copyWith(fontSize: 13)),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                tracksAndTotal(part.rows.map((row) => row.length)),
+                style: muted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A track with the match's version under it where that differs; all orange
+/// ([differs]) on a disc only one side has.
+class _ReviewRow extends StatelessWidget {
+  const _ReviewRow(this.row, {required this.differs, required this.onDisc});
+
+  final _Row row;
+  final bool differs;
+  final bool onDisc;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = LibraryColors.of(context);
+    final orange = differs ? colors.differs : null;
+    final muted = theme.textTheme.bodyMedium!.copyWith(
+      fontSize: 14,
+      height: 1.3,
+      color: orange ?? colors.muted,
+    );
+    return MergeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          // On a disc only the discs are set apart.
+          border: onDisc
+              ? null
+              : Border(bottom: BorderSide(color: colors.divider)),
+        ),
+        child: Row(
+          children: [
+            if (row.number case final number?)
+              SizedBox(
+                width: MediaQuery.textScalerOf(context).scale(onDisc ? 34 : 26),
+                child: Text('$number', style: muted),
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    row.title,
+                    style: theme.textTheme.bodyMedium!.copyWith(
+                      fontSize: onDisc ? 15.5 : 16,
+                      height: 1.2,
+                      color: orange,
                     ),
                   ),
-                  // Known for a track list made by hand.
-                  if (row.length case final length?) ...[
-                    const SizedBox(width: 12),
-                    Text(length, style: muted.copyWith(fontSize: 14)),
+                  // The disc's heading says it for all of them.
+                  if (row.online case final online? when !differs) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      online,
+                      style: theme.textTheme.bodyMedium!.copyWith(
+                        fontSize: 14,
+                        height: 1.2,
+                        fontWeight: FontWeight.w500,
+                        color: colors.differs,
+                      ),
+                    ),
                   ],
                 ],
               ),
             ),
-          ),
-        if (more > 0)
-          Semantics(
-            button: true,
-            child: RowInkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 48),
-                padding: EdgeInsets.only(
-                  left: MediaQuery.textScalerOf(context).scale(26),
-                ),
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  _expanded ? 'Show fewer' : '$more more',
-                  style: muted.copyWith(fontSize: 14),
-                ),
-              ),
-            ),
-          ),
-      ],
+            // Known for a track list made by hand, and for the match's own.
+            if (row.length case final length?) ...[
+              const SizedBox(width: 12),
+              Text(length, style: muted),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

@@ -45,11 +45,7 @@ void main() {
   }) => suggestMatch(album, candidates, declined: declined)?.source;
 
   bool alike(String a, String b) =>
-      pairTracks(
-        [(title: a, artist: null)],
-        [(title: b, artist: null)],
-      ).single !=
-      null;
+      pairTracks([ListedTrack(a)], [ListedTrack(b)]).single != null;
 
   test('a typo or another spelling is still the same track', () {
     for (final (a, b) in const [
@@ -78,7 +74,7 @@ void main() {
   });
 
   test('each track is used once, the nearest place among equals', () {
-    ListedTrack of(String title) => (title: title, artist: null);
+    ListedTrack of(String title) => ListedTrack(title);
     expect(
       pairTracks(
         [of('Intro'), of('Danny Boy'), of('Intro')],
@@ -220,6 +216,182 @@ void main() {
     final kept = moveRatings(own.copyWith(tracks: alone), theirs);
     expect(kept.tracks, alone);
     expect(kept.lost, isEmpty);
+  });
+
+  group('several discs', () {
+    const monster = [
+      'Bad Romance',
+      'Alejandro',
+      'Monster',
+      'Speechless',
+      'Dance in the Dark',
+      'Telephone',
+      'So Happy I Could Die',
+      'Teeth',
+    ];
+    const fame = [
+      'Just Dance',
+      'LoveGame',
+      'Paparazzi',
+      'Poker Face',
+      'Money Honey',
+      'The Fame',
+    ];
+
+    /// A candidate with a disc of each list.
+    AlbumCandidate online(String source, List<List<String>> discs) =>
+        candidate(source, const []).copyWith(
+          tracks: [
+            for (final (disc, titles) in discs.indexed)
+              for (final title in titles)
+                TrackInfo(
+                  id: 'deezer:track:$title',
+                  title: title,
+                  disc: discs.length > 1 ? disc + 1 : null,
+                ),
+          ],
+        );
+
+    /// An album of the owner's with them.
+    Entry onDiscs(List<List<String>> discs) => album(const []).copyWith(
+      tracks: [
+        for (final (disc, titles) in discs.indexed)
+          for (final (i, title) in titles.indexed)
+            Track(
+              disc: discs.length > 1 ? disc + 1 : null,
+              n: i + 1,
+              title: title,
+            ),
+      ],
+    );
+
+    ({List<String> said, String? extra}) evidence(Entry own, TrackFit fit) =>
+        discEvidence(
+          own.tracks!.map((track) => track.disc),
+          fit,
+          'the online album',
+        );
+
+    test('one disc matches the first of a deluxe edition', () {
+      final own = onDiscs([monster]);
+      final deluxe = online('deezer:album:2', [monster, fame]);
+      final fit = fitAlbum(own, deluxe);
+      expect(fit.discs, [(own: 1, their: 1)]);
+      expect(fit.matched, 8);
+      expect(fit.extra, [2]);
+      // The disc too many costs nothing.
+      expect(scoreOf(own, deluxe), (share: 100.0, score: 100.0, extra: 1));
+      expect(suggested(own, [deluxe]), deluxe.source);
+      // The edition of one disc is the album when both are there, and two
+      // deluxe ones are no clear winner.
+      final plain = online('deezer:album:1', [monster]);
+      expect(suggested(own, [deluxe, plain]), plain.source);
+      final other = online('deezer:album:3', [monster, fame]);
+      expect(suggested(own, [deluxe, other]), isNull);
+      // Nor is a poorer one of one disc the album before a better deluxe.
+      final poorer = online('deezer:album:4', [monster.sublist(0, 7)]);
+      expect(suggested(own, [deluxe, poorer]), isNull);
+
+      final (:said, :extra) = evidence(own, fit);
+      expect(said, ['Disc 1: 8 of 8 tracks match.']);
+      expect(extra, 'Disc 2 is only in the online album');
+    });
+
+    test('a disc missing online counts against the match', () {
+      final own = onDiscs([monster, fame]);
+      final plain = online('deezer:album:1', [monster]);
+      final of = scoreOf(own, plain);
+      expect(of.extra, 0);
+      expect(of.score, closeTo(100 * 8 / 14, 0.01));
+      expect(suggested(own, [plain]), isNull);
+      final (:said, :extra) = evidence(own, fitAlbum(own, plain));
+      expect(said, [
+        'Disc 1: 8 of 8 tracks match.',
+        'Disc 2 isn’t in the online album.',
+      ]);
+      expect(extra, isNull);
+      // The whole album is the clear winner over it.
+      final whole = online('deezer:album:2', [monster, fame]);
+      expect(suggested(own, [plain, whole]), whole.source);
+    });
+
+    test('discs in another order are paired by what is on them', () {
+      final own = onDiscs([monster, fame]);
+      final turned = online('deezer:album:1', [fame, monster]);
+      final fit = fitAlbum(own, turned);
+      expect(fit.discs, [(own: 1, their: 2), (own: 2, their: 1)]);
+      expect(fit.matched, 14);
+      expect(fit.places.first, 6, reason: 'its place in the whole list');
+      expect(scoreOf(own, turned).score, 100);
+      expect(evidence(own, fit).said, [
+        'Disc 1: 8 of 8 tracks match Disc 2 of the online album.',
+        'Disc 2: 6 of 6 tracks match Disc 1 of the online album.',
+      ]);
+    });
+
+    test('the lengths tell discs with the same titles apart', () {
+      List<ListedTrack> timed(List<String> lengths) => [
+        for (final (i, length) in lengths.indexed)
+          ListedTrack(
+            i.isEven ? 'Allegro' : 'Largo',
+            length: length,
+            disc: i ~/ 2 + 1,
+          ),
+      ];
+      final fit = fitLists(
+        timed(['3:00', '4:00', '5:00', '6:00']),
+        timed(['5:01', '6:00', '3:00', '3:59']),
+        whole: true,
+      );
+      expect(fit.discs, [(own: 1, their: 2), (own: 2, their: 1)]);
+      expect(fit.places, [2, 3, 0, 1]);
+    });
+
+    test('a list typed without discs is compared as one', () {
+      final own = onDiscs([
+        [...monster, ...fame],
+      ]);
+      final deluxe = online('deezer:album:2', [monster, fame]);
+      final fit = fitAlbum(own, deluxe);
+      expect(fit.byDisc, isFalse);
+      expect(fit.extra, isEmpty);
+      expect(fit.matched, 14);
+      expect(scoreOf(own, deluxe).score, 100);
+      // Its work headings are no part of what is compared.
+      final headed = own.copyWith(
+        tracks: [
+          for (final track in own.tracks!)
+            track.copyWith(work: 'Symphony No. 9'),
+        ],
+      );
+      expect(fitAlbum(headed, deluxe).places, fit.places);
+    });
+
+    test('a moved rating has its disc on an album of several', () {
+      final list = onDiscs([
+        monster,
+        ['Just Dance', 'My Own Song'],
+      ]);
+      final own = list.copyWith(
+        tracks: [
+          for (final track in list.tracks!)
+            track.copyWith(
+              rating: const {'Teeth', 'Just Dance'}.contains(track.title)
+                  ? 9
+                  : null,
+            ),
+        ],
+      );
+      List<(String, int?)> places(AlbumCandidate candidate) => [
+        for (final track in moveRatings(own, candidate).tracks)
+          (track.title, track.disc),
+      ];
+      expect(places(online('a:album:1', [monster, fame])), [
+        ('Teeth', 1),
+        ('Just Dance', 2),
+      ]);
+      expect(places(online('a:album:2', [monster])), [('Teeth', null)]);
+    });
   });
 
   test('a candidate survives the cache', () {

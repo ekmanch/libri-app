@@ -65,6 +65,31 @@ void main() {
     },
   );
 
+  test('a list kept from before lists had discs is fetched again, and stands '
+      'while it cannot be', () async {
+    final directory = Directory.systemTemp.createTempSync('libri-lists');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    store = FileTrackListStore(directory);
+    const source = 'deezer:album:91627';
+    final dirt = album('music/dirt', title: 'Dirt', source: source);
+    File('${directory.path}/tracks/deezer-album-91627.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'version': 1,
+          'source': source,
+          'tracks': [
+            {'id': 'deezer:track:1016550', 'title': 'Them Bones'},
+          ],
+        }),
+      );
+    fake = FakeLookupSource(failure: LookupFailure.offline);
+    expect((await service().load(dirt))!.tracks, hasLength(1));
+    fake = FakeLookupSource();
+    expect((await service().load(dirt))!.tracks, hasLength(13));
+    expect((await service().load(dirt))!.fromCache, isTrue);
+  });
+
   test('an album from the second catalog is listed by that catalog, never '
       'by the music source', () async {
     final apple = ITunesMusicSource(

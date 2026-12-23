@@ -14,11 +14,12 @@ import 'track_info.dart';
 
 /// A match found for an album, with how many of the album's tracks it has.
 class FoundMatch {
-  FoundMatch(Entry album, this.candidate)
-    : matched = matchedTracks(album, candidate);
+  FoundMatch(Entry album, this.candidate) : fit = fitAlbum(album, candidate);
 
   final AlbumCandidate candidate;
-  final int matched;
+  final TrackFit fit;
+
+  int get matched => fit.matched;
 }
 
 /// Looks for the album an entry may be (Entry › Details: album, possible
@@ -43,6 +44,10 @@ class AlbumMatchService {
   static const lookAgain = Duration(days: 14);
   static const retry = Duration(minutes: 10);
 
+  /// Written into the file; 2 since the track lists in it have discs. An
+  /// older file is looked for again.
+  static const version = 2;
+
   /// The most candidates whose tracks are asked for.
   static const mostAsked = 40;
 
@@ -54,6 +59,7 @@ class AlbumMatchService {
   /// Reads the answers once.
   Future<void> load() => _loading ??= () async {
     final json = await cache?.read();
+    if (json?['version'] != version) return;
     if (json?['albums'] case final Map<String, Object?> rows) {
       for (final MapEntry(:key, :value) in rows.entries) {
         if (_Record.fromJson(value) case final record?) {
@@ -70,8 +76,10 @@ class AlbumMatchService {
     album.creator ?? '',
     album.year ?? '',
     declined.join(' '),
+    // "2-5" on the second of several discs, "5" on one.
     for (final track in album.tracks ?? const [])
-      '${track.n ?? ''} ${track.title}',
+      '${track.disc == null ? '' : '${track.disc}-'}${track.n ?? ''} '
+          '${track.title}',
   ].join('\n');
 
   _Record? _recordOf(Entry album, OnlineMatches matches) {
@@ -249,6 +257,7 @@ class AlbumMatchService {
     unawaited(
       cache
           .write({
+            'version': version,
             'albums': {
               for (final MapEntry(:key, :value) in _records.entries)
                 key: value.toJson(),

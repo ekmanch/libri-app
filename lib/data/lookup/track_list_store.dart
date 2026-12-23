@@ -6,7 +6,9 @@ import 'track_info.dart';
 
 /// Where fetched track lists are kept, by the album's lookup id.
 abstract class TrackListStore {
-  Future<List<TrackInfo>?> read(String albumSource);
+  /// The kept list, or null. With [current] only one that says which disc
+  /// each track is on: a list kept from before 2026-12-22 does not.
+  Future<List<TrackInfo>?> read(String albumSource, {bool current = false});
   Future<void> write(String albumSource, List<TrackInfo> tracks);
 
   /// Drops every list but those of [keepSources].
@@ -18,8 +20,10 @@ class MemoryTrackListStore implements TrackListStore {
   final _lists = <String, List<TrackInfo>>{};
 
   @override
-  Future<List<TrackInfo>?> read(String albumSource) async =>
-      _lists[albumSource];
+  Future<List<TrackInfo>?> read(
+    String albumSource, {
+    bool current = false,
+  }) async => _lists[albumSource];
 
   @override
   Future<void> write(String albumSource, List<TrackInfo> tracks) async {
@@ -41,6 +45,9 @@ class FileTrackListStore implements TrackListStore {
 
   static const _encoder = JsonEncoder.withIndent('  ');
 
+  /// Written into every file; 2 since its tracks have discs.
+  static const version = 2;
+
   Directory get _tracks =>
       Directory('${directory.path}${Platform.pathSeparator}tracks');
 
@@ -52,7 +59,10 @@ class FileTrackListStore implements TrackListStore {
   );
 
   @override
-  Future<List<TrackInfo>?> read(String albumSource) async {
+  Future<List<TrackInfo>?> read(
+    String albumSource, {
+    bool current = false,
+  }) async {
     final file = _file(albumSource);
     try {
       if (!await file.exists()) return null;
@@ -60,6 +70,7 @@ class FileTrackListStore implements TrackListStore {
       if (json is! Map<String, Object?> || json['source'] != albumSource) {
         return null;
       }
+      if (current && json['version'] != version) return null;
       return [
         for (final item in json['tracks'] as List<Object?>? ?? const [])
           ?TrackInfo.fromJson(item),
@@ -74,6 +85,7 @@ class FileTrackListStore implements TrackListStore {
       writeAtomically(
         _file(albumSource),
         '${_encoder.convert({
+          'version': version,
           'source': albumSource,
           'fetched': DateTime.now().toUtc().toIso8601String(),
           'tracks': [for (final t in tracks) t.toJson()],

@@ -9,6 +9,7 @@ import '../data/models/entry_status.dart';
 import '../data/models/media_type.dart';
 import '../data/models/released.dart';
 import '../data/models/track.dart';
+import 'disc_albums.dart';
 import 'fake_lookup.dart';
 
 /// The music lookup of the fake (Add / edit entry › Music search), with the
@@ -433,8 +434,21 @@ LookupMatch _compilation(int year, String id) => LookupMatch(
   coverUrl: 'fake://cover/square/$id',
 );
 
-/// The compilations titled [title].
+/// The compilations titled [title], and Lady Gaga's album of two discs.
 List<TitledAlbum> fakeTitledAlbums(String title) => [
+  if (title.toLowerCase().startsWith('the fame monster'))
+    (
+      album: const LookupMatch(
+        type: MediaType.music,
+        title: 'The Fame Monster (Deluxe Edition)',
+        source: fameMonsterMatch,
+        creator: 'Lady Gaga',
+        released: Released(2009),
+        recordType: 'album',
+        coverUrl: 'fake://cover/square/$fameMonsterMatch',
+      ),
+      tracks: fameMonsterTracks.length,
+    ),
   if (title.toLowerCase() == 'irish pub songs')
     for (final (year, id, tracks) in _compilations)
       (album: _compilation(year, id), tracks: tracks.length),
@@ -442,6 +456,7 @@ List<TitledAlbum> fakeTitledAlbums(String title) => [
 
 /// The track list of the compilation with the id [source], or null.
 List<TrackInfo>? fakeCompilationTracks(String source) {
+  if (source == fameMonsterMatch) return fameMonsterTracks;
   for (final (_, id, tracks) in _compilations) {
     if (id != source) continue;
     return [
