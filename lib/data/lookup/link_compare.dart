@@ -5,6 +5,7 @@
 /// tells it (`link_check/compare.rs` and `album_match.rs` in `libri-kde`).
 library;
 
+import '../discs.dart';
 import '../models/entry.dart';
 import '../models/entry_kind.dart';
 import '../models/link_snapshot.dart';
@@ -16,111 +17,16 @@ import 'track_info.dart';
 /// A run of text, and whether it is marked as different.
 typedef Run = ({String text, bool differs});
 
-/// Two lengths this many seconds apart are shown as the same.
-const _sameLength = 2;
-
 // Tracks.
 
-/// Which of an album's tracks another list has.
-class TrackFit {
-  const TrackFit(this.places, this.length);
-
-  /// For each of the album's tracks, its place in the other list.
-  final List<int?> places;
-
-  /// How many tracks the two lists have side by side.
-  final int length;
-
-  int get matched => places.nonNulls.length;
-
-  double get _share => length == 0 ? 0 : matched / length;
-}
-
-bool? _sameTime(String? a, String? b) {
-  final (x, y) = (secondsOf(a), secondsOf(b));
-  return x == null || y == null ? null : (x - y).abs() <= _sameLength;
-}
-
-/// The places of [tracks] on each disc, in disc order: one part for a list
-/// without discs.
-List<List<int>> _byDisc(List<SeenTrack> tracks) {
-  final parts = <int, List<int>>{};
-  for (final (i, track) in tracks.indexed) {
-    parts.putIfAbsent(track.disc ?? 1, () => []).add(i);
-  }
-  return [for (final disc in parts.keys.toList()..sort()) parts[disc]!];
-}
-
-/// Fits [theirs] to [own], disc by disc when either is on several: each of
-/// the album's discs takes the disc with the most of its titles, then of its
-/// lengths, the best pairs first. A list on one disc that has several
-/// discs' tracks fits better as one list, and is compared so.
+/// [own]'s tracks beside [theirs], disc by disc as an album's match is
+/// compared ([fitLists]).
 TrackFit fitTracks(List<SeenTrack> own, List<SeenTrack> theirs) {
-  List<int?> pair(Iterable<int> a, Iterable<int> b) => pairTracks(
-    [for (final i in a) (title: own[i].title, artist: null)],
-    [for (final i in b) (title: theirs[i].title, artist: null)],
-  );
-  int longer(int a, int b) => a > b ? a : b;
-  final asOne = TrackFit(
-    pair(own.indexed.map((t) => t.$1), theirs.indexed.map((t) => t.$1)),
-    longer(own.length, theirs.length),
-  );
-  final (mine, others) = (_byDisc(own), _byDisc(theirs));
-  if (own.isEmpty || theirs.isEmpty || (mine.length < 2 && others.length < 2)) {
-    return asOne;
-  }
-  final pairs =
-      <({double titles, double lengths, int i, int j, List<int?> at})>[];
-  for (final (i, a) in mine.indexed) {
-    for (final (j, b) in others.indexed) {
-      final at = pair(a, b);
-      final titles = at.nonNulls.length;
-      var lengths = 0;
-      for (var n = 0; n < a.length && n < b.length; n++) {
-        if (_sameTime(own[a[n]].length, theirs[b[n]].length) ?? false) {
-          lengths++;
-        }
-      }
-      final of = longer(a.length, b.length);
-      // Nothing in common is no pair; the lengths alone make one when most
-      // of them agree.
-      if (titles > 0 || 2 * lengths > of) {
-        pairs.add((
-          titles: titles / of,
-          lengths: lengths / of,
-          i: i,
-          j: j,
-          at: at,
-        ));
-      }
-    }
-  }
-  final sorted = pairs.indexed.toList()
-    ..sort((x, y) {
-      final (a, b) = (x.$2, y.$2);
-      final titles = b.titles.compareTo(a.titles);
-      if (titles != 0) return titles;
-      final lengths = b.lengths.compareTo(a.lengths);
-      if (lengths != 0) return lengths;
-      final away = (a.i - a.j).abs().compareTo((b.i - b.j).abs());
-      return away != 0 ? away : x.$1 - y.$1;
-    });
-  final places = List<int?>.filled(own.length, null);
-  final (takenA, takenB) = (<int>{}, <int>{});
-  var length = own.length;
-  for (final (_, found) in sorted) {
-    if (takenA.contains(found.i) || takenB.contains(found.j)) continue;
-    takenA.add(found.i);
-    takenB.add(found.j);
-    final (a, b) = (mine[found.i], others[found.j]);
-    length += longer(a.length, b.length) - a.length;
-    for (final (n, place) in found.at.indexed) {
-      if (place != null) places[a[n]] = b[place];
-    }
-  }
-  final byDisc = TrackFit(places, length);
-  final oneDisc = mine.length < 2 || others.length < 2;
-  return oneDisc && asOne._share > byDisc._share ? asOne : byDisc;
+  List<ListedTrack> listed(List<SeenTrack> tracks) => [
+    for (final track in tracks)
+      ListedTrack(track.title, length: track.length, disc: track.disc),
+  ];
+  return fitLists(listed(own), listed(theirs), whole: true);
 }
 
 /// The album of a snapshot as the Album match review compares it.
@@ -133,7 +39,12 @@ AlbumCandidate candidateOf(LinkSnapshot album) => AlbumCandidate(
   coverUrl: album.cover,
   tracks: [
     for (final track in album.tracks)
-      TrackInfo(id: track.id ?? '', title: track.title),
+      TrackInfo(
+        id: track.id ?? '',
+        title: track.title,
+        length: track.length,
+        disc: track.disc,
+      ),
   ],
 );
 
@@ -193,6 +104,7 @@ enum _Fact {
   seasons,
   episodes,
   specials,
+  discs,
   tracks,
   length,
   runtime,
@@ -209,6 +121,7 @@ Map<_Fact, String> _facts(LinkSnapshot side) {
     _Fact.seasons: ?some(side.seasonCount, 'season'),
     _Fact.episodes: ?some(side.episodeCount, 'episode'),
     _Fact.specials: ?some(side.specials, 'special'),
+    if (side.discs > 1) _Fact.discs: discsText(side.discs),
     _Fact.tracks: ?some(side.tracks.length, 'track'),
     _Fact.length: ?side.length ?? (total == null ? null : minutesText(total)),
     if (side.runtime case final minutes?) _Fact.runtime: '$minutes min',
@@ -218,16 +131,24 @@ Map<_Fact, String> _facts(LinkSnapshot side) {
 
 /// "2008 · 15 tracks · 66:02", what differs from [other] marked; a show's
 /// episodes on a line of their own. A fact the other side does not know is
-/// no difference, except specials beside a list without them.
+/// no difference, except specials beside a list without them and discs beside
+/// a list on one.
 List<List<Run>> factLines(LinkSnapshot side, [LinkSnapshot? other]) {
   final theirs = other == null ? const <_Fact, String>{} : _facts(other);
   final listed = other != null && other.episodeCount > 0;
+  // Discs the other side does not say it has: it is on one, unless its list
+  // is this one's as a whole (a record kept from before discs).
+  final oneDisc =
+      other != null &&
+      side.discs > 1 &&
+      other.tracks.isNotEmpty &&
+      fitTracks(side.tracks, other.tracks).byDisc;
   final lines = <List<Run>>[[]];
   for (final MapEntry(key: fact, value: words) in _facts(side).entries) {
     if (fact == _Fact.episodes && lines.last.isNotEmpty) lines.add([]);
     final their = theirs[fact];
     final differs = their == null
-        ? listed && fact == _Fact.specials
+        ? (listed && fact == _Fact.specials) || (oneDisc && fact == _Fact.discs)
         : their != words;
     final line = lines.last;
     if (line.isEmpty) {
@@ -301,6 +222,22 @@ class MatchingLine extends DetailLine {
   final int count;
 }
 
+/// A disc of an album compared disc by disc, over its tracks: "Disc 2",
+/// "14 tracks · 51:30".
+class DiscLine extends DetailLine {
+  const DiscLine(this.number, this.aside, {this.theirAside, this.only});
+
+  final int number;
+  final String aside;
+
+  /// What the replacement's disc holds, when that is another number of
+  /// tracks.
+  final String? theirAside;
+
+  /// Set when one side alone has it.
+  final OnlyOn? only;
+}
+
 /// A season, which opens on its episodes.
 class SeasonLine extends DetailLine {
   const SeasonLine({
@@ -357,50 +294,110 @@ List<DetailLine> linkDetails(
 }
 
 List<DetailLine> _trackLines(List<SeenTrack> own, List<SeenTrack>? theirs) {
+  String aside(List<SeenTrack> tracks, List<int> places) =>
+      tracksAndTotal(places.map((at) => tracks[at].length));
   if (theirs == null || theirs.isEmpty || own.isEmpty) {
+    final only = own.isEmpty ? theirs ?? own : own;
+    final discs = splitDiscs(only.map((track) => track.disc));
     return [
-      for (final (i, track) in (own.isEmpty ? theirs ?? own : own).indexed)
-        ItemLine(number: i + 1, title: track.title, aside: track.length),
-    ];
-  }
-  final places = fitTracks(own, theirs).places;
-  return _collapsed(
-    _merged(
-      own: [
-        for (final (i, track) in own.indexed)
-          switch (places[i]) {
-            final place? => ItemLine(
-              number: i + 1,
-              title: track.title,
-              aside: track.length,
-              theirTitle: sameText(track.title, theirs[place].title)
-                  ? null
-                  : theirs[place].title,
-              theirAside: _sameTime(track.length, theirs[place].length) == false
-                  ? theirs[place].length
-                  : null,
-            ),
-            null => ItemLine(
-              number: i + 1,
-              title: track.title,
-              aside: track.length,
-              only: OnlyOn.oldLink,
-            ),
-          },
-      ],
-      places: places,
-      theirs: [
-        for (final (i, track) in theirs.indexed)
+      for (final (disc, places) in discs) ...[
+        if (discs.length > 1) DiscLine(disc, aside(only, places)),
+        for (final (i, at) in places.indexed)
           ItemLine(
             number: i + 1,
-            title: track.title,
-            aside: track.length,
-            only: OnlyOn.replacement,
+            title: only[at].title,
+            aside: only[at].length,
           ),
       ],
-    ),
+    ];
+  }
+  final fit = fitTracks(own, theirs);
+  final mine = splitDiscs(own.map((track) => track.disc));
+  final others = splitDiscs(theirs.map((track) => track.disc));
+  // The places on the other list that are compared with each of the discs.
+  final beside = [for (final _ in mine) <int>[]];
+  if (fit.byDisc) {
+    for (final (i, pair) in fit.discs.indexed) {
+      for (final (disc, places) in others) {
+        if (disc == pair.their) beside[i].addAll(places);
+      }
+    }
+  } else {
+    // Compared as one list: a track only they have goes with the disc of
+    // the one before it.
+    var at = 0;
+    for (final place in [for (final (_, places) in others) ...places]) {
+      final same = fit.places.indexOf(place);
+      if (same >= 0) at = mine.indexWhere((disc) => disc.$2.contains(same));
+      beside[at].add(place);
+    }
+  }
+  ItemLine theirLine(int place, int number) => ItemLine(
+    number: number,
+    title: theirs[place].title,
+    aside: theirs[place].length,
+    only: OnlyOn.replacement,
   );
+  final numbers = {
+    for (final (_, places) in others)
+      for (final (i, place) in places.indexed) place: i + 1,
+  };
+  return [
+    for (final (i, (disc, places)) in mine.indexed) ...[
+      if (mine.length > 1 || fit.byDisc)
+        DiscLine(
+          disc,
+          aside(own, places),
+          theirAside:
+              fit.byDisc &&
+                  beside[i].isNotEmpty &&
+                  beside[i].length != places.length
+              ? aside(theirs, beside[i])
+              : null,
+          only: fit.byDisc && beside[i].isEmpty ? OnlyOn.oldLink : null,
+        ),
+      ..._collapsed(
+        _merged(
+          own: [
+            for (final (n, at) in places.indexed)
+              _ownLine(
+                n + 1,
+                own[at],
+                fit.places[at] == null ? null : theirs[fit.places[at]!],
+              ),
+          ],
+          places: [
+            for (final at in places)
+              fit.places[at] == null
+                  ? null
+                  : beside[i].indexOf(fit.places[at]!),
+          ],
+          theirs: [
+            for (final place in beside[i]) theirLine(place, numbers[place]!),
+          ],
+        ),
+      ),
+    ],
+    for (final (disc, places) in others)
+      if (fit.extra.contains(disc)) ...[
+        DiscLine(disc, aside(theirs, places), only: OnlyOn.replacement),
+        for (final (n, place) in places.indexed) theirLine(place, n + 1),
+      ],
+  ];
 }
+
+ItemLine _ownLine(int number, SeenTrack track, SeenTrack? their) => ItemLine(
+  number: number,
+  title: track.title,
+  aside: track.length,
+  theirTitle: their == null || sameText(track.title, their.title)
+      ? null
+      : their.title,
+  theirAside: their != null && sameLength(track.length, their.length) == false
+      ? their.length
+      : null,
+  only: their == null ? OnlyOn.oldLink : null,
+);
 
 /// [own] with those of [theirs] no place names, each after the line its
 /// neighbor before it is on.
@@ -624,14 +621,28 @@ String linkEvidence(Entry entry, LinkSnapshot last, LinkSnapshot their) {
       'Same ISBN.',
   ];
   if (last.tracks.isNotEmpty && their.tracks.isNotEmpty) {
-    final matched = fitTracks(last.tracks, their.tracks).matched;
-    final all = last.tracks.length;
-    said.add(
-      all == 1
-          ? 'The one track ${matched == 1 ? 'matches' : 'does not match'}.'
-          : '$matched of $all tracks match.',
-    );
-    final more = their.tracks.length - matched;
+    final fit = fitTracks(last.tracks, their.tracks);
+    final matched = fit.matched;
+    if (fit.byDisc) {
+      final (said: discs, :extra) = discEvidence(
+        last.tracks.map((track) => track.disc),
+        fit,
+        'the replacement',
+      );
+      said.addAll(discs);
+      if (extra != null) said.add('$extra.');
+    } else {
+      final all = last.tracks.length;
+      said.add(
+        all == 1
+            ? 'The one track ${matched == 1 ? 'matches' : 'does not match'}.'
+            : '$matched of $all tracks match.',
+      );
+    }
+    // On the discs both have: a whole disc more is said as one.
+    final more =
+        their.tracks.where((t) => !fit.extra.contains(t.disc ?? 1)).length -
+        matched;
     if (more > 0) {
       said.add('The replacement has ${countOf(more, 'extra track')}.');
     }

@@ -59,7 +59,11 @@ class LinkSnapshot {
           : [
               for (final track in entry.tracks ?? const [])
                 if (track.n != null)
-                  SeenTrack(title: track.title, length: track.length),
+                  SeenTrack(
+                    title: track.title,
+                    length: track.length,
+                    disc: track.disc,
+                  ),
             ],
       seasons: [
         for (final season in entry.seasons ?? const [])
@@ -122,6 +126,10 @@ class LinkSnapshot {
   int get specials => seasons
       .where((s) => s.number == 0)
       .fold(0, (sum, s) => sum + s.episodes.length);
+
+  /// How many discs its tracks are on.
+  int get discs =>
+      tracks.isEmpty ? 1 : {for (final track in tracks) track.disc ?? 1}.length;
 
   /// How long the tracks are together, when every length is known.
   int? get totalSeconds {

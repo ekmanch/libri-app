@@ -350,7 +350,12 @@ final linkCheckerProvider = Provider<LinkChecker>((ref) {
     store: ref.watch(linkCheckStoreProvider),
     knownTracks: (album) async => [
       for (final track in await tracks.read(album.source ?? '') ?? const [])
-        SeenTrack(title: track.title, id: track.id),
+        SeenTrack(
+          title: track.title,
+          id: track.id,
+          length: track.length,
+          disc: track.disc,
+        ),
     ],
     onRelinked: (entryId) => ref.read(artworkResolverProvider).forget(entryId),
     now: seasonClock,

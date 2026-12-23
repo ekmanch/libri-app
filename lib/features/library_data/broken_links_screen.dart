@@ -218,6 +218,7 @@ class _BrokenLinksScreenState extends ConsumerState<BrokenLinksScreen> {
   List<Widget> _detail(DetailLine line) => switch (line) {
     ItemLine() => [_ItemRow(line)],
     MatchingLine(:final count) => [_MatchingRow(count)],
+    DiscLine() => [_DiscRow(line)],
     FactLine() => [_FactRow(line)],
     SeasonLine() => [
       _SeasonRow(
@@ -414,6 +415,72 @@ class _MatchingRow extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// "Disc 2" over its tracks, with how many and how long at the end; orange
+/// when one side alone has it.
+class _DiscRow extends StatelessWidget {
+  const _DiscRow(this.line);
+
+  final DiscLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    final only = line.only != null;
+    return MergeSemantics(
+      child: Semantics(
+        header: true,
+        child: _Line(
+          minHeight: 44,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Disc ${line.number}',
+                      style: _titleStyle(
+                        context,
+                        differs: only,
+                      ).copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                    if (line.only case final only?) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        only.label,
+                        style: _asideStyle(
+                          context,
+                          differs: true,
+                        ).copyWith(fontSize: 13),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(line.aside, style: _asideStyle(context, differs: only)),
+                  if (line.theirAside case final their?) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      their,
+                      style: _asideStyle(
+                        context,
+                        differs: true,
+                      ).copyWith(fontWeight: FontWeight.w500),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// "Season 2 · 2025", with how many episodes it has; a button that lists

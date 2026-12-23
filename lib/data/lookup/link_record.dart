@@ -16,6 +16,7 @@
 /// - Google Books answers 404.
 library;
 
+import '../discs.dart';
 import '../models/day.dart';
 import '../models/entry.dart';
 import '../models/link_snapshot.dart';
@@ -341,17 +342,16 @@ LinkSnapshot? _igdb(Map<String, Object?> game) {
 /// The tracks with their discs as the desktop counts them: from 1 without a
 /// gap on every track, or on none when they are all on one; in disc order.
 List<SeenTrack> _tidy(List<SeenTrack> tracks) {
-  final discs = {for (final track in tracks) track.disc ?? 1}.toList()..sort();
+  final discs = toldDiscs([for (final track in tracks) track.disc]);
   return [
-    for (final (i, disc) in discs.indexed)
-      for (final track in tracks)
-        if ((track.disc ?? 1) == disc)
-          SeenTrack(
-            disc: discs.length < 2 ? null : i + 1,
-            title: track.title,
-            length: track.length,
-            id: track.id,
-          ),
+    for (final (_, places) in splitDiscs(discs))
+      for (final at in places)
+        SeenTrack(
+          disc: discs[at],
+          title: tracks[at].title,
+          length: tracks[at].length,
+          id: tracks[at].id,
+        ),
   ];
 }
 
