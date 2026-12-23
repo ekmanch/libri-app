@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/images/artwork_providers.dart';
@@ -32,6 +31,7 @@ import 'package:library_app/widgets/cached_image.dart';
 import 'package:library_app/widgets/cover_image.dart';
 import 'package:library_app/widgets/cover_placeholder.dart';
 import 'package:library_app/widgets/underline_tabs.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump.dart';
 import '../../helpers/pump_app.dart';

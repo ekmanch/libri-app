@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/images/large_cover.dart';
 import '../../data/lookup/album_match.dart';

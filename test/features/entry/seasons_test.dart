@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
@@ -17,6 +16,7 @@ import 'package:library_app/widgets/segmented_control.dart';
 import '../../helpers/pump_app.dart';
 
 import 'package:library_app/theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _Opener extends StatelessWidget {
   const _Opener(this.entryId);

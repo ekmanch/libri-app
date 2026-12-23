@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/covers/cover_files.dart';
@@ -22,6 +21,7 @@ import 'package:library_app/dev/fake_lookup.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/widgets/cover_choice.dart';
 import 'package:library_app/features/entry/cover_picker_sheet.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 import '../../helpers/sample_library.dart';

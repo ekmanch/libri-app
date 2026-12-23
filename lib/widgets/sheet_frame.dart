@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The inside of a bottom sheet: grabber, optional title row, content.
 /// Side padding is 20 px like the screens. The sheet itself comes from

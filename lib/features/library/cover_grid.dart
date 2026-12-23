@@ -2,8 +2,8 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The two lines of text under a cover or a photo in a grid (the Library
 /// "Grid cells" note): the title on up to [titleLines] lines and, directly

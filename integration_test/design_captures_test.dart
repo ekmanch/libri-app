@@ -11,7 +11,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -29,6 +28,7 @@ import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/sync/sync_state.dart';
 import 'package:library_app/main.dart';
 import 'package:library_app/widgets/underline_tabs.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Wraps the whole app, including dialogs in the root overlay.
 final _root = GlobalKey();

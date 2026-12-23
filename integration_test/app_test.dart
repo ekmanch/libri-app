@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -19,6 +18,7 @@ import 'package:library_app/features/first_run/first_run_flow.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/upcoming/upcoming_checks.dart';
 import 'package:library_app/main.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Run on the Linux dev target:
 //   tool/test_headless.sh integration_test/app_test.dart

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../library/cover_grid.dart';
 import '../../theme/app_theme.dart';

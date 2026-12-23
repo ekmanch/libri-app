@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_codec.dart';
 import 'package:library_app/data/models/entry.dart';
@@ -13,6 +12,7 @@ import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/features/entry/entry_details_sheet.dart';
 import 'package:library_app/widgets/app_buttons.dart';
 import 'package:library_app/widgets/app_icons.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fonts.dart';
 import '../../helpers/pump_app.dart';

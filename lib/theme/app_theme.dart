@@ -32,7 +32,7 @@
 // ExtraBold) in assets/fonts/, declared in pubspec.yaml. Titles are the
 // ExtraBold cut, tightened a little.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../data/models/media_type.dart';
 

@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/media_type.dart';
@@ -11,6 +10,7 @@ import 'package:library_app/widgets/entry_row.dart';
 import 'package:library_app/widgets/radio_mark.dart';
 import 'package:library_app/widgets/section_heading.dart';
 import 'package:library_app/widgets/type_kicker.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../helpers/pump.dart';
 

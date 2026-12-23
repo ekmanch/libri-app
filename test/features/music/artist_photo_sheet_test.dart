@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/covers/cover_store.dart';
@@ -20,6 +19,7 @@ import 'package:library_app/features/music/artist_screen.dart';
 import 'package:library_app/features/music/artist_tiles.dart';
 import 'package:library_app/features/music/artist_index.dart';
 import 'package:library_app/widgets/cover_choice.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 import '../../helpers/sample_library.dart';

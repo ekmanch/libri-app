@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/models/app_settings.dart';
@@ -8,6 +7,7 @@ import 'package:library_app/data/upcoming/follows.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/features/settings/follow_list_screen.dart';
 import 'package:library_app/widgets/check_box_mark.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 

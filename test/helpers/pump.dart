@@ -1,10 +1,10 @@
 import 'dart:ui' show Tristate;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Whether the semantics node under [finder] is marked selected.
 bool isSelected(WidgetTester tester, Finder finder) =>

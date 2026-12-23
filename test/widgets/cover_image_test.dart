@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/images/artwork_providers.dart';
 import 'package:library_app/data/images/large_cover_providers.dart';
@@ -10,6 +9,7 @@ import 'package:library_app/widgets/artist_photo.dart';
 import 'package:library_app/widgets/cached_image.dart';
 import 'package:library_app/widgets/cover_image.dart';
 import 'package:library_app/widgets/cover_placeholder.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../helpers/pump_app.dart';
 import '../helpers/sample_library.dart';

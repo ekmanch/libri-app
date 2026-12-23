@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/github/github_api.dart';
@@ -18,6 +17,7 @@ import 'package:library_app/features/shell/app_shell.dart';
 import 'package:library_app/features/sync/sync_state.dart';
 import 'package:library_app/main.dart';
 import 'package:library_app/widgets/libri_logo.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/package_info.dart';
 import '../../helpers/pump.dart';

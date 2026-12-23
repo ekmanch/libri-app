@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A press highlight that hugs a control's content instead of filling its
 /// whole touch area: a stadium, like the pills, [padding] past the

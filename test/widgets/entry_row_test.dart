@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/models/entry.dart';
 import 'package:library_app/widgets/labels.dart';
@@ -9,6 +8,7 @@ import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/widgets/app_icons.dart';
 import 'package:library_app/widgets/entry_row.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../helpers/pump.dart';
 import '../helpers/sample_library.dart';

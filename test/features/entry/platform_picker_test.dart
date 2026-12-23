@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
@@ -13,6 +12,7 @@ import 'package:library_app/features/entry/new_entry_screen.dart';
 import 'package:library_app/features/entry/platform_picker_sheet.dart';
 import 'package:library_app/widgets/chips.dart';
 import 'package:library_app/widgets/underline_tabs.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 

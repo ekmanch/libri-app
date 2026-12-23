@@ -1,5 +1,4 @@
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/movie_dates.dart';
 import 'package:library_app/data/models/app_settings.dart';
@@ -26,6 +25,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/dev/fake_lookup.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 import '../../helpers/slow_save_repository.dart';

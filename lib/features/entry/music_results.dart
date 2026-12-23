@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../data/lookup/lookup_failure.dart';
 import '../../data/lookup/lookup_match.dart';

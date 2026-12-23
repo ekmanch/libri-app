@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A stroked line icon drawn on a 24 by 24 grid, matching the icons in the
 /// mockup (round caps and joins, no fill).

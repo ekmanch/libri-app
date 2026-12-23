@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/movie_dates.dart';
 import 'package:library_app/data/models/app_settings.dart';
@@ -19,6 +18,7 @@ import 'package:library_app/features/library/library_home_screen.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/upcoming/just_released_state.dart';
 import 'package:library_app/widgets/lifted_card.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 

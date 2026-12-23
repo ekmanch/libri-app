@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/lookup/lookup_providers.dart';
@@ -14,6 +13,7 @@ import 'package:library_app/features/settings/settings_screen.dart';
 import 'package:library_app/features/settings/upcoming_releases_screen.dart';
 import 'package:library_app/widgets/setting_row.dart';
 import 'package:library_app/widgets/switch_row.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 

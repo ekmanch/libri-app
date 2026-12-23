@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The press highlight of a list row: a rounded rectangle that reaches
 /// [bleed] past the row's left and right ends, into the page margin, so the

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_providers.dart';
@@ -15,6 +14,7 @@ import 'package:library_app/widgets/ring_spinner.dart';
 import 'package:library_app/widgets/search_field.dart';
 import 'package:library_app/widgets/segmented_control.dart';
 import 'package:library_app/widgets/underline_tabs.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 

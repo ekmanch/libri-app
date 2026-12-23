@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Equal-width chips in rows, like the CSS grids in Library › Filter sheet and
 /// Add / edit entry. A last row with fewer chips keeps the column widths.

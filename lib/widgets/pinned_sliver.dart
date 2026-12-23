@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A row that scrolls with the list until it reaches the top, then stays there
 /// while the rest scrolls under it (the type chips and the count row of the

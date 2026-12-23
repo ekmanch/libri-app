@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/covers/cover_files.dart';
@@ -15,6 +14,7 @@ import 'package:library_app/features/settings/artists_without_photo_screen.dart'
 import 'package:library_app/features/library_data/library_data_screen.dart';
 import 'package:library_app/features/settings/connection_screen.dart';
 import 'package:library_app/features/settings/your_covers_screen.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/pump_app.dart';
 import '../../helpers/sample_library.dart';

@@ -9,7 +9,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -95,6 +94,7 @@ import 'package:library_app/data/models/library.dart';
 import 'package:library_app/data/models/tag_category.dart';
 import 'package:library_app/features/settings/settings_screen.dart';
 import 'package:library_app/widgets/switch_row.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Wraps the whole app, including sheets, dialogs and menus in the root
 /// overlay, so a capture shows what the user sees.

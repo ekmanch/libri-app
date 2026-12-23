@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +13,7 @@ import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/dev/linked_albums.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package_info.dart';
 

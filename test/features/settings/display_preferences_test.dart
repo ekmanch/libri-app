@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
@@ -16,6 +15,7 @@ import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/settings/entry_view.dart';
 import 'package:library_app/main.dart';
 import 'package:library_app/theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets('theme and accent changes apply to the whole app at once', (

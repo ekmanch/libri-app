@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A one-line title that steps down through [sizes] until the text fits, and
 /// cuts off with an ellipsis at the smallest size (Plans › Halloween touches to

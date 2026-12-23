@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/sync/sync_status.dart';
@@ -7,6 +6,7 @@ import 'package:library_app/features/settings/connection_screen.dart';
 import 'package:library_app/features/sync/conflict_dialog.dart';
 import 'package:library_app/features/sync/sync_banner.dart';
 import 'package:library_app/features/sync/sync_state.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/fake_library_sync.dart';
 import '../../helpers/pump_app.dart';

@@ -7,7 +7,6 @@ import 'dart:async';
 // the test itself passes. The fixes turn the findings into assertions.
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/covers/cover_files.dart';
@@ -41,6 +40,7 @@ import 'package:library_app/features/entry/tag_picker_sheet.dart';
 import 'package:library_app/widgets/tag_group.dart';
 import 'package:library_app/features/library/coming_soon_screen.dart';
 import 'package:library_app/features/library/filter_sheet.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../helpers/fonts.dart';
 import '../helpers/package_info.dart';

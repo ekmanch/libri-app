@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/main.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets('the app starts on the fixture with the app theme', (
