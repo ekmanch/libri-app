@@ -79,22 +79,19 @@ class AppButton extends StatelessWidget {
             fit: BoxFit.scaleDown,
             child: Text(label, maxLines: 1, softWrap: false),
           )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconTheme.merge(
-                data: const IconThemeData(size: 18),
-                child: icon!,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconTheme.merge(
+                  data: const IconThemeData(size: 18),
+                  child: icon!,
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Text(label, maxLines: 1, softWrap: false),
+              ],
+            ),
           );
     final compactStyle = compact
         ? ButtonStyle(
