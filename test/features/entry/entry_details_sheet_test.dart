@@ -301,14 +301,14 @@ void main() {
       tester,
     ) async {
       const album = 'music/kind-of-blue-miles-davis';
-      // The editor's fields in order: a title and a length per row, then
-      // the paste box.
-      Finder field(String label) {
-        final fields = find.byType(EditableText);
-        final row = RegExp(r'Track (\d) (title|length)').firstMatch(label);
-        if (row == null) return fields.last;
-        final at = (int.parse(row.group(1)!) - 1) * 2;
-        return fields.at(row.group(2) == 'title' ? at : at + 1);
+      final fields = find.descendant(
+        of: find.byType(BottomSheet).last,
+        matching: find.byType(EditableText),
+      );
+      Future<void> tap(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
       }
 
       final container = await open(
@@ -325,30 +325,35 @@ void main() {
       );
       expect(find.textContaining(RegExp(r'\d rated')), findsNothing);
 
-      await tester.ensureVisible(find.text('Add tracks manually'));
-      await tester.tap(find.text('Add tracks manually'));
-      await tester.pumpAndSettle();
+      await tap(find.text('Add tracks manually'));
       expect(
-        find.text(
-          'No tracks yet. Add them one by one, or paste a whole list below.',
-        ),
+        find.text('No tracks yet. Add them one by one, or paste a whole list.'),
         findsOneWidget,
       );
-      await tester.tap(find.text('+ Add track'));
-      await tester.pumpAndSettle();
-      await tester.enterText(field('Track 1 title'), 'So What');
-      await tester.enterText(field('Track 1 length'), '922');
+      await tap(find.text('Track'));
+      expect(find.text('Track 1'), findsOneWidget);
+      // Nothing to add without a title.
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Add track'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(fields.first, 'So What');
+      await tester.enterText(fields.last, '922');
+      await tester.pump();
+      await tap(find.text('Add track'));
+      await tap(find.text('Paste a list'));
       await tester.enterText(
-        field('Paste a track list'),
+        fields,
         '2. Freddie Freeloader 9:46\n3. Blue in Green (5:37)',
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Add 2 tracks'));
-      await tester.tap(find.text('Add 2 tracks'));
-      await tester.pumpAndSettle();
-      expect(find.text('Add from paste'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
+      expect(find.text('Found 2 tracks.'), findsOneWidget);
+      await tap(find.text('Add 2 tracks'));
+      await tap(find.widgetWithText(FilledButton, 'Save'));
 
       List<(int?, String, String?, int?)> stored() => [
         for (final t
@@ -375,11 +380,12 @@ void main() {
       await tester.ensureVisible(find.text('Edit tracks'));
       await tester.tap(find.text('Edit tracks'));
       await tester.pumpAndSettle();
-      await tester.enterText(field('Track 3 title'), 'Blue in Green (take 5)');
-      await tester.tap(find.byTooltip('Remove track 2'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
+      await tap(find.text('Blue in Green').last);
+      await tester.enterText(fields.first, 'Blue in Green (take 5)');
+      await tap(find.text('Done').last);
+      await tap(find.text('Freddie Freeloader').last);
+      await tap(find.text('Remove track'));
+      await tap(find.widgetWithText(FilledButton, 'Save'));
       expect(stored(), [
         (1, 'So What', '9:22', null),
         (2, 'Blue in Green (take 5)', '5:37', 9),
@@ -389,17 +395,14 @@ void main() {
       await tester.ensureVisible(find.text('Edit tracks'));
       await tester.tap(find.text('Edit tracks'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Remove track 1'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
+      await tap(find.text('So What').last);
+      await tap(find.text('Remove track'));
+      await tap(find.byTooltip('Back'));
       expect(find.text('Discard your changes?'), findsOneWidget);
-      await tester.tap(find.text('Keep editing'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Remove track 1'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-      await tester.pumpAndSettle();
+      await tap(find.text('Keep editing'));
+      await tap(find.text('Blue in Green (take 5)').last);
+      await tap(find.text('Remove track'));
+      await tap(find.widgetWithText(FilledButton, 'Save'));
       expect(repo(container).current!.entryById(album)!.tracks, isNull);
       expect(find.text('Add tracks manually'), findsOneWidget);
     });

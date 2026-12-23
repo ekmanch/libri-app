@@ -4,10 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/library_providers.dart';
+import '../../data/lookup/album_tracks.dart';
 import '../../data/lookup/lookup_providers.dart';
-import '../../data/lookup/text_clean.dart';
-import '../../data/lookup/track_info.dart';
-import '../../data/lookup/track_list_service.dart';
 import '../../data/models/app_settings.dart';
 import '../../data/models/day.dart';
 import '../../data/models/entry.dart';
@@ -23,7 +21,6 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/chips.dart';
 import '../../widgets/labels.dart';
-import '../../widgets/row_ink_well.dart';
 import '../../widgets/section_heading.dart';
 import '../../widgets/segmented_control.dart';
 import '../../widgets/sheet_frame.dart';
@@ -35,6 +32,7 @@ import '../../widgets/bordered_row.dart';
 import 'add_to_plan_sheet.dart';
 import 'album_match_card.dart';
 import 'album_match_review_screen.dart';
+import 'album_track_list.dart';
 import 'entry_header.dart';
 import 'public_rating_line.dart';
 import 'delete_entry_dialog.dart';
@@ -228,28 +226,26 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
       }
     }
 
-    Future<void> rateTrack(TrackInfo info, Track? current) async {
+    Future<void> rateTrack(AlbumTrack track) async {
       final choice = await showRatingSheet(
         context,
-        title: info.title,
-        current: current?.rating,
+        title: track.title,
+        current: track.rating,
       );
-      if (choice == null || choice.rating == current?.rating) return;
+      if (choice == null || choice.rating == track.rating) return;
       final rating = choice.rating;
       await repository.apply(
         rating == null
             ? ClearTrackRating(
                 entry.id,
-                trackId: current?.id ?? info.id,
-                title: info.title,
+                trackId: track.id,
+                title: track.storedTitle,
+                place: track.place,
               )
             : RateTrack(
                 entry.id,
-                Track(
-                  title: info.title,
-                  id: current?.id ?? info.id,
-                  rating: rating,
-                ),
+                Track(title: track.title, id: track.id, rating: rating),
+                place: track.place,
               ),
       );
     }
@@ -344,7 +340,9 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
           ],
           if (isAlbum) ...[
             const SizedBox(height: 13),
-            _TrackList(
+            AlbumTrackList(
+              // Another part of a series opens in the same sheet.
+              key: ValueKey(entry.id),
               album: entry,
               trackList: ref.watch(trackListProvider(entry.id)),
               onRate: rateTrack,
@@ -473,246 +471,6 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// The Tracks section of an album (Music › Album with track ratings). With a
-/// track list every track is listed, numbered, with its rating or "Rate"; the
-/// first six are shown until "Show all" is tapped. While it loads, or when
-/// the source has none, only the rated tracks are listed and a line says
-/// why; when it could not be loaded (Music › Album: track list couldn't
-/// load) the line says so over them, with Retry. An album
-/// with a list made by hand (`Entry.tracks`, Music › Edit tracks) shows that
-/// one, linked or not, with its lengths and "Edit tracks"; one that is not
-/// linked is never looked up and lists the tracks it has, or says so with
-/// "Add tracks manually".
-class _TrackList extends StatefulWidget {
-  const _TrackList({
-    required this.album,
-    required this.trackList,
-    required this.onRate,
-    required this.onRetry,
-    required this.onEdit,
-  });
-
-  final Entry album;
-  final AsyncValue<TrackList?> trackList;
-  final Future<void> Function(TrackInfo track, Track? current) onRate;
-  final VoidCallback onRetry;
-  final VoidCallback onEdit;
-
-  static const collapsedCount = 6;
-
-  @override
-  State<_TrackList> createState() => _TrackListState();
-}
-
-class _TrackListState extends State<_TrackList> {
-  bool _expanded = false;
-
-  /// The stored rating of a listed track: by id when one matches, else by
-  /// title, so ratings stored under another provider's ids still show.
-  Track? _ratingOf(TrackInfo info) {
-    final rated = widget.album.tracks ?? const <Track>[];
-    for (final track in rated) {
-      if (track.id != null && track.id == info.id) return track;
-    }
-    final key = trackTitleKey(info.title);
-    for (final track in rated) {
-      if (trackTitleKey(track.title) == key) return track;
-    }
-    return null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = LibraryColors.of(context);
-    final stored = widget.album.tracks ?? const <Track>[];
-    final rated = [
-      for (final track in stored)
-        if (track.rating != null) track,
-    ];
-    final value = widget.trackList;
-    final failed = value.hasError && !value.isLoading;
-    final own = !failed && (value.value?.own ?? false);
-    // Rated tracks alone are no list: their places on the album are unknown.
-    final list = widget.album.hasOwnTracks;
-    final full = own || failed ? null : value.value?.tracks;
-    // The number, the track, its length and its stored rating.
-    final List<(int?, TrackInfo, String?, Track?)> all;
-    if (own) {
-      all = [
-        for (final (i, track) in stored.indexed)
-          (
-            list ? i + 1 : null,
-            TrackInfo(id: track.id ?? '', title: track.title),
-            track.length,
-            track,
-          ),
-      ];
-    } else if (full == null) {
-      all = [
-        for (final track in rated)
-          (
-            null,
-            TrackInfo(id: track.id ?? '', title: track.title),
-            null,
-            track,
-          ),
-      ];
-    } else {
-      all = [
-        for (final (i, info) in full.indexed)
-          (i + 1, info, null, _ratingOf(info)),
-      ];
-    }
-    final numbered = own ? list : full != null;
-    final collapsed =
-        numbered && !_expanded && all.length > _TrackList.collapsedCount;
-    final rows = collapsed ? all.sublist(0, _TrackList.collapsedCount) : all;
-    final muted = theme.textTheme.bodyMedium!.copyWith(
-      fontSize: 13.5,
-      color: colors.muted,
-    );
-    final link = TextButton.styleFrom(
-      foregroundColor: AccentColors.of(context).link,
-      textStyle: theme.textTheme.labelMedium,
-      padding: EdgeInsets.zero,
-      minimumSize: const Size(48, 48),
-      alignment: Alignment.centerLeft,
-    );
-    final String why;
-    if (value.isLoading) {
-      why = 'Loading the track list…';
-    } else if (failed) {
-      why = 'Couldn’t load the track list.';
-    } else {
-      why = 'No track list was found for this album.';
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SectionHeading(
-          'Tracks',
-          padding: EdgeInsets.zero,
-          trailing: own && stored.isEmpty
-              ? null
-              : own && list && rated.isEmpty
-              ? '${all.length} · added by hand'
-              : numbered
-              ? '${rated.length} of ${all.length} rated'
-              : '${rated.length} rated',
-        ),
-        const SizedBox(height: 4),
-        if (failed) ...[
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 2),
-            child: Text(why, style: muted),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: widget.onRetry,
-              style: link,
-              child: const Text('Retry'),
-            ),
-          ),
-        ],
-        for (final (number, info, length, track) in rows)
-          Semantics(
-            button: true,
-            label:
-                '${info.title}, ${track?.rating == null ? 'not rated' : ratingLabel(track?.rating)}',
-            excludeSemantics: true,
-            child: RowInkWell(
-              onTap: () => widget.onRate(info, track),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 44),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: colors.divider)),
-                ),
-                child: Row(
-                  children: [
-                    if (number != null)
-                      SizedBox(width: 26, child: Text('$number', style: muted)),
-                    Expanded(
-                      child: Text(
-                        info.title,
-                        style: theme.textTheme.bodyMedium!.copyWith(
-                          fontSize: 15,
-                          height: 1.3,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (length != null) ...[
-                      const SizedBox(width: 12),
-                      Text(length, style: muted),
-                    ],
-                    const SizedBox(width: 12),
-                    Text(
-                      track?.rating == null
-                          ? 'Rate'
-                          : ratingLabel(track?.rating),
-                      style: theme.textTheme.labelMedium!.copyWith(
-                        // An unrated track is quiet, so the list does not read
-                        // as a column of calls to action (Music › Album with
-                        // track ratings).
-                        color: track?.rating == null
-                            ? LibraryColors.of(context).placeholder
-                            : theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        if (own && stored.isEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            'This album has no online match, so its tracks aren\u2019t looked '
-            'up.',
-            style: muted,
-          ),
-          const SizedBox(height: 12),
-          AppButton(
-            label: 'Add tracks manually',
-            kind: AppButtonKind.outline,
-            onPressed: widget.onEdit,
-          ),
-        ] else if (!numbered && !failed && !own) ...[
-          const SizedBox(height: 8),
-          Text(
-            rated.isNotEmpty ? why : 'No tracks rated yet. $why',
-            style: muted,
-          ),
-        ],
-        if (collapsed || (own && stored.isNotEmpty))
-          // Side by side where they fit, else one above the other.
-          OverflowBar(
-            alignment: collapsed
-                ? MainAxisAlignment.spaceBetween
-                : MainAxisAlignment.end,
-            children: [
-              if (collapsed)
-                TextButton(
-                  onPressed: () => setState(() => _expanded = true),
-                  style: link,
-                  child: Text('Show all ${all.length} tracks'),
-                ),
-              if (own)
-                TextButton(
-                  onPressed: widget.onEdit,
-                  style: link.copyWith(alignment: Alignment.centerRight),
-                  child: const Text('Edit tracks'),
-                ),
-            ],
-          ),
-      ],
     );
   }
 }

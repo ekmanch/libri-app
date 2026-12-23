@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-import '../../data/lookup/text_clean.dart';
+import '../../data/lookup/album_tracks.dart';
 import '../../data/lookup/track_info.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/entry_kind.dart';
@@ -50,42 +50,18 @@ bool namesArtist(Entry entry, String q) =>
     q.isNotEmpty && (entry.creator?.toLowerCase().contains(q) ?? false);
 
 /// Every track of [album], rated or not, as its details list them: the
-/// [fetched] list in its order with the stored ratings on it (by id, else by
-/// title), then the rated tracks that list lacks. Without a fetched list
-/// (not on the device yet, or an album with no online match) the stored
-/// tracks.
-List<SongItem> tracksOf(Entry album, List<TrackInfo>? fetched) {
-  final stored = album.tracks ?? const <Track>[];
-  if (fetched == null) {
-    return [
-      for (final t in stored) SongItem.track(album, t.title, rating: t.rating),
-    ];
-  }
-  Track? storedFor(TrackInfo info) {
-    for (final t in stored) {
-      if (t.id != null && t.id == info.id) return t;
-    }
-    final key = trackTitleKey(info.title);
-    for (final t in stored) {
-      if (trackTitleKey(t.title) == key) return t;
-    }
-    return null;
-  }
-
-  final listed = <Track>{};
-  final items = <SongItem>[];
-  for (final info in fetched) {
-    final track = storedFor(info);
-    if (track != null) listed.add(track);
-    items.add(SongItem.track(album, info.title, rating: track?.rating));
-  }
-  for (final t in stored) {
-    if (t.rating != null && !listed.contains(t)) {
-      items.add(SongItem.track(album, t.title, rating: t.rating));
-    }
-  }
-  return items;
-}
+/// [fetched] list in its order with the stored ratings on it, then the rated
+/// tracks that list lacks. Without a fetched list (not on the device yet, or
+/// an album with no online match), and for an album with a list of its own,
+/// the stored tracks.
+List<SongItem> tracksOf(Entry album, List<TrackInfo>? fetched) => [
+  if (fetched == null || album.hasOwnTracks)
+    for (final t in album.tracks ?? const <Track>[])
+      SongItem.track(album, t.title, rating: t.rating)
+  else
+    for (final t in fetchedTracks(album, fetched))
+      SongItem.track(album, t.title, rating: t.rating),
+];
 
 /// The Songs tab for the search [q] (normalized, not empty), as the desktop
 /// lists it. [found] are the music entries the search found, in the order

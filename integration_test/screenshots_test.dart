@@ -50,6 +50,8 @@ import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/dev/fake_github_api.dart';
+import 'package:library_app/widgets/app_icons.dart';
+import 'package:library_app/dev/disc_albums.dart';
 import 'package:library_app/dev/fake_lookup.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/dev/linked_albums.dart';
@@ -64,6 +66,7 @@ import 'package:library_app/features/entry/new_entry_screen.dart';
 import 'package:library_app/features/entry/platform_picker_sheet.dart';
 import 'package:library_app/features/first_run/first_run_flow.dart';
 import 'package:library_app/data/models/media_type.dart';
+import 'package:library_app/data/models/online_matches.dart';
 import 'package:library_app/features/library/filter_sheet.dart';
 import 'package:library_app/features/library/library_filter.dart';
 import 'package:library_app/features/library/library_filter_provider.dart';
@@ -2451,33 +2454,40 @@ Future<void> walkTracks(
   await tester.pumpAndSettle();
   await capture(tester, '${prefix}a53-tracks-edit-empty');
 
-  final fields = find.byType(EditableText);
-  for (final (i, (title, length)) in const [
+  final fields = find.descendant(
+    of: find.byType(BottomSheet).last,
+    matching: find.byType(EditableText),
+  );
+  for (final (title, length) in const [
     ('So What', '922'),
     ('Freddie Freeloader', '946'),
     ('Blue in Green', ''),
-  ].indexed) {
-    await tester.tap(find.text('+ Add track'));
+  ]) {
+    await tester.tap(find.text('Track'));
     await tester.pumpAndSettle();
-    await tester.enterText(fields.at(i * 2), title);
-    await tester.enterText(fields.at(i * 2 + 1), length);
+    await tester.enterText(fields.first, title);
+    await tester.enterText(fields.last, length);
+    await tester.pumpAndSettle();
+    if (length.isEmpty) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await capture(tester, '${prefix}a53-tracks-add');
+    }
+    await tester.tap(find.text('Add track'));
+    await tester.pumpAndSettle();
   }
-  FocusManager.instance.primaryFocus?.unfocus();
-  await tester.pumpAndSettle();
   await capture(tester, '${prefix}a53-tracks-edit');
-  await tester.enterText(
-    fields.last,
-    'All Blues 11:33\n5. Flamenco Sketches (9:26)',
-  );
-  FocusManager.instance.primaryFocus?.unfocus();
-  await tester.pumpAndSettle();
-  await tester.ensureVisible(find.text('Add 2 tracks'));
-  await tester.pumpAndSettle();
-  await capture(tester, '${prefix}a53-tracks-edit-paste');
   await tester.tap(find.byTooltip('Back'));
   await tester.pumpAndSettle();
   await capture(tester, '${prefix}a53-tracks-edit-discard');
   await tester.tap(find.text('Keep editing'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Paste a list'));
+  await tester.pumpAndSettle();
+  await tester.enterText(
+    fields.first,
+    'All Blues 11:33\n5. Flamenco Sketches (9:26)',
+  );
   await tester.pumpAndSettle();
   await tester.tap(find.text('Add 2 tracks'));
   await tester.pumpAndSettle();
@@ -2604,6 +2614,175 @@ Future<void> walkAlbumMatch(
   await tester.tap(find.text('Stop suggesting'));
   await tester.pumpAndSettle();
   await capture(tester, '${prefix}album-match-none');
+}
+
+/// Entry › Details: album, multi-disc; Add and edit › Edit tracks with its
+/// track and heading sheets, disc menu, name dialog, paste sheet and reorder
+/// mode; Entry › Album match review, per disc. The albums are the mockups':
+/// Karajan's Beethoven on 13 discs and The Fame Monster.
+Future<void> walkDiscs(
+  WidgetTester tester, {
+  double scale = 1,
+  bool light = false,
+}) async {
+  final prefix = '${scale == 1 ? '' : 'large-text-'}${light ? 'light-' : ''}';
+  final list = File('test/fixtures/discogs_28162270.txt').readAsStringSync();
+  final karajan = karajanBeethoven(list);
+  final fame = fameMonster();
+  final gone = fameMonster().copyWith(
+    id: 'music/the-fame-monster-gone',
+    source: 'deezer:album:1',
+    tracks: null,
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      key: UniqueKey(),
+      overrides: [
+        ...fakeLookupOverrides(),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(
+            loadJson: () async =>
+                encodeLibrary(Library(entries: [karajan, fame, gone])),
+            matches: OnlineMatches.none.breakLink(
+              gone.id,
+              fameMonsterBroken(DateTime(2026, 12, 14)),
+            ),
+          ),
+        ),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  ProviderScope.containerOf(tester.element(find.byType(LibraryApp)))
+      .read(displayPreferencesProvider.notifier)
+      .replace(
+        DisplayPreferences(themeMode: light ? ThemeMode.light : ThemeMode.dark),
+      );
+  await tester.pumpAndSettle();
+
+  Future<void> tap(Finder finder) async {
+    if (finder.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(
+        finder,
+        160,
+        scrollable: find.byType(Scrollable).last,
+      );
+    }
+    await tester.ensureVisible(finder.last);
+    await tester.pumpAndSettle();
+    await tester.tap(finder.last);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> closeSheet() async {
+    await tester.tapAt(const Offset(180, 20));
+    await tester.pumpAndSettle();
+  }
+
+  final shell = tester.element(find.byType(AppShell));
+  unawaited(showEntryDetailsSheet(shell, karajan.id));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}discs-details');
+  await tester.ensureVisible(find.text('Show all 13 discs'));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}discs-details-closed');
+
+  await tap(find.text('Edit tracks'));
+  await capture(tester, '${prefix}discs-edit');
+  final track = find.textContaining('Andante Cantabile Con Moto');
+  await tap(track);
+  await capture(tester, '${prefix}discs-edit-track');
+  await tap(find.text('Symphony No. 1 In C Major, Op. 21'));
+  await capture(tester, '${prefix}discs-edit-track-heading');
+  await closeSheet();
+  await closeSheet();
+  await tester.drag(find.byType(ListView).last, const Offset(0, 3000));
+  await tester.pumpAndSettle();
+  await tap(find.text('Symphony No. 1 In C Major, Op. 21'));
+  await capture(tester, '${prefix}discs-edit-heading');
+  await closeSheet();
+  await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}discs-edit-buttons');
+  await tap(find.byTooltip('Disc 3 options'));
+  await capture(tester, '${prefix}discs-edit-menu');
+  await tap(find.text('Rename…'));
+  await tester.enterText(find.byType(EditableText), 'Bonus tracks');
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}discs-edit-name');
+  await tap(
+    find.descendant(of: find.byType(Dialog), matching: find.text('Save')),
+  );
+  await tap(find.byTooltip('Disc 4 options'));
+  await tap(find.text('Remove disc'));
+  await capture(tester, '${prefix}discs-edit-removed');
+  await tap(find.text('Undo'));
+  await tap(find.text('Paste a list'));
+  await capture(tester, '${prefix}discs-edit-paste-empty');
+  await tester.enterText(
+    find.descendant(
+      of: find.byType(BottomSheet).last,
+      matching: find.byType(EditableText),
+    ),
+    list,
+  );
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}discs-edit-paste');
+  await closeSheet();
+
+  await tester.drag(find.byType(ListView).last, const Offset(0, 3000));
+  await tester.pumpAndSettle();
+  await tap(find.byTooltip('Reorder'));
+  await capture(tester, '${prefix}discs-reorder');
+  final handles = find.byWidgetPredicate(
+    (widget) => widget is StrokeIcon && widget.data == AppIcons.drag,
+  );
+  final hand = await tester.startGesture(tester.getCenter(handles.at(3)));
+  for (var i = 0; i < 6; i++) {
+    await hand.moveBy(const Offset(0, 5));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  await tester.pump(const Duration(milliseconds: 400));
+  await capture(tester, '${prefix}discs-reorder-dragging');
+  await hand.up();
+  await tester.pumpAndSettle();
+  await tap(find.text('Done'));
+  await tap(find.byTooltip('Back'));
+  await tap(find.text('Discard'));
+  await closeSheet();
+
+  unawaited(showEntryDetailsSheet(shell, fame.id));
+  await tester.pumpAndSettle();
+  await waitForImages(tester);
+  await capture(tester, '${prefix}discs-match-card');
+  await tap(find.text('Review…'));
+  await waitForImages(tester);
+  await capture(tester, '${prefix}discs-review');
+  await tester.drag(find.byType(ListView).last, const Offset(0, -2000));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}discs-review-scrolled');
+
+  // The same compare behind Settings › Library data › Broken link.
+  unawaited(
+    Navigator.of(
+      shell,
+    ).push(MaterialPageRoute<void>(builder: (_) => const BrokenLinksScreen())),
+  );
+  await tester.pumpAndSettle();
+  await waitForImages(tester);
+  await capture(tester, '${prefix}discs-broken-link');
+  await tester.drag(find.byType(ListView).last, const Offset(0, -2000));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}discs-broken-link-scrolled');
 }
 
 /// Library › Home: online links nudge; the Library data row on Settings;
@@ -2753,6 +2932,16 @@ void main() {
 
   testWidgets('album match at a larger text size', (tester) async {
     await walkAlbumMatch(tester, scale: 1.3);
+  });
+
+  testWidgets('album discs in dark and light', (tester) async {
+    await walkDiscs(tester);
+    await tester.pumpWidget(const SizedBox());
+    await walkDiscs(tester, light: true);
+  });
+
+  testWidgets('album discs at a larger text size', (tester) async {
+    await walkDiscs(tester, scale: 1.3);
   });
 
   testWidgets('album tracks by hand', (tester) async {
