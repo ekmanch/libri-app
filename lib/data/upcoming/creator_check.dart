@@ -63,14 +63,29 @@ class CreatorCheck {
   bool _running = false;
 
   /// The lookups that follow creators of [kind] (studios have two: TMDB for
-  /// movies, IGDB for games), with the source each one is.
-  List<(LookupSource, CreatorLookup)> lookupsFor(FollowKind kind) => [
+  /// movies, IGDB for games), with the source each one is. A studio with
+  /// games alone in the library ([types], its entries') is asked of the
+  /// sources that have games, one without any of the others: TMDB has a
+  /// company of almost every name, and IGDB would never be asked.
+  List<(LookupSource, CreatorLookup)> lookupsFor(
+    FollowKind kind, {
+    Set<MediaType> types = const {},
+  }) => [
     for (final source in lookups.sources)
       if (source.isConfigured)
         if (source case final CreatorLookup lookup
-            when lookup.creatorKinds.contains(kind))
+            when lookup.creatorKinds.contains(kind) &&
+                (kind != FollowKind.studios ||
+                    types.isEmpty ||
+                    _covers(source, types)))
           (source, lookup),
   ];
+
+  static bool _covers(LookupSource source, Set<MediaType> types) =>
+      (types.any((t) => t != MediaType.games) ||
+          source.types.contains(MediaType.games)) &&
+      (types.contains(MediaType.games) ||
+          source.types.contains(MediaType.movies));
 
   /// The lookup that knows who is no longer active, or null.
   InactiveLookup? get inactiveLookup {
@@ -143,11 +158,20 @@ class CreatorCheck {
           complete = false;
           break;
         }
-        final lookupsOfKind = lookupsFor(f.kind);
+        final lookupsOfKind = lookupsFor(
+          f.kind,
+          types: {for (final id in f.entryIds) ?library?.entryById(id)?.type},
+        );
         if (lookupsOfKind.isEmpty) continue;
         try {
           var status = known[f.key];
-          if (_statusWanted(status, today)) {
+          // An id of a source this creator is not asked of (a game studio
+          // taken for TMDB's company of that name) is looked up again.
+          final knownId = status?.providerId;
+          final misplaced =
+              knownId != null &&
+              !lookupsOfKind.any((l) => l.$1.issued(knownId));
+          if (misplaced || _statusWanted(status, today)) {
             CreatorMatch? match;
             for (final (_, lookup) in lookupsOfKind) {
               match = await lookup.findCreator(f.kind, f.name);
@@ -156,7 +180,7 @@ class CreatorCheck {
             status = CreatorStatus(
               kind: f.kind,
               id: f.id,
-              providerId: match?.providerId ?? status?.providerId,
+              providerId: match?.providerId ?? (misplaced ? null : knownId),
               inactive: inactive[f.key] ?? match?.inactive ?? status?.inactive,
               checkedOn: today,
             );

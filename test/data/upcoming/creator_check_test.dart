@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:library_app/data/lookup/announced.dart';
 import 'package:library_app/data/lookup/check_day_store.dart';
 import 'package:library_app/data/lookup/lookup_failure.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
 import 'package:library_app/data/lookup/lookup_service.dart';
+import 'package:library_app/data/lookup/lookup_source.dart';
 import 'package:library_app/data/lookup/movie_dates.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
@@ -167,6 +169,68 @@ void main() {
       'inactive:artists:1',
     ]);
     expect(await days.lastRun(), today);
+  });
+
+  test('a game studio is asked of the source that has games, also when it '
+      'was taken for another source\'s company; its undated games are kept '
+      'when they are to come to the platform', () async {
+    LookupMatch game(int id, Stage stage, List<String> platforms) =>
+        LookupMatch(
+          type: MediaType.games,
+          title: 'Game $id',
+          source: 'igdb:$id',
+          platforms: platforms,
+          platformReleases: {for (final p in platforms) p: null},
+          stage: stage,
+        );
+    final tmdb = _Studios('tmdb', {MediaType.movies, MediaType.shows}, []);
+    final igdb = _Studios(
+      'igdb',
+      {MediaType.games},
+      [
+        game(1, Stage.production, ['PC']),
+        game(2, Stage.production, ['iOS']),
+        game(3, Stage.canceled, ['PC']),
+        game(4, Stage.planned, []),
+      ],
+    );
+    final studio = Library(
+      tags: const {
+        TagCategory.studios: ['naughty-dog'],
+      },
+      entries: [
+        entry(
+          'games/tlou',
+          MediaType.games,
+          title: 'The Last of Us',
+          tags: const ['naughty-dog'],
+        ),
+      ],
+    );
+    await statuses.write({
+      'studios/naughty-dog': CreatorStatus(
+        kind: FollowKind.studios,
+        id: 'naughty-dog',
+        providerId: 'tmdb:company:1',
+        checkedOn: today,
+      ),
+    });
+    await CreatorCheck(
+      lookups: LookupService([tmdb, igdb]),
+      statuses: statuses,
+      releases: releases,
+      store: days,
+    ).run(
+      deriveFollows(studio, AppSettings.defaults),
+      now,
+      platform: 'PC',
+      library: studio,
+    );
+    expect(tmdb.asked, isEmpty);
+    expect(igdb.asked, ['find', 'releases igdb:company:1']);
+    final found = (await releases.read()).single;
+    expect(found.match.title, 'Game 1');
+    expect(found.match.released, isNull);
   });
 
   test('a creator once known is not asked about again until stale; a dead one ticked is checked', () async {
@@ -438,4 +502,54 @@ void main() {
     expect(inEditionScript(english, 'Berserk 43', 'Kentaro Miura'), english);
     expect(inEditionScript(work, null, 'Kentaro Miura'), work);
   });
+}
+
+/// A source that knows every studio as its company 1.
+class _Studios extends LookupSource implements CreatorLookup {
+  _Studios(this.id, this.types, this.releases);
+
+  @override
+  final String id;
+  @override
+  final Set<MediaType> types;
+  final List<LookupMatch> releases;
+  final asked = <String>[];
+
+  @override
+  Set<FollowKind> get creatorKinds => const {FollowKind.studios};
+
+  @override
+  Future<CreatorMatch?> findCreator(FollowKind kind, String name) async {
+    asked.add('find');
+    return (providerId: '$id:company:1', inactive: null);
+  }
+
+  @override
+  Future<List<LookupMatch>> creatorReleases(
+    String providerId,
+    FollowKind kind, {
+    required DateTime today,
+  }) async {
+    asked.add('releases $providerId');
+    return releases;
+  }
+
+  @override
+  Future<List<LookupMatch>> search(
+    String query, {
+    required MediaType type,
+    int limit = 10,
+  }) async => const [];
+
+  @override
+  Future<LookupMatch?> match(
+    String title, {
+    required MediaType type,
+    int? year,
+    String? creator,
+  }) async => null;
+
+  @override
+  Future<String?> coverUrl(String source, {required MediaType type}) async =>
+      null;
 }
