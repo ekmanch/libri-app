@@ -5,6 +5,7 @@ import '../../data/models/library.dart';
 import '../../data/models/media_type.dart';
 import '../../data/models/entry_kind.dart';
 import '../../data/models/track.dart';
+import '../../data/operations/operations.dart' show withRatedTrack;
 import '../../widgets/app_buttons.dart';
 import '../../widgets/app_dialog.dart';
 
@@ -63,13 +64,13 @@ Entry? albumOfSong(Library library, Entry song, {String? albumSource}) {
 /// The album with the songs' ratings moved into its track list. Unrated
 /// songs leave nothing behind; a track already rated keeps its rating.
 Entry absorbSongs(Entry album, List<Entry> songs) {
-  final tracks = [...?album.tracks];
+  var tracks = [...?album.tracks];
   for (final song in songs) {
     final rating = song.rating;
     if (rating == null) continue;
     final at = tracks.indexWhere((t) => _norm(t.title) == _norm(song.title));
     if (at < 0) {
-      tracks.add(Track(title: song.title, rating: rating));
+      tracks = withRatedTrack(tracks, Track(title: song.title, rating: rating));
     } else if (tracks[at].rating == null) {
       // A track of the album's own list, not rated yet.
       tracks[at] = tracks[at].copyWith(rating: rating);

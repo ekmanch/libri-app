@@ -206,6 +206,113 @@ void main() {
       );
     });
 
+    test('several discs number their own tracks; one is not written', () {
+      const tracks = [
+        Track(disc: 1, title: 'Allegro', work: 'Symphony No. 1'),
+        Track(disc: 1, title: 'Largo', work: 'Symphony No. 1'),
+        Track(disc: 3, title: 'Allegro', work: ' '),
+      ];
+      var library = SetTracks(
+        dirt.id,
+        tracks,
+        discNames: const {3: 'Bonus tracks'},
+      ).apply(sampleLibrary());
+      var album = library.entryById(dirt.id)!;
+      expect(
+        [for (final t in album.tracks!) t.toJson()],
+        [
+          {'disc': 1, 'n': 1, 'title': 'Allegro', 'work': 'Symphony No. 1'},
+          {'disc': 1, 'n': 2, 'title': 'Largo', 'work': 'Symphony No. 1'},
+          {'disc': 2, 'n': 1, 'title': 'Allegro'},
+        ],
+      );
+      expect(album.discNames, {2: 'Bonus tracks'});
+
+      // A title that is on both discs: the one that is meant.
+      library = RateTrack(
+        dirt.id,
+        const Track(title: 'Allegro', rating: 9),
+        place: const TrackPlace(disc: 2, n: 1),
+      ).apply(library);
+      expect(
+        [for (final t in library.entryById(dirt.id)!.tracks!) t.rating],
+        [null, null, 9],
+      );
+
+      // Back to one disc: no discs and no names.
+      library = SetTracks(
+        dirt.id,
+        [tracks.last],
+        discNames: const {3: 'Bonus tracks'},
+      ).apply(library);
+      album = library.entryById(dirt.id)!;
+      expect(album.discNames, isNull);
+      expect(album.tracks!.single, const Track(n: 1, title: 'Allegro'));
+    });
+
+    test('the rated tracks of a linked album get their discs together', () {
+      RateTrack rate(String id, int disc) => RateTrack(
+        dirt.id,
+        Track(title: 'Allegro', id: id, rating: 7),
+        place: TrackPlace(disc: disc, others: const [('Rooster', 2)]),
+      );
+      var library = sampleLibrary();
+      expect(library.entryById(dirt.id)!.tracks!.single.disc, isNull);
+      for (final (id, disc) in const [('x:1', 1), ('x:2', 1), ('x:3', 2)]) {
+        final operation = decodeOperation(encodeOperation(rate(id, disc)));
+        library = (operation as LibraryOperation).apply(library);
+      }
+      final tracks = library.entryById(dirt.id)!.tracks!;
+      expect(tracks.every((t) => t.disc != null && t.n == null), isTrue);
+      expect(tracks.first.title, 'Rooster');
+      expect(tracks.first.disc, 2);
+      // One title three times, each its own track by its id.
+      expect(tracks.where((t) => t.title == 'Allegro').length, 3);
+
+      library = ClearTrackRating(
+        dirt.id,
+        trackId: 'x:2',
+        title: 'Allegro',
+        place: const TrackPlace(disc: 1),
+      ).apply(library);
+      expect(
+        [for (final t in library.entryById(dirt.id)!.tracks!) t.id],
+        ['mb:1', 'x:1', 'x:3'],
+      );
+    });
+
+    test('the queue holds the keys the desktop reads', () {
+      expect(
+        encodeOperation(
+          RateTrack(
+            dirt.id,
+            const Track(title: 'Allegro', id: 'x:1', rating: 7),
+            place: const TrackPlace(disc: 2, n: 1, others: [('Rooster', 1)]),
+          ),
+        ),
+        {
+          'op': 'rateTrack',
+          'entryId': dirt.id,
+          'track': {'title': 'Allegro', 'id': 'x:1', 'rating': 7},
+          'disc': 2,
+          'n': 1,
+          'discs': [
+            ['Rooster', 1],
+          ],
+        },
+      );
+      expect(
+        encodeOperation(
+          SetTracks(dirt.id, const [], discNames: const {2: 'Bonus tracks'}),
+        )['discNames'],
+        {'2': 'Bonus tracks'},
+      );
+      expect(
+        encodeOperation(SetTracks(dirt.id, const [])),
+        isNot(contains('discNames')),
+      );
+    });
+
     test('a match an earlier version queued links nothing any more', () {
       final library = sampleLibrary();
       final bare = UpdateEntry(dirt.copyWith(source: null)).apply(library);

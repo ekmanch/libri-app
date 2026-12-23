@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_codec.dart';
 import 'package:library_app/data/models/plan_item.dart';
 import 'package:library_app/data/models/tag_category.dart';
+import 'package:library_app/data/models/track.dart';
 import 'package:library_app/data/operations/operations.dart';
 
 void main() {
@@ -285,5 +286,98 @@ void main() {
       encodeLibrary(cleared),
       isNot(contains('"when": null,\n      "items"')),
     );
+  });
+
+  group('an album of several discs', () {
+    const kindOfBlue = 'music/kind-of-blue-miles-davis';
+    final library = decodeLibrary(file.readAsStringSync());
+
+    test(
+      'has the keys of the library README, in its order, and reads back',
+      () {
+        final saved = SetTracks(
+          kindOfBlue,
+          const [
+            Track(disc: 1, title: 'So What', length: '9:22'),
+            Track(
+              disc: 2,
+              title: '1. Allegro',
+              work: 'Symphony No. 1',
+              length: '10:11',
+              id: 'deezer:track:1',
+              rating: 8,
+            ),
+          ],
+          discNames: const {2: 'Bonus tracks'},
+        ).apply(library);
+        final text = encodeLibrary(saved);
+        expect(
+          text,
+          contains('''
+      "disc_names": {
+        "2": "Bonus tracks"
+      },
+      "tracks": [
+        {
+          "disc": 1,
+          "n": 1,
+          "title": "So What",
+          "length": "9:22"
+        },
+        {
+          "disc": 2,
+          "n": 1,
+          "title": "1. Allegro",
+          "work": "Symphony No. 1",
+          "length": "10:11",
+          "id": "deezer:track:1",
+          "rating": 8
+        }
+      ]
+'''),
+        );
+        expect(decodeLibrary(text), saved);
+        expect(encodeLibrary(decodeLibrary(text)), text);
+      },
+    );
+
+    test('an album of one disc is stored as it always was', () {
+      const tracks = [
+        Track(title: 'So What', length: '9:22', rating: 10),
+        Track(title: 'Freddie Freeloader'),
+      ];
+      final saved = const SetTracks(kindOfBlue, tracks).apply(library);
+      final text = encodeLibrary(saved);
+      expect(
+        text,
+        contains('''
+      "tracks": [
+        {
+          "n": 1,
+          "title": "So What",
+          "length": "9:22",
+          "rating": 10
+        },
+        {
+          "n": 2,
+          "title": "Freddie Freeloader"
+        }
+      ]
+'''),
+      );
+      // Saved again as it is, not a byte differs.
+      final again = decodeLibrary(text);
+      final own = again.entryById(kindOfBlue)!;
+      expect(
+        encodeLibrary(
+          SetTracks(
+            kindOfBlue,
+            own.tracks!,
+            discNames: own.discNames ?? const {},
+          ).apply(again),
+        ),
+        text,
+      );
+    });
   });
 }

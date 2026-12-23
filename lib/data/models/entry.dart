@@ -94,6 +94,12 @@ abstract class Entry with _$Entry {
     // Music (album, song) and anime (series, movie).
     @JsonKey(includeIfNull: false) EntryKind? kind,
     @JsonKey(includeIfNull: false) String? album,
+
+    /// The names the owner gave discs of the album, by number: "Bonus
+    /// tracks" on disc 2. Only for discs that exist, and left out while none
+    /// has a name.
+    @JsonKey(name: 'disc_names', includeIfNull: false)
+    Map<int, String>? discNames,
     @JsonKey(includeIfNull: false) List<Track>? tracks,
 
     /// Shows and anime series: which of the sources' splits the seasons

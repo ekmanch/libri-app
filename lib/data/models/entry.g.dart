@@ -46,6 +46,9 @@ _Entry _$EntryFromJson(Map<String, dynamic> json) => _Entry(
       : Series.fromJson(json['series'] as Map<String, dynamic>),
   kind: $enumDecodeNullable(_$EntryKindEnumMap, json['kind']),
   album: json['album'] as String?,
+  discNames: (json['disc_names'] as Map<String, dynamic>?)?.map(
+    (k, e) => MapEntry(int.parse(k), e as String),
+  ),
   tracks: (json['tracks'] as List<dynamic>?)
       ?.map((e) => Track.fromJson(e as Map<String, dynamic>))
       .toList(),
@@ -84,6 +87,7 @@ Map<String, dynamic> _$EntryToJson(_Entry instance) => <String, dynamic>{
   'series': ?instance.series?.toJson(),
   'kind': ?_$EntryKindEnumMap[instance.kind],
   'album': ?instance.album,
+  'disc_names': ?instance.discNames?.map((k, e) => MapEntry(k.toString(), e)),
   'tracks': ?instance.tracks?.map((e) => e.toJson()).toList(),
   'seasons_from': ?instance.seasonsFrom,
   'seasons': ?instance.seasons?.map((e) => e.toJson()).toList(),

@@ -109,11 +109,17 @@ SetTracks _$SetTracksFromJson(Map<String, dynamic> json) => SetTracks(
   (json['tracks'] as List<dynamic>)
       .map((e) => Track.fromJson(e as Map<String, dynamic>))
       .toList(),
+  discNames:
+      (json['discNames'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(int.parse(k), e as String),
+      ) ??
+      const {},
 );
 
 Map<String, dynamic> _$SetTracksToJson(SetTracks instance) => <String, dynamic>{
   'entryId': instance.entryId,
   'tracks': instance.tracks.map((e) => e.toJson()).toList(),
+  'discNames': ?SetTracks._namesToJson(instance.discNames),
 };
 
 ConnectAlbum _$ConnectAlbumFromJson(Map<String, dynamic> json) => ConnectAlbum(
@@ -150,28 +156,4 @@ Map<String, dynamic> _$RelinkEntryToJson(RelinkEntry instance) =>
       'from': instance.from,
       'to': instance.to,
       'tracks': instance.tracks?.map((e) => e.toJson()).toList(),
-    };
-
-RateTrack _$RateTrackFromJson(Map<String, dynamic> json) => RateTrack(
-  json['entryId'] as String,
-  Track.fromJson(json['track'] as Map<String, dynamic>),
-);
-
-Map<String, dynamic> _$RateTrackToJson(RateTrack instance) => <String, dynamic>{
-  'entryId': instance.entryId,
-  'track': instance.track.toJson(),
-};
-
-ClearTrackRating _$ClearTrackRatingFromJson(Map<String, dynamic> json) =>
-    ClearTrackRating(
-      json['entryId'] as String,
-      trackId: json['trackId'] as String?,
-      title: json['title'] as String?,
-    );
-
-Map<String, dynamic> _$ClearTrackRatingToJson(ClearTrackRating instance) =>
-    <String, dynamic>{
-      'entryId': instance.entryId,
-      'trackId': instance.trackId,
-      'title': instance.title,
     };

@@ -1428,6 +1428,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       album: isMusic && _kind == EntryKind.song && album.isNotEmpty
           ? album
           : null,
+      discNames: isMusic && _kind == EntryKind.album ? base?.discNames : null,
       tracks: isMusic && _kind == EntryKind.album ? base?.tracks : null,
       seasonsFrom:
           isShow && _seasons.isNotEmpty && !_seasons.every((s) => s.isManual)

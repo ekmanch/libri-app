@@ -1,6 +1,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import '../covers/cover_files.dart';
+import '../discs.dart';
 import '../lookup/text_clean.dart';
 import '../models/entry.dart';
 import '../models/entry_id.dart';
@@ -443,11 +444,14 @@ class DeleteEntry extends LibraryOperation {
   String summary(Library before) => 'Delete ${_title(before, entryId)}';
 }
 
-/// Replaces an album's own track list, made by hand (Music › Edit tracks): the tracks in order, numbered from 1
-/// here, each with the rating it carries. An empty list stores none.
+/// Replaces an album's own track list, made by hand (Add and edit › Edit
+/// tracks): the tracks in order, each with the rating it carries, on the disc
+/// it says, and [discNames] by the same numbers. The discs and the tracks of
+/// each are numbered from 1 here ([numberedTracks]). An empty list stores
+/// none.
 @JsonSerializable()
 class SetTracks extends LibraryOperation {
-  const SetTracks(this.entryId, this.tracks);
+  const SetTracks(this.entryId, this.tracks, {this.discNames = const {}});
 
   factory SetTracks.fromJson(Map<String, Object?> json) =>
       _$SetTracksFromJson(json);
@@ -457,22 +461,24 @@ class SetTracks extends LibraryOperation {
   final String entryId;
   final List<Track> tracks;
 
+  /// Written into the queue only when there are any.
+  @JsonKey(toJson: _namesToJson, includeIfNull: false)
+  final Map<int, String> discNames;
+
+  static Map<String, String>? _namesToJson(Map<int, String> names) =>
+      names.isEmpty
+      ? null
+      : {for (final MapEntry(:key, :value) in names.entries) '$key': value};
+
   @override
   Library apply(Library library) {
-    for (final track in tracks) {
-      final rating = track.rating;
-      if (rating != null && (rating < 1 || rating > 10)) {
-        throw ArgumentError.value(rating, 'rating', 'must be 1 to 10');
-      }
-    }
+    _checkRatings(tracks);
     final entry = library.entryById(entryId);
     if (entry == null) return library;
-    final numbered = [
-      for (final (i, track) in tracks.indexed) track.copyWith(n: i + 1),
-    ];
+    final (tracks: list, :names) = numberedTracks(tracks, discNames);
     return _replaceEntry(
       library,
-      entry.copyWith(tracks: numbered.isEmpty ? null : numbered),
+      entry.copyWith(tracks: list.isEmpty ? null : list, discNames: names),
     );
   }
 
@@ -526,7 +532,10 @@ class ConnectAlbum extends LibraryOperation {
       connected = connected.copyWith(coverKeepMine: true);
     }
     if (tracks case final tracks?) {
-      connected = connected.copyWith(tracks: tracks.isEmpty ? null : tracks);
+      connected = connected.copyWith(
+        tracks: tracks.isEmpty ? null : tracks,
+        discNames: null,
+      );
     }
     return _replaceEntry(library, connected);
   }
@@ -585,6 +594,7 @@ class RelinkEntry extends LibraryOperation {
             : list.isEmpty
             ? null
             : list,
+        discNames: list == null ? entry.discNames : null,
       ),
     );
   }
@@ -618,22 +628,129 @@ class RetiredSetSource extends LibraryOperation {
       'Keep the online match of ${_title(before, entryId)}';
 }
 
-bool _sameTrack(Track a, Track b) =>
-    a.id != null && b.id != null ? a.id == b.id : a.title == b.title;
+/// Where a rated track is on its album, as the screen that rated it saw it.
+/// All of it is left out for a track that has no place there (a change
+/// queued by an older build).
+class TrackPlace {
+  const TrackPlace({this.disc, this.n, this.others = const []});
+
+  factory TrackPlace.fromJson(Map<String, Object?> json) => TrackPlace(
+    disc: (json['disc'] as num?)?.toInt(),
+    n: (json['n'] as num?)?.toInt(),
+    others: [
+      if (json['discs'] case final List<Object?> discs)
+        for (final other in discs)
+          if (other case [final String title, final num disc])
+            (title, disc.toInt()),
+    ],
+  );
+
+  /// Its disc, on an album of two or more.
+  final int? disc;
+
+  /// Its number in the album's own list.
+  final int? n;
+
+  /// The discs of the rated tracks stored before the album's discs were
+  /// known, by title: `disc` is on every track of an album or on none.
+  final List<(String title, int disc)> others;
+
+  /// The keys a queued change has for it, none for no place.
+  Map<String, Object?> toJson() => {
+    'disc': ?disc,
+    'n': ?n,
+    if (others.isNotEmpty)
+      'discs': [
+        for (final (title, disc) in others) [title, disc],
+      ],
+  };
+
+  /// Gives stored tracks without a disc theirs, once the album is known to
+  /// have several. A list of the owner's own is as they made it.
+  List<Track> _withDiscs(List<Track> tracks) {
+    if (disc == null || tracks.any((track) => track.n != null)) return tracks;
+    return [
+      for (final track in tracks)
+        track.disc != null
+            ? track
+            : track.copyWith(
+                disc:
+                    others
+                        .where((other) => _sameWords(other.$1, track.title))
+                        .firstOrNull
+                        ?.$2 ??
+                    1,
+              ),
+    ];
+  }
+
+  /// The stored track that is meant: by lookup id, else by title at the same
+  /// place, on the same disc, or anywhere; -1 for none. A title that is only
+  /// on another disc of the rated tracks of a linked album is another track.
+  int _find(List<Track> tracks, String title, String? id) {
+    if (id != null) {
+      final at = tracks.indexWhere((track) => track.id == id);
+      if (at >= 0) return at;
+    }
+    // On a box of discs a title comes back on one disc too, and only the ids
+    // tell those apart.
+    bool another(Track track) =>
+        disc != null && id != null && track.id != null && track.id != id;
+    int find(bool Function(Track track) fits) => tracks.indexWhere(
+      (track) =>
+          _sameWords(track.title, title) && !another(track) && fits(track),
+    );
+    if (n != null) {
+      final exact = find((track) => track.disc == disc && track.n == n);
+      if (exact >= 0) return exact;
+    }
+    final onDisc = find((track) => track.disc == disc);
+    if (onDisc >= 0) return onDisc;
+    final own = tracks.any((track) => track.n != null);
+    return own || disc == null ? find((_) => true) : -1;
+  }
+}
+
+bool _sameWords(String a, String b) => asciiLower(a) == asciiLower(b);
+
+/// [tracks], an album's stored ones, with the rated [track] added so they
+/// stay one list: at the end of a list of the owner's own with the next
+/// number, and with a disc when the others have one.
+List<Track> withRatedTrack(List<Track> tracks, Track track, {int? disc}) {
+  final last = tracks.where((other) => other.n != null).lastOrNull;
+  final Track added;
+  if (last != null) {
+    added = track.copyWith(n: last.n! + 1, disc: last.disc);
+  } else if (tracks.isEmpty) {
+    added = track.copyWith(disc: disc);
+  } else if (tracks.any((other) => other.disc != null)) {
+    added = track.copyWith(disc: disc ?? 1);
+  } else {
+    added = track;
+  }
+  return [...tracks, added];
+}
 
 /// Adds or replaces a rated track on an album entry. Tracks match by lookup
-/// id when both have one, otherwise by title.
-@JsonSerializable()
+/// id, else by title and [place].
 class RateTrack extends LibraryOperation {
-  const RateTrack(this.entryId, this.track);
+  const RateTrack(this.entryId, this.track, {this.place = const TrackPlace()});
 
-  factory RateTrack.fromJson(Map<String, Object?> json) =>
-      _$RateTrackFromJson(json);
+  factory RateTrack.fromJson(Map<String, Object?> json) => RateTrack(
+    json['entryId'] as String,
+    Track.fromJson(json['track'] as Map<String, Object?>),
+    place: TrackPlace.fromJson(json),
+  );
 
-  Map<String, Object?> toJson() => _$RateTrackToJson(this);
+  Map<String, Object?> toJson() => {
+    'entryId': entryId,
+    'track': track.toJson(),
+    ...place.toJson(),
+  };
 
   final String entryId;
   final Track track;
+  final TrackPlace place;
 
   @override
   Library apply(Library library) {
@@ -643,15 +760,15 @@ class RateTrack extends LibraryOperation {
     }
     final entry = library.entryById(entryId);
     if (entry == null) return library;
-    final tracks = [...?entry.tracks];
-    final index = tracks.indexWhere((t) => _sameTrack(t, track));
+    var tracks = [...place._withDiscs(entry.tracks ?? const [])];
+    final index = place._find(tracks, track.title, track.id);
     if (index < 0) {
-      tracks.add(track);
+      tracks = withRatedTrack(tracks, track, disc: place.disc);
     } else if (tracks[index].n != null) {
       // A track of the album's own list keeps its number, title and length.
       tracks[index] = tracks[index].copyWith(rating: rating);
     } else {
-      tracks[index] = track;
+      tracks[index] = track.copyWith(disc: tracks[index].disc);
     }
     return _replaceEntry(library, entry.copyWith(tracks: tracks));
   }
@@ -664,32 +781,47 @@ class RateTrack extends LibraryOperation {
 /// Removes a track's rating. A track stored only for its rating goes with
 /// it, and with none left the `tracks` field is dropped; a track of the
 /// album's own list (with `n`) stays, unrated.
-@JsonSerializable()
 class ClearTrackRating extends LibraryOperation {
-  const ClearTrackRating(this.entryId, {this.trackId, this.title})
-    : assert(trackId != null || title != null);
+  const ClearTrackRating(
+    this.entryId, {
+    this.trackId,
+    this.title,
+    this.place = const TrackPlace(),
+  }) : assert(trackId != null || title != null);
 
   factory ClearTrackRating.fromJson(Map<String, Object?> json) =>
-      _$ClearTrackRatingFromJson(json);
+      ClearTrackRating(
+        json['entryId'] as String,
+        trackId: json['trackId'] as String?,
+        title: json['title'] as String?,
+        place: TrackPlace.fromJson(json),
+      );
 
-  Map<String, Object?> toJson() => _$ClearTrackRatingToJson(this);
+  Map<String, Object?> toJson() => {
+    'entryId': entryId,
+    'trackId': trackId,
+    'title': title,
+    ...place.toJson(),
+  };
 
   final String entryId;
   final String? trackId;
   final String? title;
+  final TrackPlace place;
 
   @override
   Library apply(Library library) {
     final entry = library.entryById(entryId);
     if (entry == null || entry.tracks == null) return library;
-    final probe = Track(title: title ?? '', id: trackId, rating: 1);
-    final tracks = [
-      for (final track in entry.tracks!)
-        if (!_sameTrack(track, probe))
-          track
-        else if (track.n != null)
-          track.copyWith(rating: null),
-    ];
+    final tracks = [...place._withDiscs(entry.tracks!)];
+    final index = place._find(tracks, title ?? '', trackId);
+    if (index >= 0) {
+      if (tracks[index].n != null) {
+        tracks[index] = tracks[index].copyWith(rating: null);
+      } else {
+        tracks.removeAt(index);
+      }
+    }
     return _replaceEntry(
       library,
       entry.copyWith(tracks: tracks.isEmpty ? null : tracks),
