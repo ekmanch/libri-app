@@ -47,6 +47,7 @@ class AppTextField extends StatelessWidget {
     this.compact = false,
     this.textAlign = TextAlign.start,
     this.fontFamily,
+    this.fontSize,
     this.semanticsLabel,
   });
 
@@ -77,6 +78,9 @@ class AppTextField extends StatelessWidget {
   /// Another face than the body's: the monospace of a track's length.
   final String? fontFamily;
 
+  /// Smaller than the field's own, for a pasted list with columns.
+  final double? fontSize;
+
   /// Names a field that has no label above it, for a screen reader.
   final String? semanticsLabel;
 
@@ -105,11 +109,13 @@ class AppTextField extends StatelessWidget {
       onSubmitted: onSubmitted,
       style: theme.textTheme.bodyLarge!.copyWith(
         fontWeight: maxLines == 1 ? FontWeight.w500 : FontWeight.w400,
-        fontSize: compact
-            ? 15
-            : maxLines == 1
-            ? 16
-            : 15.5,
+        fontSize:
+            fontSize ??
+            (compact
+                ? 15
+                : maxLines == 1
+                ? 16
+                : 15.5),
         height: maxLines == 1 ? null : 1.4,
         fontFamily: fontFamily,
       ),

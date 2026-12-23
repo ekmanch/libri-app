@@ -242,6 +242,32 @@ class AppIcons {
     ],
   );
 
+  /// Two lines: the handle a row is dragged by while reordering, and the
+  /// button that turns reordering on (Add and edit › Edit tracks).
+  static const drag = StrokeIconData(
+    polylines: [
+      [Offset(5, 9), Offset(19, 9)],
+      [Offset(5, 15), Offset(19, 15)],
+    ],
+  );
+
+  /// A sheet of paper with its corner folded: a name to write (Add and edit ›
+  /// Edit tracks, disc menu).
+  static const note = StrokeIconData(
+    polylines: [
+      [
+        Offset(19, 14),
+        Offset(19, 5),
+        Offset(5, 5),
+        Offset(5, 19),
+        Offset(14, 19),
+        Offset(19, 14),
+        Offset(14, 14),
+        Offset(14, 19),
+      ],
+    ],
+  );
+
   /// Three dots: a menu for the thing on this screen (Plans › Plan menu).
   static const more = StrokeIconData(
     strokeWidth: 3,

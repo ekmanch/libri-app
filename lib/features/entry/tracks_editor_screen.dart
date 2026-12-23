@@ -1,7 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/discs.dart';
 import '../../data/library_providers.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/track.dart';
@@ -10,74 +11,31 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/app_icons.dart';
-import '../../widgets/form_fields.dart';
 import '../../widgets/page_header.dart';
-import '../../widgets/section_heading.dart';
-import 'track_paste.dart';
+import '../../widgets/row_ink_well.dart';
+import '../plans/undo_toast.dart';
+import 'disc_heading.dart';
+import 'tracks_editor_sheets.dart';
+import 'tracks_form.dart';
 
-/// Opens Music › Edit tracks on [album].
+/// Opens Add and edit › Edit tracks on [album].
 Future<void> openTracksEditor(BuildContext context, Entry album) {
   return Navigator.of(context)
       .push<void>(MaterialPageRoute(builder: (_) => TracksEditorScreen(album)));
 }
 
-/// A length as it is typed on the number pad, the colons put in: 431 is
-/// "4:31", 10203 is "1:02:03". At most five digits.
-String trackLengthFromDigits(String typed) {
-  final all = typed.replaceAll(RegExp(r'\D'), '');
-  final d = all.length > 5 ? all.substring(0, 5) : all;
-  if (d.length <= 2) return d;
-  final seconds = d.substring(d.length - 2);
-  if (d.length <= 4) return '${d.substring(0, d.length - 2)}:$seconds';
-  return '${d.substring(0, d.length - 4)}:'
-      '${d.substring(d.length - 4, d.length - 2)}:$seconds';
-}
-
-class _LengthFormatter extends TextInputFormatter {
-  const _LengthFormatter();
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    final text = trackLengthFromDigits(newValue.text);
-    return TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
-}
-
-/// One row: what is typed, and what the track carries unseen, so its rating
-/// follows it through a rename and a move.
-class _Row {
-  _Row({String title = '', String length = '', this.id, this.rating})
-    : title = TextEditingController(text: title),
-      length = TextEditingController(text: length);
-
-  final key = UniqueKey();
-  final TextEditingController title;
-  final TextEditingController length;
-  final focus = FocusNode();
-  final String? id;
-  final int? rating;
-
-  void dispose() {
-    title.dispose();
-    length.dispose();
-    focus.dispose();
-  }
-}
-
-/// Music › Edit tracks: an album's own track list, made by hand. An album
-/// without an online match has one, and one that was connected to its match
-/// may keep it. A row per track (the handle to
-/// drag it by, its number, a title, a length, a button to remove it), "+ Add
-/// track", and Paste a list, where every line becomes a track
-/// ([parseTrackList]). Save stores the rows that have a title, none when
-/// there are none; Back with changes asks before dropping them (Music › Edit
-/// tracks: discard changes?).
+/// Add and edit › Edit tracks: an album's own track list, made by hand. An
+/// album without an online match has one, and one that was connected to its
+/// match may keep it. The list is for reading: a tap on a track or a work
+/// heading opens its sheet, each open disc ends with "Track" and "Work
+/// heading" to add one, and under the last are "Add disc" and "Paste a list".
+/// One disc alone has no heading row; its first "Add disc" makes it Disc 1.
+///
+/// The button in the header turns the same list into one to reorder (Add and
+/// edit › Edit tracks, reorder): every disc, heading and track gets a handle,
+/// and nothing can be dragged outside of it. Save stores the tracks, none when
+/// there are none; Back with changes asks before dropping them. The rules are
+/// [TracksForm]'s.
 class TracksEditorScreen extends ConsumerStatefulWidget {
   const TracksEditorScreen(this.album, {super.key});
 
@@ -88,117 +46,47 @@ class TracksEditorScreen extends ConsumerStatefulWidget {
 }
 
 class _TracksEditorScreenState extends ConsumerState<TracksEditorScreen> {
-  late final List<_Row> _rows = [
-    for (final track in widget.album.tracks ?? const <Track>[])
-      _Row(
-        title: track.title,
-        length: track.length ?? '',
-        id: track.id,
-        rating: track.rating,
-      ),
-  ];
-  final _paste = TextEditingController();
-  bool _dirty = false;
+  late final _form = TracksForm.of(widget.album);
+  late final _before = _form.saved();
+  bool _reordering = false;
+
+  /// The Undo toast of a removed disc, which goes with the screen.
+  ScaffoldMessengerState? _toast;
+
+  @override
+  void initState() {
+    super.initState();
+    _before;
+  }
 
   @override
   void dispose() {
-    for (final row in _rows) {
-      row.dispose();
-    }
-    _paste.dispose();
+    _toast?.removeCurrentSnackBar();
     super.dispose();
   }
 
-  void _changed() {
-    if (!_dirty) setState(() => _dirty = true);
-  }
-
-  /// What Save stores: the rows with a title, in order, numbered from 1.
-  List<Track> get _tracks {
-    final titled = [
-      for (final row in _rows)
-        if (row.title.text.trim().isNotEmpty) row,
-    ];
-    return [
-      for (final (i, row) in titled.indexed)
-        Track(
-          n: i + 1,
-          title: row.title.text.trim(),
-          length: row.length.text.trim().isEmpty
-              ? null
-              : row.length.text.trim(),
-          id: row.id,
-          rating: row.rating,
-        ),
-    ];
-  }
-
-  void _add() {
-    final row = _Row();
-    setState(() {
-      _rows.add(row);
-      _dirty = true;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) row.focus.requestFocus();
-    });
-  }
-
-  /// Done on the keyboard: on to the next row, a new one after the last.
-  void _next(int index) {
-    if (index + 1 < _rows.length) {
-      _rows[index + 1].focus.requestFocus();
-    } else {
-      _add();
-    }
-  }
-
-  void _remove(int index) {
-    setState(() {
-      _rows.removeAt(index).dispose();
-      _dirty = true;
-    });
-  }
-
-  void _addPasted() {
-    final pasted = parseTrackList(_paste.text);
-    if (pasted.isEmpty) return;
-    setState(() {
-      // Rows left empty make way for the list.
-      _rows.removeWhere((row) {
-        final empty =
-            row.title.text.trim().isEmpty && row.length.text.trim().isEmpty;
-        if (empty) row.dispose();
-        return empty;
-      });
-      for (final track in pasted) {
-        _rows.add(_Row(title: track.title, length: track.length));
-      }
-      _paste.clear();
-      _dirty = true;
-    });
+  bool get _dirty {
+    final now = _form.saved();
+    return !listEquals(now.tracks, _before.tracks) ||
+        !mapEquals(now.names, _before.names);
   }
 
   Future<void> _save() async {
-    final tracks = _tracks;
+    final (:tracks, :names) = _form.saved();
     final navigator = Navigator.of(context);
-    if (!_sameTracks(tracks, widget.album.tracks ?? const [])) {
+    if (!listEquals(tracks, widget.album.tracks ?? const <Track>[]) ||
+        !mapEquals(names, widget.album.discNames)) {
       await ref
           .read(libraryRepositoryProvider)
-          .apply(SetTracks(widget.album.id, tracks));
+          .apply(
+            SetTracks(widget.album.id, tracks, discNames: names ?? const {}),
+          );
     }
     if (mounted) navigator.pop();
   }
 
-  static bool _sameTracks(List<Track> a, List<Track> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
   Future<void> _back() async {
+    if (_reordering) return setState(() => _reordering = false);
     final navigator = Navigator.of(context);
     if (!_dirty) return navigator.pop();
     final discard = await showAppDialog<bool>(
@@ -223,27 +111,123 @@ class _TracksEditorScreenState extends ConsumerState<TracksEditorScreen> {
     if (discard == true && mounted) navigator.pop();
   }
 
+  /// "Disc 1 · Track 2"; the track alone on an album of one disc.
+  String _named(int disc, String what) =>
+      _form.several ? 'Disc ${disc + 1} · $what' : what;
+
+  Future<void> _editTrack(TrackRow row) async {
+    final track = row.of;
+    final answer = await showTrackSheet(
+      context,
+      sheetTitle: _named(row.disc, 'Track ${row.number}'),
+      title: track.title,
+      length: track.length,
+      heading: row.work.work == null ? null : row.work,
+      headings: TracksForm.headingsOf(_form.discs[row.disc]),
+    );
+    if (!mounted) return;
+    setState(() {
+      switch (answer) {
+        case RowRemoved():
+          _form.removeTrack(track);
+        case RowEdited(:final title, :final length, :final heading):
+          track
+            ..title = title
+            ..length = length;
+          _form.setWork(track, heading);
+        case null:
+      }
+    });
+  }
+
+  Future<void> _addTrack(int at) async {
+    final disc = _form.discs[at];
+    final last = disc.works.lastOrNull;
+    final answer = await showTrackSheet(
+      context,
+      sheetTitle: _named(at, 'Track ${disc.tracks.length + 1}'),
+      heading: last?.work == null ? null : last,
+      headings: TracksForm.headingsOf(disc),
+      adding: true,
+    );
+    if (!mounted || answer is! RowEdited) return;
+    setState(() {
+      final track = _form.addTrack(
+        disc,
+        title: answer.title,
+        length: answer.length,
+      );
+      _form.setWork(track, answer.heading);
+    });
+  }
+
+  Future<void> _editWork(WorkHeadRow row) async {
+    final answer = await showWorkSheet(
+      context,
+      sheetTitle: _named(row.disc, 'Work heading'),
+      title: row.of.work ?? '',
+    );
+    if (!mounted) return;
+    setState(() {
+      switch (answer) {
+        case RowRemoved():
+          _form.removeWork(row.of);
+        case RowEdited(:final title):
+          _form.renameWork(row.of, title);
+        case null:
+      }
+    });
+  }
+
+  Future<void> _addWork(int at) async {
+    final answer = await showWorkSheet(
+      context,
+      sheetTitle: _named(at, 'Work heading'),
+      adding: true,
+    );
+    if (!mounted || answer is! RowEdited) return;
+    setState(() => _form.addWork(_form.discs[at], answer.title));
+  }
+
+  Future<void> _discMenu(int at) async {
+    final disc = _form.discs[at];
+    final action = await showDiscMenu(context, number: at + 1, disc: disc);
+    if (!mounted) return;
+    switch (action) {
+      case DiscAction.rename:
+        final name = await showDiscNameDialog(
+          context,
+          number: at + 1,
+          name: disc.name,
+        );
+        if (name != null && mounted) setState(() => disc.name = name);
+      case DiscAction.reorder:
+        setState(() => _reordering = true);
+      case DiscAction.remove:
+        int? from;
+        setState(() => from = _form.removeDisc(disc));
+        final messenger = _toast = ScaffoldMessenger.of(context);
+        showUndoToast(
+          messenger,
+          message: 'Removed ${discTitle(at + 1, disc.name)}',
+          onUndo: () {
+            if (mounted) setState(() => _form.putBack(disc, from ?? at));
+          },
+        );
+      case null:
+    }
+  }
+
+  Future<void> _paste() async {
+    final list = await showPasteSheet(context);
+    if (list != null && mounted) setState(() => _form.addPasted(list));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = LibraryColors.of(context);
-    final album = widget.album;
-    final muted = theme.textTheme.bodyMedium!.copyWith(
-      fontSize: 14.5,
-      height: 1.45,
-      color: colors.muted,
-    );
-    final link = TextButton.styleFrom(
-      foregroundColor: AccentColors.of(context).link,
-      textStyle: theme.textTheme.labelMedium,
-      padding: EdgeInsets.zero,
-      minimumSize: const Size(48, 48),
-      alignment: Alignment.centerLeft,
-    );
-    final pasted = parseTrackList(_paste.text).length;
-    final artist = album.creator;
+    final rows = _form.rows();
     return PopScope(
-      canPop: !_dirty,
+      canPop: !_reordering && !_dirty,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -252,176 +236,430 @@ class _TracksEditorScreenState extends ConsumerState<TracksEditorScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PageHeader(
-                title: 'Tracks',
-                onBack: _back,
-                actions: [
-                  AppButton(label: 'Save', compact: true, onPressed: _save),
-                ],
-              ),
-              Expanded(
-                child: ReorderableListView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-                  buildDefaultDragHandles: false,
-                  itemCount: _rows.length,
-                  onReorderItem: (from, to) => setState(() {
-                    final row = _rows.removeAt(from);
-                    _rows.insert(to, row);
-                    _dirty = true;
-                  }),
-                  header: Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Text(
-                      '${album.title}${artist == null ? '' : ' · $artist'}. '
-                      '${album.source == null ? 'This album has no online match, so the list is yours to keep.' : 'This list is your own, so it shows instead of the online one.'}',
-                      style: muted,
+              if (_reordering)
+                PageHeader(
+                  title: 'Reorder',
+                  subtitle: 'Drag the handles to move',
+                  smallTitle: true,
+                  onBack: _back,
+                  actions: [
+                    AppButton(
+                      label: 'Done',
+                      compact: true,
+                      onPressed: () => setState(() => _reordering = false),
                     ),
-                  ),
-                  itemBuilder: (context, index) {
-                    final row = _rows[index];
-                    final number = index + 1;
-                    return Padding(
-                      key: row.key,
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          // The drag starts on touch, without a long press.
-                          ReorderableDragStartListener(
-                            index: index,
-                            child: Semantics(
-                              label: 'Drag track $number to reorder',
-                              child: Container(
-                                width: 32,
-                                height: 48,
-                                alignment: Alignment.centerLeft,
-                                color: Colors.transparent,
-                                child: StrokeIcon(
-                                  AppIcons.grip,
-                                  size: 20,
-                                  color: colors.placeholder,
-                                ),
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            width: 20,
-                            child: Text(
-                              '$number',
-                              textAlign: TextAlign.right,
-                              style: muted.copyWith(fontSize: 13.5),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: AppTextField(
-                              controller: row.title,
-                              focusNode: row.focus,
-                              hintText: 'Title',
-                              compact: true,
-                              semanticsLabel: 'Track $number title',
-                              textInputAction: TextInputAction.next,
-                              onChanged: (_) => _changed(),
-                              onSubmitted: (_) => _next(index),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          SizedBox(
-                            // Room for "1:02:03" at any text size.
-                            width: MediaQuery.textScalerOf(context)
-                                .scale(68)
-                                .clamp(68, 100),
-                            child: AppTextField(
-                              controller: row.length,
-                              hintText: '0:00',
-                              compact: true,
-                              semanticsLabel: 'Track $number length',
-                              textAlign: TextAlign.right,
-                              fontFamily: AppFonts.code,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: const [_LengthFormatter()],
-                              onChanged: (_) => _changed(),
-                              onSubmitted: (_) => _next(index),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Remove track $number',
-                            onPressed: () => _remove(index),
-                            constraints: const BoxConstraints.tightFor(
-                              width: 48,
-                              height: 48,
-                            ),
-                            icon: StrokeIcon(
-                              AppIcons.close,
-                              size: 18,
-                              color: colors.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                  footer: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_rows.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            'No tracks yet. Add them one by one, or paste a '
-                            'whole list below.',
-                            style: muted,
-                          ),
+                  ],
+                )
+              else
+                PageHeader(
+                  title: 'Edit tracks',
+                  subtitle: widget.album.title,
+                  subtitleLines: 1,
+                  smallTitle: true,
+                  onBack: _back,
+                  actions: [
+                    if (rows.isNotEmpty) ...[
+                      IconButton(
+                        tooltip: 'Reorder',
+                        onPressed: () => setState(() => _reordering = true),
+                        color: Theme.of(context).colorScheme.onSurface,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
                         ),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: _add,
-                          style: link,
-                          child: const Text('+ Add track'),
-                        ),
+                        icon: const StrokeIcon(AppIcons.drag, size: 22),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6, bottom: 16),
-                        child: Divider(height: 1, color: colors.divider),
-                      ),
-                      const SectionHeading(
-                        'Paste a list',
-                        padding: EdgeInsets.only(bottom: 8),
-                      ),
-                      AppTextField(
-                        controller: _paste,
-                        maxLines: 4,
-                        semanticsLabel: 'Paste a track list',
-                        textCapitalization: TextCapitalization.none,
-                        hintText:
-                            'One track per line, e.g. from Wikipedia or '
-                            'Discogs:\n1. Hometown Glory 4:31\n'
-                            '2. I’ll Be Waiting 4:07',
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Numbers in front and lengths at the end are picked '
-                        'up. Pasted tracks are added after the ones above.',
-                        style: muted.copyWith(fontSize: 13.5),
-                      ),
-                      const SizedBox(height: 12),
-                      AppButton(
-                        label: switch (pasted) {
-                          0 => 'Add from paste',
-                          1 => 'Add 1 track',
-                          _ => 'Add $pasted tracks',
-                        },
-                        kind: AppButtonKind.outline,
-                        onPressed: pasted == 0 ? null : _addPasted,
-                      ),
+                      const SizedBox(width: 8),
                     ],
-                  ),
+                    AppButton(label: 'Save', compact: true, onPressed: _save),
+                  ],
                 ),
-              ),
+              Expanded(child: _reordering ? _reorderList(rows) : _list(rows)),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  static const _padding = EdgeInsets.fromLTRB(20, 4, 20, 32);
+
+  Widget _list(List<EditorRow> rows) {
+    final items = <Widget Function()>[];
+    for (final (i, row) in rows.indexed) {
+      items.add(
+        () => switch (row) {
+          DiscHeadRow(:final disc, :final of) => _DiscRow(
+            row,
+            onToggle: () => setState(() => of.open = !of.open),
+            trailing: IconButton(
+              tooltip: 'Disc ${disc + 1} options',
+              onPressed: () => _discMenu(disc),
+              color: Theme.of(context).colorScheme.onSurface,
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              icon: const StrokeIcon(AppIcons.more, size: 20),
+            ),
+          ),
+          WorkHeadRow() => _WorkRow(row, onTap: () => _editWork(row)),
+          TrackRow() => _TrackRow(row, onTap: () => _editTrack(row)),
+        },
+      );
+      final next = i + 1 < rows.length ? rows[i + 1] : null;
+      final open = _form.discs[row.disc].open || !_form.several;
+      if (open && next?.disc != row.disc) {
+        items.add(() => _addButtons(row.disc));
+      }
+    }
+    if (rows.isEmpty) {
+      items
+        ..add(
+          () => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'No tracks yet. Add them one by one, or paste a whole list.',
+              style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                fontSize: 14.5,
+                height: 1.45,
+                color: LibraryColors.of(context).muted,
+              ),
+            ),
+          ),
+        )
+        ..add(() => _addButtons(0));
+    }
+    items.add(
+      () => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: AppButton(
+                label: 'Add disc',
+                kind: AppButtonKind.outline,
+                compact: true,
+                onPressed: () => setState(_form.addDisc),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: AppButton(
+                label: 'Paste a list',
+                kind: AppButtonKind.outline,
+                compact: true,
+                onPressed: _paste,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return ListView.builder(
+      padding: _padding,
+      itemCount: items.length,
+      itemBuilder: (context, index) => items[index](),
+    );
+  }
+
+  /// "Track" and "Work heading" under a disc's rows.
+  Widget _addButtons(int disc) {
+    final on = _form.several ? ' to disc ${disc + 1}' : '';
+    Widget button(String label, String said, VoidCallback onPressed) =>
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: said,
+            onTap: onPressed,
+            excludeSemantics: true,
+            child: AppButton(
+              label: label,
+              kind: AppButtonKind.raised,
+              compact: true,
+              horizontalPadding: 12,
+              icon: const StrokeIcon(AppIcons.plus, size: 16),
+              onPressed: onPressed,
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          button('Track', 'Add a track$on', () => _addTrack(disc)),
+          const SizedBox(width: 8),
+          button('Work heading', 'Add a work heading$on', () => _addWork(disc)),
+        ],
+      ),
+    );
+  }
+
+  Widget _reorderList(List<EditorRow> rows) {
+    return ReorderableListView.builder(
+      padding: _padding,
+      // Only the handles drag, and on touch, without a long press.
+      buildDefaultDragHandles: false,
+      itemCount: rows.length,
+      onReorderItem: (from, to) => setState(() => _form.move(from, to)),
+      proxyDecorator: (child, _, animation) =>
+          _Lifted(animation: animation, child: child),
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        Widget handle(String what) => ReorderableDragStartListener(
+          index: index,
+          child: Semantics(
+            label: 'Move $what',
+            child: Container(
+              width: 48,
+              height: 48,
+              alignment: AlignmentDirectional.centerEnd,
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              // The whole of it takes the finger.
+              color: Colors.transparent,
+              child: StrokeIcon(
+                AppIcons.drag,
+                size: 20,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
+          ),
+        );
+        return KeyedSubtree(
+          key: ValueKey(row.key),
+          child: switch (row) {
+            DiscHeadRow(:final disc, :final of) => _DiscRow(
+              row,
+              line: index == 0 || rows[index - 1] is! TrackRow,
+              onToggle: () => setState(() => of.open = !of.open),
+              trailing: handle('disc ${disc + 1}'),
+            ),
+            WorkHeadRow(:final of) => _WorkRow(
+              row,
+              handle: handle(of.work ?? 'tracks without a work heading'),
+            ),
+            TrackRow(:final of) => _TrackRow(row, handle: handle(of.title)),
+          },
+        );
+      },
+    );
+  }
+}
+
+/// The row in hand: lifted off the list, on a fill of its own.
+class _Lifted extends StatelessWidget {
+  const _Lifted({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = LibraryColors.of(context);
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, child) => Material(
+        type: MaterialType.transparency,
+        child: Container(
+          // The handle stays under the finger.
+          padding: EdgeInsetsDirectional.only(start: 10 * animation.value),
+          decoration: BoxDecoration(
+            color: Color.lerp(null, colors.surfaceHigh, animation.value),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: colors.toastShadow,
+          ),
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// A disc's heading row, under a hairline.
+class _DiscRow extends StatelessWidget {
+  const _DiscRow(
+    this.row, {
+    required this.onToggle,
+    required this.trailing,
+    this.line = true,
+  });
+
+  final DiscHeadRow row;
+
+  /// False under a track, which has a hairline of its own.
+  final bool line;
+  final VoidCallback onToggle;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final disc = row.of;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 52),
+      decoration: BoxDecoration(
+        border: Border(
+          top: line
+              ? BorderSide(color: LibraryColors.of(context).divider)
+              : BorderSide.none,
+        ),
+      ),
+      child: DiscHeading(
+        number: row.disc + 1,
+        about: [
+          disc.name.trim(),
+          if (!disc.open) disc.worksText,
+          disc.tracksCount,
+          disc.total,
+        ],
+        open: disc.open,
+        onTap: onToggle,
+        trailing: trailing,
+      ),
+    );
+  }
+}
+
+/// A work heading: its title, and the chevron of its sheet or, while
+/// reordering, its handle.
+class _WorkRow extends StatelessWidget {
+  const _WorkRow(this.row, {this.onTap, this.handle});
+
+  final WorkHeadRow row;
+  final VoidCallback? onTap;
+  final Widget? handle;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = LibraryColors.of(context);
+    final work = row.of.work;
+    return _Row(
+      minHeight: 44,
+      onTap: onTap,
+      handle: handle,
+      child: Text(
+        // Tracks after a work's that are no part of it.
+        work ?? 'No work heading',
+        style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+          fontSize: 14,
+          height: 1.2,
+          fontWeight: work == null ? FontWeight.w500 : FontWeight.w700,
+          color: work == null ? colors.muted : colors.soft,
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+/// A track: its number on the disc, its whole title on up to two lines, and
+/// its length.
+class _TrackRow extends StatelessWidget {
+  const _TrackRow(this.row, {this.onTap, this.handle});
+
+  final TrackRow row;
+  final VoidCallback? onTap;
+  final Widget? handle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = LibraryColors.of(context);
+    final muted = theme.textTheme.bodyMedium!.copyWith(
+      fontSize: 14,
+      height: 1.2,
+      color: colors.muted,
+    );
+    final length = row.of.length.trim();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.divider)),
+      ),
+      child: _Row(
+        minHeight: 48,
+        number: Text(
+          '${row.number}',
+          textAlign: TextAlign.right,
+          style: muted,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.visible,
+        ),
+        onTap: onTap,
+        handle: handle,
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                row.of.title,
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  fontSize: 15.5,
+                  height: 1.3,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (length.isNotEmpty) ...[
+              const SizedBox(width: 10),
+              Text(length, style: muted.copyWith(fontSize: 13.5)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What a heading's row and a track's have in common: the number's column,
+/// and the end, a chevron on a row that is tapped and a handle on one that is
+/// dragged.
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.minHeight,
+    required this.child,
+    this.number,
+    this.onTap,
+    this.handle,
+  });
+
+  final double minHeight;
+  final Widget? number;
+  final Widget child;
+  final VoidCallback? onTap;
+  final Widget? handle;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Row(
+        children: [
+          SizedBox(width: 20, child: number),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              child: child,
+            ),
+          ),
+          if (handle case final handle?)
+            handle
+          else ...[
+            const SizedBox(width: 10),
+            StrokeIcon(
+              AppIcons.chevronRight,
+              size: 16,
+              color: LibraryColors.of(context).muted,
+            ),
+          ],
+        ],
+      ),
+    );
+    final onTap = this.onTap;
+    if (onTap == null) return MergeSemantics(child: content);
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: RowInkWell(onTap: onTap, child: content),
       ),
     );
   }

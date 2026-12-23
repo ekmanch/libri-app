@@ -11,6 +11,7 @@ class PageHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.subtitleLines = 2,
     this.onBack,
     this.leading,
     this.actions = const [],
@@ -29,6 +30,10 @@ class PageHeader extends StatelessWidget {
   /// A muted line under the title ("10 of 25 followed" on Settings ›
   /// Follow: authors).
   final String? subtitle;
+
+  /// Two when it does not fit in one at a large text size on a 360 dp phone;
+  /// one for a name that may be long (Add and edit › Edit tracks).
+  final int subtitleLines;
 
   /// When set, a back arrow is shown and the title is one step smaller.
   final VoidCallback? onBack;
@@ -105,9 +110,7 @@ class PageHeader extends StatelessWidget {
                 Text(
                   subtitle,
                   style: textTheme.bodySmall!.copyWith(fontSize: 14),
-                  // Two lines when it does not fit in one at a large text
-                  // size on a 360 dp phone.
-                  maxLines: 2,
+                  maxLines: subtitleLines,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
