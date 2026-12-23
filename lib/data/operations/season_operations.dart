@@ -136,8 +136,9 @@ String _statusWord(EntryStatus? status) => switch (status) {
   EntryStatus.dnf => 'DNF',
 };
 
-/// Sets one season's status, or clears it with null. Any status clears the
-/// "new" mark. The show's own status never changes.
+/// Sets one season's status, or clears it with null; the show's status
+/// follows. Any status clears the "new" mark. A show's only season always
+/// has a status, so clearing it is Want, for both.
 @JsonSerializable()
 class SetSeasonStatus extends LibraryOperation {
   const SetSeasonStatus(this.entryId, this.season, this.status);
@@ -157,10 +158,11 @@ class SetSeasonStatus extends LibraryOperation {
     final seasons = show?.seasons;
     if (show == null || seasons == null) return library;
     if (!seasons.any((s) => s.season == season)) return library;
+    final given = status ?? (seasons.length == 1 ? EntryStatus.want : null);
     return _withSeasons(library, show, [
       for (final s in seasons)
         s.season == season
-            ? s.copyWith(status: status, fresh: status == null ? s.fresh : null)
+            ? s.copyWith(status: given, fresh: given == null ? s.fresh : null)
             : s,
     ]);
   }
@@ -216,7 +218,8 @@ class MarkSeasonsDone extends LibraryOperation {
 /// seasons numbered above the show's highest are added, so a season
 /// removed in the form never comes back, and re-applying after a sync
 /// conflict adds nothing twice. They go at the end, which keeps the list
-/// in number order. [from] names the split the seasons are in
+/// in number order. An only season keeps the show's status when a second
+/// one comes, also when it was saved without one. [from] names the split the seasons are in
 /// (`Entry.seasonsFrom`), written when the daily check fills in a show
 /// that had none; null leaves the entry's as it is.
 @JsonSerializable()
@@ -257,7 +260,7 @@ class AddSeasons extends LibraryOperation {
         carryOverStatus(added, show.status, today),
       );
     }
-    return _withSeasons(library, marked, [...?show.seasons, ...added]);
+    return _withSeasons(library, marked, [...show.settledSeasons, ...added]);
   }
 
   @override
@@ -419,13 +422,14 @@ class RefreshShowStatus extends LibraryOperation {
 }
 
 /// Whether [entry] is a show (or anime series) with seasons whose stored
-/// status differs from what its seasons give on [today].
+/// status differs from what its seasons give on [today]. An only season
+/// without a status gives the show's own, so that never counts.
 bool hasStaleShowStatus(Entry entry, DateTime today) {
   final seasons = entry.seasons;
   return entry.usesSeasons &&
       seasons != null &&
       seasons.isNotEmpty &&
-      Season.showStatus(seasons, today) != entry.status;
+      Season.settle(seasons, entry.status, today).status != entry.status;
 }
 
 /// Writes the status their seasons give to every show whose stored status

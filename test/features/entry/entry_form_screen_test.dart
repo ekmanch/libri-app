@@ -963,6 +963,31 @@ void main() {
     expect(pill(2), findsOneWidget);
   });
 
+  testWidgets('a one-season show from a match is saved with one status, and '
+      'keeps it when a season is added', (tester) async {
+    final match = FakeLookupSource.catalogSearch(
+      'carrie',
+      type: MediaType.shows,
+    ).single;
+    var container = await pumpApp(tester, EntryFormScreen.create(match: match));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    var show = repo(container).current!.entries.last;
+    expect(show.title, 'Carrie');
+    expect(show.status, EntryStatus.want);
+    expect(show.seasons!.single.status, EntryStatus.want);
+
+    await tester.pumpWidget(const SizedBox());
+    container = await pumpApp(tester, EntryFormScreen.create(match: match));
+    await scrollTo(tester, find.text('Add season'));
+    await tester.tap(find.text('Add season'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pumpAndSettle();
+    show = repo(container).current!.entries.last;
+    expect([for (final s in show.seasons!) s.status], [EntryStatus.want, null]);
+  });
+
   testWidgets('only a show has the Seasons field', (tester) async {
     await pumpApp(tester, const EntryFormScreen.create(type: MediaType.shows));
     await scrollTo(tester, find.text('Add season'));

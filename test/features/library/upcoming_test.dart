@@ -909,9 +909,8 @@ void main() {
           ),
           today: today,
         ),
-        // One season takes its status, Want while not set, but no season
-        // carries it.
-        'New is in your library.',
+        // One season is the show: saved without a status, it has the show's.
+        'New is in your library; season 1 is Want.',
       );
     });
 

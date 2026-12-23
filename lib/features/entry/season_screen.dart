@@ -176,7 +176,9 @@ class _SeasonScreenState extends ConsumerState<SeasonScreen> {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
     final show = ref.watch(libraryProvider).value?.entryById(showId);
-    final current = show?.seasons?.where((s) => s.season == season).firstOrNull;
+    final current = show?.settledSeasons
+        .where((s) => s.season == season)
+        .firstOrNull;
     final value = ref.watch(
       seasonEpisodesProvider((showId: showId, season: season)),
     );

@@ -459,14 +459,7 @@ class SeasonCheck {
         // A show whose status its seasons no longer give: a season came
         // out. The operations above write it already for their shows.
         for (final show in library.entries) {
-          final seasons = show.seasons;
-          if (!show.usesSeasons ||
-              seasons == null ||
-              seasons.isEmpty ||
-              touched.contains(show.id)) {
-            continue;
-          }
-          if (Season.showStatus(seasons, today) != show.status) {
+          if (!touched.contains(show.id) && hasStaleShowStatus(show, today)) {
             operations.add(RefreshShowStatus(show.id));
           }
         }

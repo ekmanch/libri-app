@@ -138,6 +138,41 @@ void main() {
       expect(unticked.status, EntryStatus.inProgress);
     });
 
+    testWidgets('ticking a one-season show marks both Done, out or not; '
+        'unticking puts both back', (tester) async {
+      const id = 'shows/over-the-garden-wall-2014';
+      final fixture = loadFixture();
+      // Saved without a status on the season, by an older build.
+      final show = fixture
+          .entryById(id)!
+          .copyWith(
+            status: EntryStatus.want,
+            seasons: const [Season(season: 1, released: Released(2099))],
+          );
+      final container = await pumpApp(
+        tester,
+        PlanScreen(planId: 'halloween-2026', tab: ShellTab.plans),
+        library: fixture.copyWith(
+          entries: [for (final e in fixture.entries) e.id == id ? show : e],
+        ),
+      );
+      if (fixture.planById('halloween-2026')!.itemFor(id)!.done) {
+        await tester.ensureVisible(check('Over the Garden Wall'));
+        await tester.pumpAndSettle();
+        await tester.tap(check('Over the Garden Wall'));
+        await tester.pumpAndSettle();
+      }
+      for (final status in [EntryStatus.done, EntryStatus.want]) {
+        await tester.ensureVisible(check('Over the Garden Wall'));
+        await tester.pumpAndSettle();
+        await tester.tap(check('Over the Garden Wall'));
+        await tester.pumpAndSettle();
+        final now = repo(container).current!.entryById(id)!;
+        expect(now.status, status);
+        expect(now.seasons!.single.status, status);
+      }
+    });
+
     testWidgets('a row opens the entry in the plan', (tester) async {
       await open(tester, 'christmas-2026');
       await tester.tap(find.text('Die Hard'));

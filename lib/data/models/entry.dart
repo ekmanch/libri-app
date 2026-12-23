@@ -160,15 +160,22 @@ abstract class Entry with _$Entry {
   bool get canHaveSeries => typeHasSeries(type, kind);
 
   /// The entry with [seasons] and, when it [usesSeasons], the status they
-  /// give.
+  /// give; an only season without a status takes the show's
+  /// ([Season.settle]).
   Entry withSeasons(List<Season>? seasons, {DateTime? today}) {
-    final list = seasons == null || seasons.isEmpty ? null : seasons;
-    return copyWith(
-      seasons: list,
-      status: list == null || !usesSeasons
-          ? status
-          : Season.showStatus(list, today ?? seasonClock()),
-    );
+    if (seasons == null || seasons.isEmpty) return copyWith(seasons: null);
+    if (!usesSeasons) return copyWith(seasons: seasons);
+    final settled = Season.settle(seasons, status, today ?? seasonClock());
+    return copyWith(seasons: settled.seasons, status: settled.status);
+  }
+
+  /// The seasons as the screens show them: an only season saved without a
+  /// status (by an older build) has the show's ([Season.settle]).
+  List<Season> get settledSeasons {
+    final list = seasons ?? const <Season>[];
+    return usesSeasons
+        ? Season.settle(list, status, seasonClock()).seasons
+        : list;
   }
 
   /// Seasons set by hand (Add / edit entry › Split into: Set by hand): every

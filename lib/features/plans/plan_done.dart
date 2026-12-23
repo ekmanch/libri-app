@@ -93,7 +93,7 @@ Future<bool> togglePlanItemDone(
       memory.forget(key);
     } else {
       memory.remember(key, entry.status);
-      if (entry.seasons case final seasons? when seasons.isNotEmpty) {
+      if (entry.settledSeasons case final seasons when seasons.isNotEmpty) {
         ref.read(seasonsBeforeDoneProvider.notifier).remember(key, seasons);
       }
       await repository.apply(SetStatus(entry.id, EntryStatus.done));

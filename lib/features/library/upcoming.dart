@@ -669,8 +669,11 @@ String upcomingGroupName(Released? released, {required DateTime today}) {
 /// the show its status. A show whose seasons have no
 /// status yet just is in the library.
 String seasonReason(Entry show, {DateTime? today}) {
-  final seasons = show.seasons ?? const <Season>[];
-  final status = Season.showStatus(seasons, today ?? seasonClock());
+  final (:seasons, :status) = Season.settle(
+    show.seasons ?? const [],
+    show.status,
+    today ?? seasonClock(),
+  );
   final numbers = [
     for (final s in seasons)
       if (s.status == status) s.season,

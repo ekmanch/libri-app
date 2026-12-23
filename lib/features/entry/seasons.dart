@@ -96,7 +96,7 @@ class SingleSeasonStatusRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
-    final season = show.seasons!.single;
+    final season = show.settledSeasons.single;
     return Container(
       constraints: const BoxConstraints(minHeight: 48),
       decoration: BoxDecoration(
@@ -197,7 +197,7 @@ class SeasonsSection extends StatelessWidget {
   /// The seasons the section lists: all of them up to [listedAll], else
   /// the latest [latestShown]. The details preload their episodes.
   static List<Season> shown(Entry show) {
-    final seasons = show.seasons ?? const <Season>[];
+    final seasons = show.settledSeasons;
     return seasons.length > listedAll
         ? seasons.sublist(seasons.length - latestShown)
         : seasons;
@@ -459,7 +459,8 @@ class SeasonStatusPill extends StatelessWidget {
 }
 
 /// The season status sheet (Show & seasons › All seasons, just added: catch
-/// up): Not set, Want, In progress, Done, DNF. A pick goes to [onPick] and
+/// up): Not set (not for a show's only season), Want, In progress, Done, DNF.
+/// A pick goes to [onPick] and
 /// closes the sheet. While an earlier season is not Done, "Mark seasons 1–N
 /// Done" calls [onCatchUp] and keeps the sheet open. Details save both at once;
 /// the form keeps them until Save. [title] replaces "Season N" (the show's name
@@ -496,7 +497,7 @@ Future<void> showSavedSeasonStatusSheet(
   final repository = ref.read(libraryRepositoryProvider);
   return showSeasonStatusSheet(
     context,
-    seasons: show.seasons ?? const [],
+    seasons: show.settledSeasons,
     season: season,
     title: title,
     onPick: (status) =>
@@ -577,7 +578,12 @@ class _SeasonStatusSheetState extends State<SeasonStatusSheet> {
             ),
           ),
           const SizedBox(height: 8),
-          for (final status in <EntryStatus?>[null, ...EntryStatus.values])
+          // A show's only season has the show's status, so it is never
+          // "Not set".
+          for (final status in <EntryStatus?>[
+            if (_seasons.length > 1) null,
+            ...EntryStatus.values,
+          ])
             RadioRow(
               label: status?.labelFor(seasonsType) ?? 'Not set',
               selected: status == current.status,
@@ -686,7 +692,7 @@ class _AllSeasonsScreenState extends ConsumerState<AllSeasonsScreen> {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
     final show = ref.watch(libraryProvider).value?.entryById(widget.showId);
-    final seasons = show?.seasons ?? const <Season>[];
+    final seasons = show?.settledSeasons ?? const <Season>[];
     if (seasons.isNotEmpty) _scrollToCurrent();
     final current = AllSeasonsScreen.currentIndex(seasons);
     final years = show == null ? null : showYears(show);

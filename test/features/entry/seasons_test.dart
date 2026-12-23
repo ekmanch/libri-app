@@ -254,6 +254,37 @@ void main() {
     expect(find.text('New'), findsNothing);
   });
 
+  testWidgets('an only season saved without a status shows the show\'s, and '
+      'its sheet has no Not set', (tester) async {
+    final fixture = loadFixture();
+    final show = fixture.entryById(_hillHouse)!;
+    final container = await open(
+      tester,
+      _hillHouse,
+      library: fixture.copyWith(
+        entries: [
+          for (final e in fixture.entries)
+            e.id == _hillHouse
+                ? show.copyWith(
+                    seasons: [show.seasons!.single.copyWith(status: null)],
+                  )
+                : e,
+        ],
+      ),
+    );
+    expect(find.text('Not set'), findsNothing);
+    await tapIn(tester, find.bySemanticsLabel('Status: done. Change'));
+    expect(find.byType(SeasonStatusSheet), findsOneWidget);
+    expect(find.text('Not set'), findsNothing);
+    await tester.tap(find.text('DNF').last);
+    await tester.pumpAndSettle();
+    expect(saved(container, _hillHouse).status, EntryStatus.dnf);
+    expect(
+      saved(container, _hillHouse).seasons!.single.status,
+      EntryStatus.dnf,
+    );
+  });
+
   test('a season\'s date says Coming until it is out', () {
     final today = DateTime(2026, 10, 18);
     expect(

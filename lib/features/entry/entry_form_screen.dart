@@ -498,6 +498,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
   void _applySplit(SeasonSplit target, List<SeasonSplit> splits) {
     final current = _currentSplit;
     if (current == null || !current.sameAs(target)) {
+      _status = _effectiveStatus;
       _seasons = target.seasonsFrom(
         _seasons,
         current: current,
@@ -621,10 +622,14 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     ];
   }
 
+  /// The seasons and the status they give, as Save writes them
+  /// ([Season.settle]): an only season without a status has [_status].
+  ({List<Season> seasons, EntryStatus status}) get _settled => _usesSeasons
+      ? Season.settle(_seasons, _status, DateTime.now())
+      : (seasons: _seasons, status: _status);
+
   /// The status a show's seasons give; [_status] for anything else.
-  EntryStatus get _effectiveStatus => _usesSeasons && _seasons.isNotEmpty
-      ? Season.showStatus(_seasons, DateTime.now())
-      : _status;
+  EntryStatus get _effectiveStatus => _settled.status;
 
   /// An anime's kind: a series gets seasons (its first from the date and
   /// status it had); back to a movie, the date and status come from Season
@@ -641,13 +646,17 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
   });
 
   /// A new season after the last, with no date or status yet. Added in the
-  /// form, so the daily check never removes it.
+  /// form, so the daily check never removes it. The season that was the
+  /// only one keeps the status the show had.
   void _addSeason() => setState(() {
     final next = _seasons.isEmpty ? 1 : _seasons.last.season + 1;
-    _seasons = [..._seasons, Season(season: next, manual: true)];
+    _seasons = [..._settled.seasons, Season(season: next, manual: true)];
   });
 
+  /// Changes a season's date, or removes it. The show's status is kept for
+  /// the season left alone without one.
   void _replaceSeason(Season season, Season? replacement) => setState(() {
+    _status = _effectiveStatus;
     _seasons = [
       for (final s in _seasons)
         if (s.season != season.season) s else ?replacement,
