@@ -4115,6 +4115,12 @@ void main() {
     await tester.tap(find.text('Check for new releases'));
     await tester.pumpAndSettle();
     await capture(tester, 's9-upcoming-releases');
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('kind-artists')),
+      200,
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('kind-artists')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('kind-artists')));
     await tester.pumpAndSettle();
     await capture(tester, 's10-follow-artists');
