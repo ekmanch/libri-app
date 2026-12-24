@@ -10,6 +10,7 @@ import 'package:library_app/data/models/entry_status.dart';
 import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/series.dart';
+import 'package:library_app/data/operations/operations.dart';
 import 'package:library_app/dev/fake_lookup.dart';
 import 'package:library_app/dev/fake_lookup_overrides.dart';
 import 'package:library_app/features/entry/entry_details_sheet.dart';
@@ -712,6 +713,29 @@ void main() {
       await openMenu(tester);
       expect(find.text('Series cover'), findsNothing);
       expect(find.text('Choose what to show'), findsOneWidget);
+    });
+
+    testWidgets('a part marked Not interested, on any device, is hidden until '
+        'Choose what to show brings it back', (tester) async {
+      const king = 'fake:the-lord-of-the-rings-the-return-of-the-king';
+      final container = await openPage(tester);
+      final repository = container.read(libraryRepositoryProvider);
+      await repository.applySettings(
+        const SetNotInterested(king, title: 'The Return of the King'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3 movies · 2 in your library'), findsOneWidget);
+      expect(find.text('1 hidden part'), findsOneWidget);
+
+      await openMenu(tester);
+      await tester.tap(find.text('Choose what to show'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('The Return of the King'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(AppButton, 'Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('4 movies · 2 in your library'), findsOneWidget);
+      expect((await repository.loadSettings()).notInterested, isEmpty);
     });
 
     testWidgets(

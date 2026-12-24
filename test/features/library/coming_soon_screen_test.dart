@@ -638,7 +638,10 @@ void main() {
     expect(
       (await container.read(libraryRepositoryProvider).loadSettings())
           .notInterested,
-      {'shows/stranger-things#5'},
+      {
+        'fake:the-lord-of-the-rings-the-hunt-for-gollum',
+        'shows/stranger-things#5',
+      },
     );
   });
 

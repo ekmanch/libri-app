@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import '../../data/library_providers.dart';
 import '../../data/lookup/lookup_providers.dart';
 import '../../data/lookup/lookup_source.dart';
 import '../../data/lookup/text_clean.dart';
+import '../../data/models/app_settings.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/media_type.dart';
 import '../../theme/app_theme.dart';
@@ -81,6 +83,18 @@ typedef SeriesPartChoices = ({Set<String> hidden, Set<String> shown});
 
 SeriesPartChoices seriesPartChoices(DisplayPreferences prefs, String key) =>
     (hidden: prefs.hiddenPartsOf(key), shown: prefs.shownPartsOf(key));
+
+/// [seriesPartChoices] for a screen, with the parts marked Not interested
+/// under Coming soon, on this device or another, hidden as well.
+SeriesPartChoices _watchPartChoices(WidgetRef ref, String key) {
+  final saved = ref.watch(
+    displayPreferencesProvider.select((p) => seriesPartChoices(p, key)),
+  );
+  final notInterested = ref.watch(
+    appSettingsProvider.select((s) => s.value?.notInterested ?? const {}),
+  );
+  return (hidden: {...saved.hidden, ...notInterested}, shown: saved.shown);
+}
 
 /// Whether [row] is hidden: a part not in the library that the owner hid,
 /// or an extra of the automatic rules they did not show. A part in the
@@ -273,11 +287,7 @@ class SeriesSection extends ConsumerWidget {
     if (series == null) return const SizedBox.shrink();
     final library = ref.watch(libraryProvider).value;
     final parts = ref.watch(seriesPartsProvider(entry.id)).value?.series;
-    final choices = ref.watch(
-      displayPreferencesProvider.select(
-        (p) => seriesPartChoices(p, seriesKey(entry.type, series.name)),
-      ),
-    );
+    final choices = _watchPartChoices(ref, seriesKey(entry.type, series.name));
     final rows = splitHiddenRows(
       seriesRows(
         current: entry,
@@ -668,13 +678,9 @@ class _AllSeriesScreenState extends ConsumerState<AllSeriesScreen> {
             library: library?.entries ?? const [],
             parts: parts,
           );
-    final choices = ref.watch(
-      displayPreferencesProvider.select(
-        (p) => entry == null || series == null
-            ? (hidden: const <String>{}, shown: const <String>{})
-            : seriesPartChoices(p, seriesKey(entry.type, series.name)),
-      ),
-    );
+    final SeriesPartChoices choices = entry == null || series == null
+        ? (hidden: const {}, shown: const {})
+        : _watchPartChoices(ref, seriesKey(entry.type, series.name));
     final (:shown, :hidden) = splitHiddenRows(all, choices);
     final rows = _peek ? all : shown;
     if (rows.isNotEmpty && !widget.fromList) _scrollToCurrent();
@@ -882,12 +888,20 @@ class _SeriesPartsSheetState extends ConsumerState<SeriesPartsSheet> {
     widget.seriesKey,
   );
 
+  /// The parts marked Not interested under Coming soon, on this device or
+  /// another (`settings.json`): hidden here as well.
+  late final Set<String> _notInterested =
+      (ref.read(appSettingsProvider).value ?? AppSettings.defaults)
+          .notInterested;
+
   /// The listed parts the owner hid, and the listed extras they show. Parts
   /// no longer listed (now in the library, or gone from the source) are
   /// let go on Done.
   late final Set<String> _hidden = {
     for (final r in _missing)
-      if (_saved.hidden.contains(r.partKey)) r.partKey!,
+      if (_saved.hidden.contains(r.partKey) ||
+          _notInterested.contains(r.partKey))
+        r.partKey!,
   };
   late final Set<String> _shown = {
     for (final r in _missing)
@@ -909,6 +923,18 @@ class _SeriesPartsSheetState extends ConsumerState<SeriesPartsSheet> {
     ref
         .read(displayPreferencesProvider.notifier)
         .setSeriesParts(widget.seriesKey, hidden: _hidden, shown: _shown);
+    // One shown again is no longer Not interested either.
+    for (final r in _missing) {
+      final key = r.partKey!;
+      if (_hidden.contains(key) || !_notInterested.contains(key)) continue;
+      unawaited(
+        ref
+            .read(libraryRepositoryProvider)
+            .applySettings(
+              SetNotInterested(key, title: r.title, hidden: false),
+            ),
+      );
+    }
     Navigator.pop(context);
   }
 

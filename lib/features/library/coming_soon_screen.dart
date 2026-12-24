@@ -349,13 +349,12 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
     }
   }
 
-  /// Not interested: a part is hidden the way Choose what to show hides it,
-  /// so the series page agrees; an entry, a season or a found release by its
-  /// own key in the settings (`settings.json`, so a desktop agrees).
+  /// Not interested: the row's key goes into the settings (`settings.json`,
+  /// so a desktop agrees). A part is also hidden the way Choose what to
+  /// show hides it, so the series page agrees.
   void _hide(UpcomingItem item) {
-    if (item.kind == UpcomingKind.part) {
+    if (item.part case final part?) {
       final prefs = ref.read(displayPreferencesProvider.notifier);
-      final part = item.part!;
       final key = seriesKey(part.type, part.seriesName);
       final current = ref.read(displayPreferencesProvider);
       prefs.setSeriesParts(
@@ -363,11 +362,12 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
         hidden: {...current.hiddenPartsOf(key), part.partKey},
         shown: current.shownPartsOf(key),
       );
-    } else {
+    }
+    if (item.hiddenBy case final key?) {
       unawaited(
         ref
             .read(libraryRepositoryProvider)
-            .applySettings(SetNotInterested(item.id, title: item.sheetTitle)),
+            .applySettings(SetNotInterested(key, title: item.sheetTitle)),
       );
     }
   }
