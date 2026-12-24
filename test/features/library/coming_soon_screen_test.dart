@@ -25,6 +25,7 @@ import 'package:library_app/features/entry/series.dart';
 import 'package:library_app/features/library/coming_soon_screen.dart';
 import 'package:library_app/features/library/coming_soon_tab.dart';
 import 'package:library_app/features/library/home_sections.dart';
+import 'package:library_app/features/library/open_day.dart';
 import 'package:library_app/theme/app_theme.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/settings/entry_view.dart';
@@ -217,10 +218,11 @@ void main() {
     expect(find.byType(UpcomingAddSheet), findsOneWidget);
   });
 
-  testWidgets('a title that is out says so, first, in the success '
-      'color', (tester) async {
-    seasonClock = () => DateTime(2026, 11, 26);
-    await pump(tester, tab: ComingSoonTab.discover);
+  testWidgets('a title that is out says so, first, in the success color, and '
+      'leaves after a month', (tester) async {
+    var day = DateTime(2026, 11, 26);
+    seasonClock = () => day;
+    final container = await pump(tester, tab: ComingSoonTab.discover);
     expect(find.text('OUT NOW'), findsOneWidget);
     expect(find.text('NOVEMBER'), findsNothing);
     final label = tester.widget<Text>(find.text('Out Nov 26'));
@@ -234,6 +236,14 @@ void main() {
     expect(find.text('SHOW · OUT NOV 26'), findsOneWidget);
     Navigator.of(tester.element(find.byType(UpcomingAddSheet))).pop();
     await tester.pumpAndSettle();
+
+    // Left open for a month: what is out by then goes when the day is
+    // refreshed, as on each return to the foreground.
+    day = DateTime(2026, 12, 27);
+    container.read(openDayProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Stranger Things'), findsNothing);
+    expect(tabs(tester), 'Library 1 · Discover 1 · All 2');
   });
 
   testWidgets('All lists both, each with Want or Add', (tester) async {

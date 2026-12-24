@@ -11,6 +11,7 @@ import '../plans/plan_form_screen.dart';
 import '../library/home_return_provider.dart';
 import '../library/home_type_provider.dart';
 import '../library/library_home_screen.dart';
+import '../library/open_day.dart';
 import '../library/recent_changes.dart';
 import '../library_data/link_check_runner.dart';
 import '../library_data/links_nudge.dart';
@@ -215,6 +216,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       onStateChange: (state) =>
           _linkChecks?.inFront = state == AppLifecycleState.resumed,
       onResume: () {
+        ref.read(openDayProvider.notifier).refresh();
         unawaited(_warnAboutToken());
         unawaited(_recordOpen());
         unawaited(_runDailyChecks());

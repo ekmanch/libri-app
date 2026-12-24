@@ -38,6 +38,7 @@ import 'library_filter.dart';
 import 'library_filter_provider.dart';
 import 'library_search.dart';
 import 'library_sort.dart';
+import 'open_day.dart';
 import 'search_results.dart';
 import 'recent_changes.dart';
 import 'series_groups.dart';
@@ -123,6 +124,7 @@ class HomeSectionsPage extends ConsumerWidget {
         onOpenEntry: onOpenEntry,
       );
     }
+    ref.watch(openDayProvider);
     final sections = homeSections(
       visible,
       today: seasonClock(),

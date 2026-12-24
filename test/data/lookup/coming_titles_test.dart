@@ -77,6 +77,11 @@ void main() {
       notInterested: (fixture['not_interested']! as List)
           .cast<String>()
           .toSet(),
+      unfollowed: {
+        for (final MapEntry(:key, :value)
+            in (fixture['unfollowed']! as _Json).entries)
+          FollowKind.byKey(key)!: (value! as List).cast<String>().toSet(),
+      },
     );
     final visible = LibraryFilter.none.apply(entries).toList();
     MediaType typeOf(_Json json) =>

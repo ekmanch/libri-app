@@ -200,6 +200,23 @@ void main() {
     expect(s.progress.value, CheckProgress.idle);
   });
 
+  test('a device whose records older rules made asks everything again, '
+      'once, even when all ran today', () async {
+    await run(scheduler());
+    final before = fake.calls.length;
+    fake.calls.clear();
+    final old = {...(await schedule.read()).toJson()}..remove('rules');
+    schedule = MemoryUpcomingScheduleStore(UpcomingSchedule.fromJson(old));
+    final result = await run(scheduler());
+    expect(result.outcome, UpcomingRunOutcome.ran);
+    expect(result.complete, isTrue);
+    // The creator is known already; the rest is asked as at first.
+    expect(fake.calls.length, greaterThanOrEqualTo(before - 2));
+    expect((await schedule.read()).rules, UpcomingSchedule.currentRules);
+    final again = await run(scheduler());
+    expect(again.outcome, UpcomingRunOutcome.alreadyRan);
+  });
+
   test('the season check asks the followed shows: not one unticked, not a '
       'DNF one with or without seasons, a seasonal-only one too (decided '
       '2026-12-05)', () async {

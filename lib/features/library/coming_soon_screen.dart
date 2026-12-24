@@ -34,6 +34,7 @@ import '../shell/app_shell.dart';
 import 'coming_soon_tab.dart';
 import 'home_sections.dart';
 import 'library_filter_provider.dart';
+import 'open_day.dart';
 import 'upcoming.dart';
 import 'view_menu.dart';
 import '../../widgets/type_kicker.dart';
@@ -165,6 +166,7 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
     final settings =
         ref.watch(appSettingsProvider).value ?? AppSettings.defaults;
     final filter = ref.watch(libraryFilterProvider);
+    ref.watch(openDayProvider);
     final today = seasonClock();
     final all = library == null
         ? const <UpcomingItem>[]

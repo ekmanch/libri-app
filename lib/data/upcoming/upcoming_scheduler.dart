@@ -25,9 +25,23 @@ import 'just_released.dart';
 /// asked anything, and how many releases that run found that were new.
 @immutable
 class UpcomingSchedule {
-  const UpcomingSchedule({this.lastRun, this.lastChecked, this.newCount = 0});
+  const UpcomingSchedule({
+    this.lastRun,
+    this.lastChecked,
+    this.newCount = 0,
+    this.rules = currentRules,
+  });
 
   static const none = UpcomingSchedule();
+
+  /// The rules this build asks the lookups by. A device whose records were
+  /// made by older ones is asked everything again at once, since a rule
+  /// that lists more would otherwise reach each title only in the week's
+  /// share of its follow, and two devices would differ until then (owner's
+  /// report, 2026-12-24: titles without a date, listed since the day
+  /// before). 2: a title named after a series needs evidence that it is of
+  /// it (the desktop's record version 5).
+  static const currentRules = 2;
 
   /// The last day every check completed, so the weekly shares of the days
   /// since are caught up.
@@ -39,11 +53,15 @@ class UpcomingSchedule {
   /// Releases that run found that were not recorded before ("3 new").
   final int newCount;
 
+  /// The rules the records were made by.
+  final int rules;
+
   factory UpcomingSchedule.fromJson(Map<String, Object?> json) =>
       UpcomingSchedule(
         lastRun: _date(json['lastRun']),
         lastChecked: _date(json['lastChecked']),
         newCount: (json['newCount'] as num?)?.toInt() ?? 0,
+        rules: (json['rules'] as num?)?.toInt() ?? 1,
       );
 
   static DateTime? _date(Object? value) =>
@@ -53,6 +71,7 @@ class UpcomingSchedule {
     'lastRun': lastRun == null ? null : _day(lastRun!),
     'lastChecked': lastChecked?.toIso8601String(),
     'newCount': newCount,
+    'rules': rules,
   };
 
   static String _day(DateTime day) =>
@@ -65,10 +84,11 @@ class UpcomingSchedule {
       other is UpcomingSchedule &&
       other.lastRun == lastRun &&
       other.lastChecked == lastChecked &&
-      other.newCount == newCount;
+      other.newCount == newCount &&
+      other.rules == rules;
 
   @override
-  int get hashCode => Object.hash(lastRun, lastChecked, newCount);
+  int get hashCode => Object.hash(lastRun, lastChecked, newCount, rules);
 }
 
 abstract class UpcomingScheduleStore {
@@ -275,7 +295,10 @@ class UpcomingScheduler {
     if (!settings.upcomingEnabled) return outcome(UpcomingRunOutcome.disabled);
     final now = _now();
     final today = DateTime(now.year, now.month, now.day);
-    final schedule = await store.read();
+    var schedule = await store.read();
+    if (schedule.rules != UpcomingSchedule.currentRules) {
+      schedule = await _startOver(schedule);
+    }
     var onlyAgain = false;
     if (!everything) {
       final due = await _anyDue(today);
@@ -355,8 +378,14 @@ class UpcomingScheduler {
           inShare(entry.id);
       bool releaseAsked(Entry e) =>
           ReleaseCheck.isAsked(e, today, dates: movieDates[e.source]);
+      // Nor is a series unticked there: its parts are not listed.
       bool seriesDue(String key, List<Entry> parts) =>
-          datedSeries.contains(key) || inShare(key);
+          settings.isFollowed(
+            FollowKind.series,
+            key,
+            defaultOn: FollowKind.series.defaultOn,
+          ) &&
+          (datedSeries.contains(key) || inShare(key));
       bool creatorDue(Follow f) => inShare(f.key);
       // Daily: a series with a dated title of another type recorded.
       final recordedReleases = await franchises?.releases.read() ?? const [];
@@ -494,6 +523,32 @@ class UpcomingScheduler {
       _running = false;
       _report(CheckProgress.idle);
     }
+  }
+
+  /// Takes the days the checks last ran back, so every check is due and
+  /// asks everything as on a new install, and drops the titles recorded
+  /// for the name of a series alone, which are searched again.
+  Future<UpcomingSchedule> _startOver(UpcomingSchedule old) async {
+    final long = DateTime(2000);
+    // A season must be missing on two days to be asked about, so what this
+    // day found missing does not count.
+    if (seasons case final check?) await check.store.recordRun(long, const {});
+    for (final days in _dayStores) {
+      await days.recordRun(long);
+    }
+    if (franchises?.releases case final releases?) {
+      final recorded = await releases.read();
+      await releases.write([
+        for (final r in recorded)
+          if (!r.isFranchise) r,
+      ]);
+    }
+    final schedule = UpcomingSchedule(
+      lastChecked: old.lastChecked,
+      newCount: old.newCount,
+    );
+    await store.write(schedule);
+    return schedule;
   }
 
   List<CheckDayStore> get _dayStores => [

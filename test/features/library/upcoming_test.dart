@@ -717,6 +717,22 @@ void main() {
       );
     });
 
+    test('nothing of a series or a creator unfollowed since is listed', () {
+      final list = upcomingItems(
+        [fellowship, towers],
+        parts: const [gollum],
+        releases: [found('tmdb:movie:3', 'By Pixar')],
+        prefs: const DisplayPreferences(),
+        settings: AppSettings.defaults.copyWith(
+          unfollowed: {
+            FollowKind.series: {'movies/lordoftherings'},
+          },
+        ),
+        today: today,
+      );
+      expect([for (final item in list) item.title], ['By Pixar']);
+    });
+
     test('a release of the same title in another year is its own row', () {
       final list = items([
         found(

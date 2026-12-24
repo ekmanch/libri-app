@@ -426,6 +426,7 @@ Features found missing and bugs found while using the app day to day, in the ord
 - [x] Discover keeps what came out for a month, marked as out ("Out now", "Out Nov 24"), the same on the desktop (owner, 2026-12-24). Done 2026-12-24 (DESIGN.md section 10c "Coming and unreleased titles")
 - [x] A title that only shares a word with a followed series is not of it ("Dragon Blade" for Blade), the same on the desktop (owner, 2026-12-24). Done 2026-12-24 (`series_evidence.dart`; DESIGN.md section 10c "Series across types")
 - [x] Unofficial guides to games are left out of Discover, the same on the desktop (owner, 2026-12-24): an official one, or one by those who made the game, stays. Done 2026-12-24 (DESIGN.md section 10c "Series across types")
+- [x] The two apps list the same titles from the same data (owner, 2026-12-24): a change of the rules asks everything again, an unfollowed series' parts are not listed, and the page follows the day. Done 2026-12-24 (DESIGN.md section 10c "Coming and unreleased titles")
 - [x] A followed game studio's new games were never found: TMDB was asked first and knows many game studios as companies, so IGDB was not asked. Done 2026-12-23, in both apps (`CreatorCheck.lookupsFor`)
 - [ ] A studio with both movies and games is asked only of the first source that knows it (TMDB), so its games are missed; and TMDB's list of a company's movies has none without a date. The same on the desktop
 

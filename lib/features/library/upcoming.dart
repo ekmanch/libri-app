@@ -507,7 +507,7 @@ Iterable<UpcomingItem> _entryUpcoming(
 /// creator check recorded that are not in the library, each while its date
 /// is still ahead and for a month after ([isInDiscover]); one recorded
 /// without a date was found to be announced (`Announced`) and stands last.
-/// Rows the owner marked Not
+/// What the owner has since unfollowed is left out. Rows the owner marked Not
 /// interested are left out ([AppSettings.notInterested]; a part through its
 /// series in [prefs] too). Movies are listed by the date [settings]'
 /// Release dates picks from their [movieDates] (by lookup id). The Library
@@ -534,12 +534,23 @@ List<UpcomingItem> upcomingItems(
   if (!settings.upcomingEnabled) return wantedUpcoming(own);
   final items = <UpcomingItem>[];
   final releaseDates = settings.releaseDates;
+  // Recorded while it was followed: only an untick since takes it away.
+  bool follows(FollowKind kind, String id) =>
+      !settings.unfollowedOf(kind).contains(id);
+  final kept = [
+    for (final part in parts)
+      if (follows(
+        FollowKind.series,
+        '${part.type.name}/${titleKey(part.seriesName)}',
+      ))
+        part,
+  ];
   // A release that is a recorded part of a followed series is that part's
   // row (or nothing, when the owner hid the part); one that is an entry of
   // the library, or another release already listed, is left out.
-  final shown = upcomingPartsToShow(parts, library: list, prefs: prefs);
+  final shown = upcomingPartsToShow(kept, library: list, prefs: prefs);
   final followed = [
-    for (final part in parts)
+    for (final part in kept)
       if (SeriesCheck.isFollowed(
         entriesInSeries(list, part.type, part.seriesName),
       ))
@@ -553,6 +564,7 @@ List<UpcomingItem> upcomingItems(
   final listed = <FoundRelease>[];
   final also = <FoundRelease, List<FoundRelease>>{};
   for (final release in releases) {
+    if (!follows(release.kind, release.creatorId)) continue;
     if (owned.contains(release.key)) continue;
     final match = release.match;
     if (list.any((e) => sameUpcoming(match, entryUpcoming(e)))) continue;
@@ -676,8 +688,9 @@ String volumeTitleKey(String title) => titleKey(
 /// series, "In the Blade Runner series you follow."
 String releaseReason(FoundRelease release) {
   if (release.isFranchise) {
-    return 'In the ${seriesDisplayName(release.creatorName)} series you '
-        'follow.';
+    final name = seriesDisplayName(release.creatorName);
+    return 'In the ${name.startsWith('The ') ? name.substring(4) : name} '
+        'series you follow.';
   }
   final what = switch (release.match.type) {
     MediaType.movies => 'movie',
