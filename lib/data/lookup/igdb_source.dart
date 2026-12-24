@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../models/follow_kind.dart';
 import '../models/media_type.dart';
 import '../upcoming/creator_lookup.dart';
+import '../upcoming/series_evidence.dart';
 import '../models/platform_names.dart';
 import '../models/released.dart';
 import '../models/series.dart';
@@ -858,6 +859,36 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
     final id = (exact.firstOrNull ?? hits.firstOrNull)?['id'];
     if (id is! num) return null;
     return (providerId: 'igdb:company:${id.toInt()}', inactive: null);
+  }
+
+  /// A game's companies, and the franchises IGDB has it in: not its
+  /// collections, which are a game series' own and can share the name of
+  /// something else.
+  @override
+  Future<TitleFacts> evidence(LookupMatch match) async {
+    final own = TitleFacts.of(match);
+    final games = await _games(
+      'fields franchise.name,franchises.name,'
+      'involved_companies.company.name; '
+      'where id = ${_parse(match.source)}; limit 1;',
+    );
+    if (games.isEmpty) return own;
+    final game = games.first;
+    return TitleFacts(
+      title: own.title,
+      description: own.description,
+      people: [
+        ...own.people,
+        for (final c in objectsAt(game, 'involved_companies'))
+          if (c['company'] case final Map<String, Object?> company)
+            ?stringAt(company, 'name'),
+      ],
+      groups: [
+        for (final f in [...objectsAt(game, 'franchises'), game['franchise']])
+          if (f case final Map<String, Object?> franchise)
+            ?stringAt(franchise, 'name'),
+      ],
+    );
   }
 
   /// The games the company is involved in with a release on any platform

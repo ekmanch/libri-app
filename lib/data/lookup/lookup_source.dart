@@ -4,6 +4,7 @@ import '../models/released.dart';
 import '../models/season.dart';
 import '../models/season_split.dart';
 import '../upcoming/creator_lookup.dart';
+import '../upcoming/series_evidence.dart';
 import 'announced.dart';
 import 'episode_info.dart';
 import 'lookup_failure.dart';
@@ -104,6 +105,12 @@ abstract class LookupSource {
   /// The match with what the search left out (a director, a release date,
   /// genres), fetched once when it is picked. Defaults to the match itself.
   Future<LookupMatch> details(LookupMatch match) async => match;
+
+  /// What tells whether [match], a title named after a series, is of it
+  /// ([belongsToSeries]): who it is by and what the provider groups it
+  /// with.
+  Future<TitleFacts> evidence(LookupMatch match) async =>
+      TitleFacts.of(await details(match));
 
   /// The release date of the title with [source] as the provider has it
   /// now, for the daily check of entries not out yet (Library › Home:

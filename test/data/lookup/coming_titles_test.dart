@@ -15,6 +15,7 @@ import 'package:library_app/data/models/media_type.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/upcoming/creator_lookup.dart';
+import 'package:library_app/data/upcoming/series_evidence.dart';
 import 'package:library_app/features/library/home_sections.dart';
 import 'package:library_app/features/library/library_filter.dart';
 import 'package:library_app/features/library/upcoming.dart';
@@ -141,6 +142,32 @@ void main() {
         for (final row in section.rows) row.id,
       ], wanted.take(HomeSection.limit));
     });
+  });
+
+  group('a title found by a series\' name is of it:', () {
+    List<String> list(Object? json) => (json as List? ?? const []).cast();
+    for (final c in cases('evidence')) {
+      test(c['name']! as String, () {
+        final series = c['series']! as _Json;
+        final title = c['title']! as _Json;
+        final found = belongsToSeries(
+          TitleFacts(
+            title: title['title']! as String,
+            type: MediaType.values.asNameMap()[title['type']],
+            description: title['description'] as String? ?? '',
+            people: list(title['people']),
+            groups: list(title['groups']),
+          ),
+          SeriesFacts(
+            name: series['name']! as String,
+            type: MediaType.values.asNameMap()[series['type']],
+            parts: list(series['parts']),
+            makers: list(series['makers']),
+          ),
+        );
+        expect(found, c['belongs']);
+      });
+    }
   });
 
   group('a season is out, ahead or not known:', () {

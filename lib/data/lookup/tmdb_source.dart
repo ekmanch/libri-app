@@ -8,6 +8,7 @@ import '../models/season_split.dart';
 import '../models/series.dart';
 import '../upcoming/creator_lookup.dart';
 import '../upcoming/creator_status.dart';
+import '../upcoming/series_evidence.dart';
 import 'announced.dart';
 import 'episode_info.dart';
 import 'http_lookup_source.dart';
@@ -227,6 +228,45 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
                 .firstOrNull
           : null,
       coverUrl: poster == null ? null : '$_images$rowPosterWidth$poster',
+    );
+  }
+
+  /// How many of a title's cast tell what series it is of.
+  static const _evidenceCast = 10;
+
+  static const _evidenceCrew = {
+    'Directing',
+    'Writing',
+    'Production',
+    'Creator',
+  };
+
+  /// Who made it (its creators, directors, writers and producers), its
+  /// billed cast and companies, and a movie's collection.
+  @override
+  Future<TitleFacts> evidence(LookupMatch match) async {
+    final (kind, id) = _parse(match.source);
+    final json = await _get('$kind/$id', const {
+      'append_to_response': 'credits',
+    });
+    final credits = json['credits'] as Map<String, Object?>? ?? const {};
+    final people = [
+      ...objectsAt(json, 'created_by'),
+      ...objectsAt(
+        credits,
+        'crew',
+      ).where((c) => _evidenceCrew.contains(c['department'])),
+      ...objectsAt(credits, 'cast').take(_evidenceCast),
+      ...objectsAt(json, 'production_companies'),
+    ];
+    return TitleFacts(
+      title: match.title,
+      description: stringAt(json, 'overview') ?? match.description,
+      people: [for (final c in people) ?stringAt(c, 'name')],
+      groups: [
+        if (json['belongs_to_collection'] case final Map<String, Object?> of)
+          ?stringAt(of, 'name'),
+      ],
     );
   }
 

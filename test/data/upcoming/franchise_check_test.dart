@@ -75,7 +75,7 @@ void main() {
     title: 'Blade Runner 2099',
     source: 'fake:tv:2099',
     released: Released(2026, 12, 4),
-    description: 'Fifty years after 2049.',
+    description: 'Fifty years after the events of Blade Runner 2049.',
   );
 
   late MemoryFoundReleaseStore releases;
@@ -246,6 +246,7 @@ void main() {
       title: title,
       source: 'fake:$id',
       released: released,
+      description: 'Based on the Blade Runner movies.',
     );
     final owned = Library(
       entries: [
@@ -264,6 +265,15 @@ void main() {
       searchExtras: [
         hit('old', 'Blade Runner (1997)', const Released(1997, 11, 14)),
         hit('recent', 'Blade Runner: Recent', const Released(2026, 11, 2)),
+        // The word alone, and nothing that says it is of the series.
+        const LookupMatch(
+          type: MediaType.games,
+          title: 'My Blade Runner Diary',
+          source: 'fake:word',
+          released: Released(2027, 1),
+          creator: 'Someone Else',
+          description: 'A game about sharpening skates.',
+        ),
         hit('stale', 'Blade Runner: Stale', const Released(2026, 10, 1)),
         hit('ahead', 'Blade Runner 2033: Labyrinth', const Released(2027)),
         const LookupMatch(
@@ -331,6 +341,34 @@ void main() {
       expect(await releases.read(), [theirs]);
     },
   );
+
+  test('a title is of the series by its franchise, by who made it, or not '
+      'at all; the makers are asked once', () async {
+    LookupMatch hit(String id, {String? by}) => LookupMatch(
+      type: MediaType.games,
+      title: 'Blade Runner: $id',
+      source: 'fake:$id',
+      released: const Released(2027, 2),
+      creator: by,
+    );
+    final fake = FakeLookupSource(
+      searchExtras: [
+        hit('grouped'),
+        hit('ridley', by: 'Ridley Scott'),
+        hit('nobody', by: 'Donna Grant'),
+        hit('neither', by: 'Someone Else'),
+      ],
+      groupsBySource: const {'fake:grouped': 'Blade Runner'},
+    );
+    await check(fake).run(library, followsOf(library), now, force: true);
+    expect((await releases.read()).map((r) => r.key), [
+      'fake:grouped',
+      'fake:ridley',
+    ]);
+    expect(fake.calls.where((c) => c.startsWith('details:')), [
+      'details:fake:movies/blade-runner',
+    ]);
+  });
 
   test('a show that premiered within thirty days is still listed; a game '
       'that came out is not', () async {

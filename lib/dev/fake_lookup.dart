@@ -12,6 +12,7 @@ import '../data/lookup/public_rating.dart';
 import '../data/models/follow_kind.dart';
 import '../data/upcoming/creator_lookup.dart';
 import '../data/upcoming/creator_status.dart';
+import '../data/upcoming/series_evidence.dart';
 import '../data/lookup/music_lookup.dart';
 import '../data/lookup/music_source.dart';
 import '../data/lookup/track_info.dart';
@@ -53,6 +54,7 @@ class FakeLookupSource extends LookupSource
     this.partsBySource = const {},
     this.ratingsBySource = const {},
     this.searchExtras,
+    this.groupsBySource = const {},
     this.noCovers = const {'gatto'},
     this.noMatches = const {},
     this.titled,
@@ -104,6 +106,9 @@ class FakeLookupSource extends LookupSource
   /// (a show named after a followed series of movies); null for the
   /// built-in ones ([fakeFranchiseTitles]).
   final List<LookupMatch>? searchExtras;
+
+  /// The franchise or collection [evidence] has a title in, by lookup id.
+  final Map<String, String> groupsBySource;
 
   /// The public ratings [publicRating] answers, by lookup id (by title for
   /// an entry without one), ahead of the built-in ones
@@ -267,6 +272,24 @@ class FakeLookupSource extends LookupSource
   Future<LookupMatch> details(LookupMatch match) async {
     await _call('details:${match.source}');
     return match;
+  }
+
+  /// The show named after the fixture's movies is one of theirs, and so is
+  /// what [groupsBySource] says.
+  @override
+  Future<TitleFacts> evidence(LookupMatch match) async {
+    await _call('evidence:${match.source}');
+    final own = TitleFacts.of(match);
+    return TitleFacts(
+      title: own.title,
+      description: own.description,
+      people: own.people,
+      groups: [
+        ...own.groups,
+        ?groupsBySource[match.source],
+        if (match.source == 'fake:franchise:lotr-show') 'The Lord of the Rings',
+      ],
+    );
   }
 
   @override
