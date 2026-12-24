@@ -117,7 +117,8 @@ void main() {
         'movies/ahead', // still ahead
         'movies/out', // released
         'movies/gone', // no such entry
-        'shows/x#2', // season out
+        'shows/x#1', // season long out
+        'shows/x#2', // season out ten days, still listed
         'shows/x#3', // season ahead
         'shows/x#9', // no such season
         'deezer:album:9', // in the library now
@@ -149,7 +150,7 @@ void main() {
     expect(stale.toSet(), {
       'movies/out',
       'movies/gone',
-      'shows/x#2',
+      'shows/x#1',
       'shows/x#9',
       'deezer:album:9',
       'deezer:album:2',
@@ -158,6 +159,7 @@ void main() {
     final after = ForgetNotInterested(stale).apply(settings);
     expect(after.notInterested, {
       'movies/ahead',
+      'shows/x#2',
       'shows/x#3',
       'deezer:album:1',
       'deezer:album:3',

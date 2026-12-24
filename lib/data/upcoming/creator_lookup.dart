@@ -4,6 +4,7 @@ import '../lookup/lookup_match.dart';
 import '../models/follow_kind.dart';
 import '../models/media_type.dart';
 import '../models/released.dart';
+import '../operations/settings_operations.dart';
 import '../storage/json_file.dart';
 import 'creator_status.dart';
 
@@ -25,7 +26,7 @@ abstract interface class CreatorLookup {
   Future<CreatorMatch?> findCreator(FollowKind kind, String name);
 
   /// The releases of the creator [providerId] (from [findCreator]) that are
-  /// still ahead on [today], or came out within the last thirty days, as
+  /// still ahead on [today], or came out within the last month, as
   /// matches a new entry can start from; the provider's own order.
   Future<List<LookupMatch>> creatorReleases(
     String providerId,
@@ -43,14 +44,41 @@ abstract interface class InactiveLookup {
 }
 
 /// Whether a release found for a creator is worth listing: still ahead on
-/// [today] by the release rule, or out within the last thirty [days].
-bool isRecentOrAhead(Released? released, DateTime today, {int days = 30}) {
+/// [today] by the release rule, or out within the last [days], a month at
+/// its longest by default, which is how long Discover lists what came out
+/// ([isRecentlyOut]).
+bool isRecentOrAhead(
+  Released? released,
+  DateTime today, {
+  int days = recentDays,
+}) {
   if (released == null) return false;
   final from = released.availableFrom;
   final day = DateTime(today.year, today.month, today.day);
   return from.isAfter(day) ||
       !from.isBefore(day.subtract(Duration(days: days)));
 }
+
+/// How far back the lookups are asked for a creator's work.
+const recentDays = 31;
+
+/// Whether [released] came out within the last month
+/// ([OpenLibri.monthBefore], as for Just released): Discover lists it that
+/// long, marked as out, so a title found late is not missed (owner's
+/// decision, 2026-12-24; the desktop's `upcoming::is_recently_out`). A
+/// month alone counts from its end; a year alone says nothing of how
+/// recent it is.
+bool isRecentlyOut(Released released, DateTime today) =>
+    released.month != null &&
+    released.isReleasedOn(today) &&
+    !released.availableFrom.isBefore(OpenLibri.monthBefore(today));
+
+/// Whether Discover lists a title released [released]: announced, with a
+/// date or without, or just out (the desktop's `is_in_discover`).
+bool isInDiscover(Released? released, DateTime today) =>
+    released == null ||
+    !released.isReleasedOn(today) ||
+    isRecentlyOut(released, today);
 
 /// Whether a work is new (DESIGN.md 10c, only new works for books): [first]
 /// published within the last year before [today], or still to come. A date

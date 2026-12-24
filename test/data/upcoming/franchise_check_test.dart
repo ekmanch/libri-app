@@ -370,8 +370,8 @@ void main() {
     ]);
   });
 
-  test('a show that premiered within thirty days is still listed; a game '
-      'that came out is not', () async {
+  test('what came out within the last month is still listed, whatever its '
+      'type', () async {
     FoundRelease found(LookupMatch match) => FoundRelease(
       kind: FollowKind.series,
       creatorId: 'movies/bladerunner',
@@ -390,10 +390,18 @@ void main() {
         released: Released(2026, 11, 16),
       ),
     );
-    expect(discover(library, [premiered, game]).map((i) => i.title), [
+    final rows = discover(library, [premiered, game]);
+    expect(rows.map((i) => i.title), [
       'Blade Runner 2099',
+      'Blade Runner: The Game',
     ]);
-    // Thirty-one days on it is gone.
+    expect(rows.every((i) => i.isOut(today)), isTrue);
+    expect(rows.first.rightLabel(today), 'Out Nov 16');
+    // A month to the day it is there, a day later gone.
+    expect(
+      discover(library, [premiered], on: DateTime(2026, 12, 16)),
+      hasLength(1),
+    );
     expect(discover(library, [premiered], on: DateTime(2026, 12, 17)), isEmpty);
   });
 }

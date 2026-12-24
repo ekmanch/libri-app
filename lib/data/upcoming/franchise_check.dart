@@ -4,6 +4,7 @@ import '../lookup/lookup_failure.dart';
 import '../lookup/lookup_match.dart';
 import '../lookup/lookup_service.dart';
 import '../lookup/lookup_source.dart';
+import '../lookup/movie_dates.dart';
 import '../lookup/series_service.dart';
 import '../lookup/text_clean.dart';
 import '../models/creator_names.dart';
@@ -27,7 +28,7 @@ import 'series_evidence.dart';
 /// searches the other types by the series' name and keeps the hits named
 /// after it ([namesSeries]) that something else says are of it too
 /// ([belongsToSeries]: a name alone is no evidence), that are still ahead
-/// or out within the last thirty days, and are not a part of the series, in the
+/// or out within the last month, and are not a part of the series, in the
 /// library or marked Not interested. They go into [releases] beside the creator check's, with
 /// the kind [FollowKind.series] and the series where a creator would be,
 /// for Library › Coming soon: Discover tab. A found book is kept only when
@@ -43,7 +44,8 @@ class FranchiseCheck {
     required this.series,
     required this.releases,
     required this.store,
-  });
+    MovieDateStore? movieDates,
+  }) : movieDates = movieDates ?? MemoryMovieDateStore();
 
   /// The series' stored lists say what is already a part.
   final SeriesService series;
@@ -51,6 +53,9 @@ class FranchiseCheck {
   /// The creator check's record, which this check shares.
   final FoundReleaseStore releases;
   final CheckDayStore store;
+
+  /// A found movie's dates by kind go here, as the creator check's do.
+  final MovieDateStore movieDates;
 
   LookupService get lookups => series.lookups;
 
@@ -139,6 +144,11 @@ class FranchiseCheck {
         if (r.isFranchise) kept.putIfAbsent(r.creatorId, () => []).add(r);
       }
       final owned = {for (final e in library.entries) ?e.source};
+      final dates = Map.of(await movieDates.read());
+      var datesChanged = false;
+      bool isKept(LookupMatch m) =>
+          isRecentOrAhead(m.released, today) ||
+          isRecentOrAhead(dates[m.source]?.digital, today);
       var complete = true;
       var found = 0;
 
@@ -222,10 +232,15 @@ class FranchiseCheck {
                     final released? => m.copyWith(released: released),
                     null => undated ? m.copyWith(undated: true) : null,
                   };
+                } else if (type == MediaType.movies) {
+                  final found = await source.movieDates(m.source);
+                  if (found != null && !found.isEmpty) {
+                    if (dates[m.source] != found) datesChanged = true;
+                    dates[m.source] = found;
+                    hit = m.copyWith(released: found.first);
+                  }
                 }
-                if (hit == null ||
-                    (hit.released != null &&
-                        !isRecentOrAhead(hit.released, today))) {
+                if (hit == null || (hit.released != null && !isKept(hit))) {
                   continue;
                 }
                 if (await isOfSeries(source, hit)) hits.add(hit);
@@ -261,17 +276,16 @@ class FranchiseCheck {
 
       // The series' own first, as the creator check writes the record; a
       // series no longer followed or no longer searched loses its rows, and
-      // what has been out for more than thirty days goes.
+      // what has been out for more than a month goes.
       final mine = [
         for (final f in asked)
           for (final r in kept[f.id] ?? const <FoundRelease>[])
-            if (r.match.released == null ||
-                isRecentOrAhead(r.match.released, today))
-              r,
+            if (r.match.released == null || isKept(r.match)) r,
       ];
       final next = [...mine, ...others];
       final wrote = !_sameList(next, recorded);
       if (wrote) await releases.write(next);
+      if (datesChanged) await movieDates.write(dates);
       if (complete) await store.recordRun(today);
       return (wrote: wrote, found: found);
     } finally {

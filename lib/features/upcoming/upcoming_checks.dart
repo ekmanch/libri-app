@@ -145,6 +145,7 @@ class UpcomingChecks {
       parts: await scheduler.series?.upcoming.read() ?? const [],
       releases: await scheduler.creators?.releases.read() ?? const [],
       comingParts: await _ref.read(comingPartsProvider.future),
+      movieDates: await _ref.read(movieDatesProvider.future),
       today: seasonClock(),
     );
     if (stale.isNotEmpty) {

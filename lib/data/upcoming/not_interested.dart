@@ -1,3 +1,4 @@
+import '../lookup/movie_dates.dart';
 import '../lookup/season_parts.dart';
 import '../lookup/series_check.dart';
 import '../models/app_settings.dart';
@@ -7,12 +8,14 @@ import 'creator_lookup.dart';
 /// The Not interested keys of [settings] whose rows cannot come back, so
 /// they can be forgotten (`ForgetNotInterested`) and the list does not grow
 /// for ever: an entry's id when the entry is gone or its release is out, a
-/// season key when the show or the season is gone or the season is out, the
+/// season key when the show or the season is gone or the season has been
+/// out for longer than Discover lists it ([isInDiscover]), the
 /// key of a season's later part (`anime/frieren#3.2`) or of a show's "New
 /// episodes" row (`anime/one-punch-man#new`) when the show is gone or the
 /// season check no longer records it as still to come ([comingParts]), and
-/// a lookup id when the recorded part or release has come out or an entry
-/// with that id is in the library by now. A lookup id that nothing records
+/// a lookup id when the recorded part or release has been out for as long
+/// (a movie by its digital date in [movieDates] too) or an entry with that
+/// id is in the library by now. A lookup id that nothing records
 /// (a release of a creator since unfollowed, a part of a series no longer
 /// followed) is kept: re-following must not bring the row back.
 List<String> staleNotInterested(
@@ -21,6 +24,7 @@ List<String> staleNotInterested(
   required List<UpcomingPart> parts,
   required List<FoundRelease> releases,
   List<ComingPart> comingParts = const [],
+  Map<String, MovieDates> movieDates = const {},
   required DateTime today,
 }) {
   final day = DateTime(today.year, today.month, today.day);
@@ -47,9 +51,13 @@ List<String> staleNotInterested(
       final season = show?.seasons
           ?.where((s) => s.season == number)
           .firstOrNull;
-      if (show == null || season == null || season.isOut(show.seasons!, day)) {
-        stale.add(key);
-      }
+      final listed =
+          show != null &&
+          season != null &&
+          (!season.isOut(show.seasons!, day) ||
+              (season.released != null &&
+                  isRecentlyOut(season.released!, day)));
+      if (!listed) stale.add(key);
       continue;
     }
     final entry = library.entryById(key);
@@ -70,7 +78,11 @@ List<String> staleNotInterested(
     final released = releaseDates.containsKey(key)
         ? releaseDates[key]
         : partDates[key];
-    if (released != null && !isRecentOrAhead(released, day)) stale.add(key);
+    if (released != null &&
+        !isRecentOrAhead(released, day) &&
+        !isRecentOrAhead(movieDates[key]?.digital, day)) {
+      stale.add(key);
+    }
   }
   return stale;
 }

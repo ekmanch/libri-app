@@ -51,7 +51,9 @@ Future<void> openComingSoon(BuildContext context) => Navigator.of(context)
 /// row with its date alone. Discover lists what the owner has not asked for:
 /// the coming seasons not set, the parts of followed series not in the
 /// library and every other entry with a release ahead, each row saying
-/// "Add" under its date; tapping one opens [UpcomingAddSheet]. All lists
+/// "Add" under its date; tapping one opens [UpcomingAddSheet]. What came
+/// out within the last month is still there, first, under "Out now", with
+/// "Out Nov 24" in the success color. All lists
 /// both, each row saying "Want" or "Add". Rows are grouped by month, then
 /// year-only dates under their year, then "Date not set"; a wanted row
 /// opens the entry's details. A swipe moves between the tabs as a tap does,
@@ -473,6 +475,7 @@ class _UpcomingPageState extends State<_UpcomingPage>
                         detail: item.detail,
                         right: item.rightLabel(today),
                         emphasized: item.emphasized,
+                        isOut: item.isOut(today),
                         // The Library tab's rows are all wanted: the date
                         // alone.
                         action: tab == ComingSoonTab.library

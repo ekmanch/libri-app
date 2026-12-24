@@ -2128,6 +2128,56 @@ Future<void> walkLibrarySearch(WidgetTester tester, {double scale = 1}) async {
 /// Library › Music: sort menu, artists; Music: albums, sorted by artist;
 /// Music: sort menu, albums and songs: the Artists tab's sheet and the tab by
 /// Most albums, then Albums as a list with covers by artist and its sheet.
+/// Library › Coming soon: Discover tab, six weeks after the check found
+/// what the followed creators have coming, so some of it is out: "Out now"
+/// first and "Out Oct 31" on the rows, in the text view, the list with
+/// covers and the add sheet.
+Future<void> walkOutNow(WidgetTester tester, {double scale = 1}) async {
+  final prefix = scale == 1 ? '' : 'large-text-';
+  seasonClock = () => homeDay;
+  addTearDown(() => seasonClock = DateTime.now);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        ...fakeLookupOverrides(),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(loadJson: linkedFixtureJson),
+        ),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await waitForImages(tester, count: 3);
+  seasonClock = () => homeDay.add(const Duration(days: 43));
+  await tester.tap(find.text('See all'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Discover'));
+  await tester.pumpAndSettle();
+  final preferences = ProviderScope.containerOf(
+    tester.element(find.text('Discover')),
+  ).read(displayPreferencesProvider.notifier);
+  await capture(tester, '${prefix}a1m-coming-soon-out');
+  preferences.setThemeMode(ThemeMode.light);
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}light-a1m-coming-soon-out');
+  await pickView(tester, 'List with covers');
+  await waitForImages(tester, count: 2);
+  await capture(tester, '${prefix}light-a1m-coming-soon-out-covers');
+  preferences.setThemeMode(ThemeMode.dark);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Rainier Fog II'));
+  await tester.pumpAndSettle();
+  await capture(tester, '${prefix}a1m-coming-soon-out-add');
+}
+
 Future<void> walkMusicSort(WidgetTester tester, {double scale = 1}) async {
   final prefix = scale == 1 ? '' : 'large-text-';
   await tester.pumpWidget(
@@ -2969,6 +3019,14 @@ void main() {
 
   testWidgets('library search at a larger text size', (tester) async {
     await walkLibrarySearch(tester, scale: 1.3);
+  });
+
+  testWidgets('coming soon out now', (tester) async {
+    await walkOutNow(tester);
+  });
+
+  testWidgets('coming soon out now at a larger text size', (tester) async {
+    await walkOutNow(tester, scale: 1.3);
   });
 
   testWidgets('music sort', (tester) async {

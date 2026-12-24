@@ -892,7 +892,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
   }
 
   /// The games the company is involved in with a release on any platform
-  /// from thirty days ago on (a port still to come counts), and those with
+  /// from a month ago on (a port still to come counts), and those with
   /// one to be decided that are not out anywhere, or have been for a year at
   /// most; the newest first, packs and updates left out.
   @override
@@ -913,7 +913,7 @@ class IgdbSource extends HttpLookupSource implements CreatorLookup {
     final games = await _games(
       'fields $_searchFields; '
       'where involved_companies.company = ${parts[2]} & '
-      '(release_dates.date >= ${daysAgo(30)} | '
+      '(release_dates.date >= ${daysAgo(recentDays)} | '
       '(release_dates.date_format = $_toBeDecided & '
       '(first_release_date = null | '
       'first_release_date >= ${daysAgo(365)}))) & '

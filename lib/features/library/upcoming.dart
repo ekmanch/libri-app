@@ -285,11 +285,26 @@ class UpcomingItem {
   /// the placeholder). An entry or a season has the entry's own cover.
   String? get coverUrl => release?.match.cacheCoverUrl ?? part?.cover;
 
-  /// "Nov 10", "Jan 2027", "2027", or "Date not set".
+  /// Whether the title is out already: Discover lists it for a month after
+  /// its release ([isInDiscover]).
+  bool isOut(DateTime today) => released?.isReleasedOn(today) ?? false;
+
+  /// "Nov 10", "Jan 2027", "2027", or "Date not set"; "Out Nov 24" for a
+  /// title that is out ("Out Nov" for a month alone), never with the year, since it is a month old at
+  /// most.
   String rightLabel(DateTime today) => switch (released) {
+    final released? when isOut(today) => _outLabel(released),
     final released? => comingSoonLabel(released, today: today),
     null => 'Date not set',
   };
+
+  static String _outLabel(Released released) {
+    final day = released.day;
+    final month = monthAbbreviations[(released.month ?? 1) - 1];
+    return released.month == null
+        ? 'Out ${released.year}'
+        : ['Out', month, ?day].join(' ');
+  }
 
   /// Every date stands in the text color on the row, exact, month-only or
   /// year-only alike; only "Date not set" stays muted.
@@ -383,7 +398,7 @@ List<UpcomingItem> comingPartItems(
   return items;
 }
 
-/// A month, a year or "Date not set" of the list, with its rows.
+/// "Out now", a month, a year or "Date not set" of the list, with its rows.
 @immutable
 class UpcomingGroup {
   const UpcomingGroup(this.name, this.items);
@@ -403,8 +418,8 @@ class UpcomingGroup {
 /// ([comingParts], [wantsPartOf]); any other entry until its release; and,
 /// without a date, what nothing says is out ([Standing]).
 ///
-/// The rest is for Discover: the seasons to come without a status of a
-/// show followed and not dropped, and an entry of another status than Want
+/// The rest is for Discover: the seasons to come, or out within the last
+/// month, without a status of a show followed and not dropped, and an entry of another status than Want
 /// whose release is ahead. What was dropped is in neither. The keys of
 /// [AppSettings.notInterested] hide Discover's rows and parts of seasons,
 /// never what is set Want.
@@ -455,13 +470,16 @@ Iterable<UpcomingItem> _entryUpcoming(
     for (final season in seasons) {
       final standing = season.standing(seasons, today);
       final asked = wantsRelease(entry, season);
+      final offered =
+          season.status == null && entry.status != EntryStatus.dnf && followed;
       final listed = switch (standing) {
-        Standing.out => false,
-        Standing.ahead =>
-          asked ||
-              (season.status == null &&
-                  entry.status != EntryStatus.dnf &&
-                  followed),
+        // What is set Want leaves when it is out: Just released has it.
+        Standing.out =>
+          !asked &&
+              offered &&
+              season.released != null &&
+              isRecentlyOut(season.released!, today),
+        Standing.ahead => asked || offered,
         // Typed in without a date: only when it is set Want itself.
         Standing.unknown => season.status == EntryStatus.want,
       };
@@ -486,9 +504,10 @@ Iterable<UpcomingItem> _entryUpcoming(
 /// nearest first: what the library has ([ownUpcoming], with [comingParts]),
 /// the parts of followed series the series check recorded ([parts], sifted
 /// by [upcomingPartsToShow]), and the [releases] of followed creators the
-/// creator check recorded that are not in the library, each only while its
-/// date is still ahead; one recorded without a date was found to be
-/// announced (`Announced`) and stands last. Rows the owner marked Not
+/// creator check recorded that are not in the library, each while its date
+/// is still ahead and for a month after ([isInDiscover]); one recorded
+/// without a date was found to be announced (`Announced`) and stands last.
+/// Rows the owner marked Not
 /// interested are left out ([AppSettings.notInterested]; a part through its
 /// series in [prefs] too). Movies are listed by the date [settings]'
 /// Release dates picks from their [movieDates] (by lookup id). The Library
@@ -577,7 +596,7 @@ List<UpcomingItem> upcomingItems(
       dates: movieDates[release?.key ?? part.source],
       releaseDates: releaseDates,
     );
-    if (_isAhead(item.released, today)) items.add(item);
+    if (isInDiscover(item.released, today)) items.add(item);
   }
   for (final release in listed) {
     final item = UpcomingItem.release(
@@ -586,9 +605,7 @@ List<UpcomingItem> upcomingItems(
       dates: movieDates[release.key],
       releaseDates: releaseDates,
     );
-    if (_isAhead(item.released, today) || _justPremiered(item, today)) {
-      items.add(item);
-    }
+    if (isInDiscover(item.released, today)) items.add(item);
   }
   items.removeWhere((item) => settings.notInterested.contains(item.hiddenBy));
   items
@@ -596,25 +613,6 @@ List<UpcomingItem> upcomingItems(
     ..sort(compareUpcoming);
   return items;
 }
-
-/// Whether a part or a found release is still ahead on [today] by the
-/// release rule, or announced without a date, which the checks record only
-/// for what is. The checks keep
-/// what came out in the last thirty days ([isRecentOrAhead]), so that it is
-/// still matched to the library and to other paths, but Coming soon lists
-/// only what is still to come (owner's decision, 2026-10-31).
-bool _isAhead(Released? released, DateTime today) =>
-    released == null || !released.isReleasedOn(today);
-
-/// Whether [item] is a show named after a followed series that premiered
-/// within the last thirty days (owner's decision, 2026-11-29): the one row
-/// Coming soon lists although it is out, since a series is searched once a
-/// week and a premiere dated late would otherwise never be seen (Blade
-/// Runner 2099, found four days after it started).
-bool _justPremiered(UpcomingItem item, DateTime today) =>
-    item.type == MediaType.shows &&
-    (item.release?.isFranchise ?? false) &&
-    isRecentOrAhead(item.released, today);
 
 bool _samePart(UpcomingPart a, UpcomingPart b) =>
     a.type == b.type && a.seriesName == b.seriesName && a.partKey == b.partKey;
@@ -721,7 +719,7 @@ int compareUpcoming(UpcomingItem a, UpcomingItem b) {
   return compareTitles(a.title, b.title);
 }
 
-/// [items] (already sorted) under their month ("November", "January 2027"
+/// [items] (already sorted) under "Out now" for what is out, their month ("November", "January 2027"
 /// when not this year), their year alone for year-only dates ("2027", after
 /// that year's months), and "Date not set" last.
 List<UpcomingGroup> upcomingGroups(
@@ -742,6 +740,7 @@ List<UpcomingGroup> upcomingGroups(
 
 String upcomingGroupName(Released? released, {required DateTime today}) {
   if (released == null) return 'Date not set';
+  if (released.isReleasedOn(today)) return 'Out now';
   final month = released.month;
   if (month == null) return '${released.year}';
   final name = monthNames[month - 1];

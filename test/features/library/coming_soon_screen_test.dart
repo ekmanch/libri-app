@@ -25,6 +25,7 @@ import 'package:library_app/features/entry/series.dart';
 import 'package:library_app/features/library/coming_soon_screen.dart';
 import 'package:library_app/features/library/coming_soon_tab.dart';
 import 'package:library_app/features/library/home_sections.dart';
+import 'package:library_app/theme/app_theme.dart';
 import 'package:library_app/features/settings/display_preferences.dart';
 import 'package:library_app/features/settings/entry_view.dart';
 import 'package:library_app/widgets/cached_image.dart';
@@ -214,6 +215,25 @@ void main() {
     await tester.tap(row('The Hunt for Gollum'));
     await tester.pumpAndSettle();
     expect(find.byType(UpcomingAddSheet), findsOneWidget);
+  });
+
+  testWidgets('a title that is out says so, first, in the success '
+      'color', (tester) async {
+    seasonClock = () => DateTime(2026, 11, 26);
+    await pump(tester, tab: ComingSoonTab.discover);
+    expect(find.text('OUT NOW'), findsOneWidget);
+    expect(find.text('NOVEMBER'), findsNothing);
+    final label = tester.widget<Text>(find.text('Out Nov 26'));
+    final colors = LibraryColors.of(tester.element(find.text('Out Nov 26')));
+    expect(label.style!.color, colors.success);
+    expect(tabs(tester), 'Library 2 · Discover 2 · All 4');
+
+    // The sheet says it too.
+    await tester.tap(row('Stranger Things'));
+    await tester.pumpAndSettle();
+    expect(find.text('SHOW · OUT NOV 26'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(UpcomingAddSheet))).pop();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('All lists both, each with Want or Add', (tester) async {

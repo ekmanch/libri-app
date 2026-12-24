@@ -332,7 +332,9 @@ class SeriesCheck {
               part.source != null &&
               dated != null &&
               (!out || isRecentOrAhead(released, today, days: editionWindow));
-          if (out && !asksEdition && !asksPlatform) continue;
+          if (!isInDiscover(released, today) && !asksEdition && !asksPlatform) {
+            continue;
+          }
           if (asksEdition) {
             final edition = await _edition(part.source!, languages);
             if (edition != null) {
@@ -359,7 +361,8 @@ class SeriesCheck {
               released = kept.released;
             }
           }
-          if (released?.isReleasedOn(today) ?? false) continue;
+          // What came out within the last month stays, marked as out.
+          if (!isInDiscover(released, today)) continue;
           found.add(
             UpcomingPart(
               type: through.type,

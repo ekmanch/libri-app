@@ -648,8 +648,8 @@ void main() {
       );
     });
 
-    test('only what is still ahead is listed: a release or a part out '
-        'already stays out, as an entry does (2026-10-31)', () {
+    test('what is ahead is listed, and what came out within the last month, '
+        'but not an entry that is out (2026-12-24)', () {
       const outPart = UpcomingPart(
         type: MediaType.movies,
         seriesName: 'The Lord of the Rings',
@@ -672,6 +672,11 @@ void main() {
             'tmdb:movie:1',
             'Out three weeks ago',
             released: const Released(2026, 10, 6),
+          ),
+          found(
+            'tmdb:movie:6',
+            'Out a month and a day ago',
+            released: const Released(2026, 9, 27),
           ),
           found(
             'tmdb:movie:2',
@@ -701,6 +706,9 @@ void main() {
         // A book dated to this year counts as coming until the year is out.
         // What the checks recorded without a date is announced, and last.
         [
+          'Out three weeks ago',
+          'The War of the Rohirrim',
+          'Out today',
           'Out tomorrow',
           'A book of this year',
           'The Hunt for Gollum',

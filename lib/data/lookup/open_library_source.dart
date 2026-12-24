@@ -1091,7 +1091,7 @@ class OpenLibrarySource extends HttpLookupSource implements CreatorLookup {
   }
 
   /// The author's newest works (the search sorted newest first), those
-  /// first published this year or later, or last year within thirty days.
+  /// first published this year or later, or last year within a month.
   /// Open Library dates by year, so a book of this year counts as coming
   /// until the year is out (the release rule of DESIGN.md section 8). Only
   /// new works (DESIGN.md 10c): a work that is a new edition or a

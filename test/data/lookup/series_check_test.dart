@@ -427,7 +427,7 @@ void main() {
         'igdb:2': Announced(stage: Stage.production),
         'igdb:3': Announced(
           stage: Stage.released,
-          released: Released(2026, 10, 1),
+          released: Released(2026, 9, 20),
         ),
         'igdb:4': Announced(stage: Stage.canceled, released: Released(2027)),
       },
@@ -448,12 +448,15 @@ void main() {
     expect(recorded.single.released, isNull);
   });
 
-  test('a part that came out, or has no date, is not recorded', () async {
+  test('a part that came out stays recorded for a month', () async {
     setUpCheck();
-    await check.run(
-      Library(entries: [fellowship, towers]),
-      DateTime(2027, 12, 17, 10),
+    final library = Library(entries: [fellowship, towers]);
+    await check.run(library, DateTime(2028, 1, 17, 10));
+    expect(
+      (await upcoming.read()).single.released,
+      const Released(2027, 12, 17),
     );
+    await check.run(library, DateTime(2028, 1, 18, 10));
     expect(await upcoming.read(), isEmpty);
   });
 

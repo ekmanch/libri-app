@@ -7,6 +7,7 @@ import 'package:library_app/data/lookup/igdb_source.dart';
 import 'package:library_app/data/lookup/lookup_match.dart';
 import 'package:library_app/data/lookup/season_parts.dart';
 import 'package:library_app/data/lookup/series_check.dart';
+import 'package:library_app/data/lookup/text_clean.dart';
 import 'package:library_app/data/lookup/tmdb_source.dart';
 import 'package:library_app/data/models/app_settings.dart';
 import 'package:library_app/data/models/entry.dart';
@@ -97,6 +98,20 @@ void main() {
       ],
       releases: [
         for (final json in cases('found'))
+          if (json['via'] == 'name')
+            FoundRelease(
+              kind: FollowKind.series,
+              creatorId: 'games/${titleKey(json['series']! as String)}',
+              creatorName: json['series']! as String,
+              foundOn: today,
+              match: LookupMatch(
+                type: typeOf(json),
+                title: json['title']! as String,
+                source: json['source']! as String,
+                released: date(json['released']),
+              ),
+            ),
+        for (final json in cases('found'))
           if (json['via'] == 'person')
             FoundRelease(
               kind: FollowKind.directors,
@@ -127,6 +142,21 @@ void main() {
         for (final item in items)
           if (!item.wanted) item.part?.source ?? item.id,
       ], fixture['discover']);
+    });
+
+    test('what is out already is marked as out, before the rest', () {
+      expect([
+        for (final item in items)
+          if (item.isOut(today)) item.part?.source ?? item.id,
+      ], fixture['out']);
+      final groups = upcomingGroups(items, today: today);
+      expect(groups.first.name, 'Out now');
+      expect(groups.first.items.every((i) => i.isOut(today)), isTrue);
+      expect(
+        groups.skip(1).any((g) => g.items.any((i) => i.isOut(today))),
+        isFalse,
+      );
+      expect(groups.first.items.first.rightLabel(today), 'Out Nov 23');
     });
 
     test('the home shows the first rows of Coming soon', () {

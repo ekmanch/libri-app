@@ -941,7 +941,7 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
   static const digitalWindow = 120;
 
   /// A person's credits: the movies and shows they directed (or created, for
-  /// a show) or acted in; a company's movies by discover, from thirty days
+  /// a show) or acted in; a company's movies by discover, from a month
   /// ago on, soonest first. A credit without a date is asked how far along
   /// it is, and kept, last, only while it is in production; a company's list
   /// has no titles without a date.
@@ -960,7 +960,7 @@ class TmdbSource extends HttpLookupSource implements CreatorLookup {
     }
     final id = parts[2];
     if (parts[1] == 'company') {
-      final from = today.subtract(const Duration(days: 30));
+      final from = today.subtract(const Duration(days: recentDays));
       final json = await _get('discover/movie', {
         'with_companies': id,
         'sort_by': 'primary_release_date.asc',

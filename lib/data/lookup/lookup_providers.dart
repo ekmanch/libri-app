@@ -240,6 +240,7 @@ final franchiseCheckProvider = Provider<FranchiseCheck?>((ref) {
     series: series.series,
     releases: creators.releases,
     store: ref.watch(franchiseCheckDayProvider),
+    movieDates: creators.movieDates,
   );
 });
 

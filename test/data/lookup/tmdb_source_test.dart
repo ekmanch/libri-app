@@ -1113,7 +1113,7 @@ void main() {
         expect(request.url.queryParameters['with_companies'], '3');
         expect(
           request.url.queryParameters['primary_release_date.gte'],
-          '2026-09-30',
+          '2026-09-29',
         );
         return json(200, {
           'results': [

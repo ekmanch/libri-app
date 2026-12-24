@@ -54,6 +54,7 @@ class HomeRowData {
     this.detail,
     this.right = '',
     this.emphasized = false,
+    this.isOut = false,
     this.action,
     this.actionEmphasized = false,
   }) : id = id ?? entry.id,
@@ -68,6 +69,7 @@ class HomeRowData {
     this.detail,
     this.right = '',
     this.emphasized = false,
+    this.isOut = false,
     this.action,
     this.actionEmphasized = false,
   }) : entry = null;
@@ -86,6 +88,9 @@ class HomeRowData {
   final String? detail;
   final String right;
   final bool emphasized;
+
+  /// Whether [right] says the title is out already, in the success color.
+  final bool isOut;
   final String? action;
   final bool actionEmphasized;
 
@@ -424,7 +429,9 @@ class HomeRow extends StatelessWidget {
                       row.right,
                       style: subtitleStyle.copyWith(
                         fontWeight: FontWeight.w600,
-                        color: row.emphasized
+                        color: row.isOut
+                            ? colors.success
+                            : row.emphasized
                             ? theme.textTheme.bodyMedium!.color
                             : null,
                       ),
