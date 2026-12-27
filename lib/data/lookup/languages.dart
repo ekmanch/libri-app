@@ -109,6 +109,16 @@ const languageTags = <String, String>{
   'zho': 'chinese',
   'chi': 'chinese',
   'cn': 'chinese',
+  'ms': 'malay',
+  'msa': 'malay',
+  'may': 'malay',
+  'ur': 'urdu',
+  'urd': 'urdu',
+  'ga': 'irish',
+  'gle': 'irish',
+  'cy': 'welsh',
+  'cym': 'welsh',
+  'wel': 'welsh',
 };
 
 /// The tag for a language [code] as a lookup gives it ("ja", "jpn",

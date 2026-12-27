@@ -376,7 +376,7 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
       name: name,
       type: widget.type,
       composers: widget.composers,
-      initial: category ?? TagCategory.defaultFor(widget.type),
+      initial: {category ?? TagCategory.defaultFor(widget.type)},
     );
     if (!mounted || categories == null) return null;
     setState(() {

@@ -98,7 +98,7 @@ Future<List<TagCategory>?> showNewTagDialog(
   required String name,
   required MediaType type,
   required bool composers,
-  TagCategory initial = TagCategory.genre,
+  Set<TagCategory> initial = const {TagCategory.genre},
 }) {
   return showAppDialog<List<TagCategory>>(
     context,
@@ -122,14 +122,14 @@ class _NewTagDialog extends StatefulWidget {
   final String name;
   final MediaType type;
   final bool composers;
-  final TagCategory initial;
+  final Set<TagCategory> initial;
 
   @override
   State<_NewTagDialog> createState() => _NewTagDialogState();
 }
 
 class _NewTagDialogState extends State<_NewTagDialog> {
-  late Set<TagCategory> _picked = {widget.initial};
+  late Set<TagCategory> _picked = widget.initial;
 
   void _tap(TagCategory category) =>
       setState(() => _picked = TagCategory.tapped(_picked, category));

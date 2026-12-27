@@ -51,7 +51,7 @@ import 'seasons.dart';
 import 'split_sheet.dart';
 import 'rating_sheet.dart';
 import 'replace_dialogs.dart';
-import 'similar_tags.dart';
+import 'tag_suggestions.dart';
 import 'tag_dialogs.dart';
 import 'tag_picker_sheet.dart';
 import 'creator_tags.dart';
@@ -100,9 +100,6 @@ Future<Entry?> openEditEntryForm(
     ),
   );
 }
-
-/// A tag the lookup matched, with the role it is for (null for a genre).
-typedef _Suggestion = ({String tag, TagCategory? category});
 
 /// The add / edit entry form. Saving applies [AddEntry] or [UpdateEntry],
 /// preceded by an [AddTag] for every tag created in the tag picker, and pops
@@ -199,20 +196,20 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
   /// form); a tag missing here is picked in all of them.
   late Map<String, List<TagCategory>> _tagCategories;
 
-  /// Tags the lookup suggested that are not in the library, in order.
-  /// Matches to existing tags were put straight into [_tags].
-  List<String> _suggestedNew = const [];
+  /// Tags the lookup suggested that are not in the library, in order, each
+  /// with the categories it starts in when they are not the type's default:
+  /// Directors for the director, Actors for the cast, both for a director
+  /// who also stars. Matches to existing tags were put straight into
+  /// [_tags].
+  Map<String, List<TagCategory>> _suggestedNew = const {};
 
   /// Existing tags the lookup matched, each with the category it is for
   /// (null for a genre the library has in one category, which goes on as
   /// it is); they start selected and come back as suggestions when
   /// removed. A person the library has only under another people category
   /// is offered with the new role instead of going on at once.
-  List<_Suggestion> _suggestedExisting = const [];
+  List<TagSuggestion> _suggestedExisting = const [];
 
-  /// The category a new suggestion starts in when it is not the type's
-  /// default: Directors for the director, Actors for the cast.
-  final Map<String, TagCategory> _suggestedCategories = {};
   bool _suggestionsPrepared = false;
 
   /// The platform chips: from the lookup, the entry and the library, plus
@@ -845,95 +842,23 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     _suggestionsPrepared = true;
     final match = _match;
     if (match == null) return;
-    final existing = library.allTags;
-    final matched = <_Suggestion>[];
-    final fresh = <String>[];
-    // For a tag in several categories a lookup's genre means the genre
-    // category of the entry's type: a game's "Sports" is the game genre,
-    // an album's "Spanish" the music genre. A tag in one category is
-    // ticked as it is, whatever it is.
-    final genreCategory = TagCategory.defaultFor(_type);
-    genres:
-    for (final raw in match.tags) {
-      // A genre made of the library's tags ("Indie Pop") is those tags.
-      for (final name in libraryTags(raw, existing)) {
-        if (name.isEmpty) continue;
-        final hit = existing.contains(name)
-            ? name
-            : findSimilarTag(name, existing);
-        if (hit != null) {
-          if (!matched.any((s) => s.tag == hit)) {
-            matched.add((
-              tag: hit,
-              category: library.isMultiCategory(hit) ? genreCategory : null,
-            ));
-          }
-        } else if (!fresh.contains(name)) {
-          fresh.add(name);
-        }
-        if (matched.length + fresh.length == 6) break genres;
-      }
+    final found = suggestTags(
+      type: _type,
+      library: library,
+      genres: match.tags,
+      named: [
+        ..._creatorTags,
+        ..._actorTags,
+        ..._languageTags,
+        ..._streamingTags(library),
+      ],
+    );
+    for (final s in found.ticked) {
+      _tick(s.tag, s.category, library);
     }
-    // A matched genre goes on at once: as it is for a tag in one category
-    // (#horror under Genres on a game, the mood #epic), ticked in the
-    // type's genre category for a tag in several that has it (#spanish
-    // under Languages and Music genres, for an album). A tag in several
-    // without it goes the way of a person below.
-    for (final s in matched) {
-      if (_goesOnAtOnce(s, library)) _tick(s.tag, s.category, library);
-    }
-    // The creator's tag, when the library has it in its group, goes on
-    // like a matched genre; a new one is offered under the field (see
-    // _creatorSuggestions). The top-billed cast of a movie or show, at most
-    // three, outside the six: an actor the library has goes on at once, the
-    // rest are offered as new tags in the Actors group. People match by
-    // exact slug only, and per category: a person the library has only
-    // under another people category is offered with the new role
-    // ("#clint-eastwood · Actor"), and a tap adds the category. The
-    // language the lookup names goes the same way, in Languages, and the
-    // platform a movie or show came out on, in Streaming.
-    for (final t in [
-      ..._creatorTags,
-      ..._actorTags,
-      ..._languageTags,
-      ..._streamingTags(library),
-    ]) {
-      final categories = library.categoriesOf(t.tag);
-      if (categories.isEmpty) {
-        if (!fresh.contains(t.tag)) {
-          fresh.add(t.tag);
-          _suggestedCategories[t.tag] = t.category;
-        }
-        continue;
-      }
-      final suggestion = (tag: t.tag, category: t.category);
-      if (matched.contains(suggestion)) continue;
-      matched.add(suggestion);
-      if (_goesOnAtOnce(suggestion, library)) {
-        _tick(t.tag, t.category, library);
-      }
-    }
-    _suggestedExisting = matched;
-    _suggestedNew = fresh;
+    _suggestedExisting = [...found.ticked, ...found.offered];
+    _suggestedNew = found.fresh;
   }
-
-  /// Whether a lookup's match to an existing tag is ticked without asking:
-  /// always, except a tag that is not in the suggestion's category but in
-  /// another of the same sort (a known director who turns up in the cast;
-  /// [_joins]). That one waits as a suggestion with the new role, and a tap
-  /// adds the category.
-  bool _goesOnAtOnce(_Suggestion s, Library library) =>
-      !_joins(s.category, library.categoriesOf(s.tag));
-
-  /// Whether a tag in [categories] gets [category] added when it is ticked
-  /// as that: it is not in it, and it is in another people category for a
-  /// people category, in another genre category for a genre category
-  /// ([TagCategory.addToGroups], the pairs the picker has "+ Add to" rows
-  /// for). Any other tag goes on as it is.
-  bool _joins(TagCategory? category, List<TagCategory> categories) =>
-      category != null &&
-      !categories.contains(category) &&
-      category.addToGroups.any(categories.contains);
 
   /// The categories of [tag] as they will be once the entry is saved.
   List<TagCategory> _categoriesOf(String tag, Library library) =>
@@ -956,7 +881,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
   /// goes on as it is.
   void _tick(String tag, TagCategory? category, Library library) {
     var categories = _categoriesOf(tag, library);
-    if (_joins(category, categories)) {
+    if (joinsCategories(category, categories)) {
       // On the entry already: it keeps the categories it had here.
       if (_tags.contains(tag) && !_tagCategories.containsKey(tag)) {
         _tagCategories[tag] = categories;
@@ -999,7 +924,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
 
   /// "#clint-eastwood · Actor" for a suggestion whose tag the library has
   /// in more than one category, or under another one; "#tag" otherwise.
-  String _suggestionLabel(_Suggestion s, Library library) {
+  String _suggestionLabel(TagSuggestion s, Library library) {
     final (:tag, :category) = s;
     final categories = _categoriesOf(tag, library);
     if (category == null || categories.isEmpty) return '#$tag';
@@ -1007,7 +932,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     // as it is.
     if (categories.contains(category)
         ? categories.length > 1
-        : _joins(category, categories)) {
+        : joinsCategories(category, categories)) {
       return tagLabel(tag, [category]);
     }
     return '#$tag';
@@ -1054,7 +979,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
                   tag: t.tag,
                   category: t.category,
                 )) &&
-                !_suggestedNew.contains(t.tag))
+                !_suggestedNew.containsKey(t.tag))
               t,
         ];
 
@@ -1068,7 +993,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       type: _type,
       name: t.tag,
       composers: _composersActive(library),
-      initial: t.category,
+      initial: {t.category},
     );
     if (categories == null || !mounted) return;
     setState(() {
@@ -1079,25 +1004,27 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
 
   /// The suggestions not on the entry right now (not as their role, for a
   /// person).
-  List<_Suggestion> _suggestions(Library library) => [
+  List<TagSuggestion> _suggestions(Library library) => [
     for (final s in _suggestedExisting)
       if (!_hasTagAs(s.tag, _meant(s, library), library)) s,
-    for (final tag in _suggestedNew)
-      if (!_tags.contains(tag)) (tag: tag, category: _suggestedCategories[tag]),
+    for (final MapEntry(key: tag, value: categories) in _suggestedNew.entries)
+      if (!_tags.contains(tag)) (tag: tag, category: categories.firstOrNull),
   ];
 
   /// The category a suggestion's tag is ticked in: the suggestion's own
-  /// when the tag is in it or gets it ([_joins]), else none, the tag as it
+  /// when the tag is in it or gets it ([joinsCategories]), else none, the tag as it
   /// is.
-  TagCategory? _meant(_Suggestion s, Library library) {
+  TagCategory? _meant(TagSuggestion s, Library library) {
     final categories = _categoriesOf(s.tag, library);
-    return categories.contains(s.category) || _joins(s.category, categories)
+    return categories.contains(s.category) ||
+            joinsCategories(s.category, categories)
         ? s.category
         : null;
   }
 
-  Future<void> _addSuggestion(_Suggestion s, Library library) async {
-    if (!_suggestedNew.contains(s.tag)) {
+  Future<void> _addSuggestion(TagSuggestion s, Library library) async {
+    final starts = _suggestedNew[s.tag];
+    if (starts == null) {
       setState(() => _tick(s.tag, s.category, library));
       return;
     }
@@ -1106,7 +1033,9 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       type: _type,
       name: s.tag,
       composers: _composersActive(library),
-      initial: s.category ?? TagCategory.defaultFor(_type),
+      initial: starts.isEmpty
+          ? {TagCategory.defaultFor(_type)}
+          : starts.toSet(),
     );
     if (categories == null || !mounted) return;
     setState(() {
@@ -1188,8 +1117,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     // The tag suggestions are matched against the library on the next
     // build, as for a new entry.
     _suggestedExisting = const [];
-    _suggestedNew = const [];
-    _suggestedCategories.clear();
+    _suggestedNew = const {};
     _suggestionsPrepared = false;
   }
 
@@ -1608,7 +1536,7 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
       _prepareSuggestions(library);
     }
     final suggestions = library == null
-        ? const <_Suggestion>[]
+        ? const <TagSuggestion>[]
         : _suggestions(library);
     final creatorSuggestions = library == null
         ? const <CreatorTag>[]
@@ -2102,7 +2030,9 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
                         for (final s in suggestions)
                           DashedChip(
                             label: _suggestionLabel(s, library!),
-                            badge: _suggestedNew.contains(s.tag) ? 'new' : null,
+                            badge: _suggestedNew.containsKey(s.tag)
+                                ? 'new'
+                                : null,
                             semanticsLabel:
                                 'Add ${_suggestionLabel(s, library)}',
                             onTap: () => _addSuggestion(s, library),

@@ -214,7 +214,7 @@ void main() {
     // A word the library has no tag for keeps the name whole.
     expect(libraryTags('Indie Folk', library), ['indie-folk']);
     expect(libraryTags('Grunge', library), ['grunge']);
-    // A tag like the whole name wins over its parts.
-    expect(libraryTags('Pop Rock', {...library, 'poprock'}), ['pop-rock']);
+    // The whole name in another form wins over its parts.
+    expect(libraryTags('Pop Rock', {...library, 'poprock'}), ['poprock']);
   });
 }

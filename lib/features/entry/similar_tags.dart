@@ -111,16 +111,16 @@ String canonicalTag(String raw) {
   return tagAliases[name] ?? tagAliases[name.replaceAll('&', '-')] ?? name;
 }
 
-/// A lookup's genre as the tags to offer for it: [canonicalTag], or, when
-/// [existing] has neither that tag nor one like it but has every tag the
-/// name is made of, those instead: "Indie Pop" is #indie and #pop, "Indie
-/// Rock/Rock pop" is #indie, #rock and #pop. A name with a word the
-/// library has no tag for stays whole.
+/// A lookup's genre as the tags to offer for it: the existing tag that is
+/// [canonicalTag] or the same word in another form ([sameWordTag]), or,
+/// when [existing] has none but has every tag the name is made of, those
+/// instead: "Indie Pop" is #indie and #pop, "Indie Rock/Rock pop" is
+/// #indie, #rock and #pop. A name with a word the library has no tag for
+/// stays whole.
 List<String> libraryTags(String raw, Set<String> existing) {
   final name = canonicalTag(raw);
-  if (existing.contains(name) || findSimilarTag(name, existing) != null) {
-    return [name];
-  }
+  if (existing.contains(name)) return [name];
+  if (sameWordTag(name, existing) case final same?) return [same];
   // The words, split at hyphens and "&"s: "sci-fi&fantasy" is #scifi and
   // #fantasy. A run of them keeps what joins it, so #r&b is found whole.
   final words = RegExp('[^-&]+').allMatches(name).toList();
@@ -145,6 +145,126 @@ List<String> libraryTags(String raw, Set<String> existing) {
     start = end;
   }
   return tags;
+}
+
+/// The existing tag that is the same word as [name] in another form, or
+/// null: the only near miss a lookup's genre is ticked for (owner's
+/// decision, 2026-12-27; the cases shared with the desktop app are in
+/// `test/fixtures/tag_suggestions.json`). Another form is
+///
+/// * other joining: hyphens, dots, an "&" beside "and", "n" or nothing
+///   ("hip-hop" and "hiphop", "rnb" and "r&b");
+/// * British beside American spelling, word by word ([_spelled]);
+/// * the plural of the other ("superheroes" and "superhero").
+///
+/// Never a word that only looks alike: "indie-rock" is not "indie-folk" and
+/// "rap" is not "trap". Of several the closest kind wins, then the first by
+/// name. [findSimilarTag] is looser, since it only asks.
+String? sameWordTag(String name, Iterable<String> existing) {
+  final forms = _wordForms(name);
+  String? best;
+  var bestIsPlural = true;
+  for (final other in existing) {
+    final others = _wordForms(other);
+    final same = forms.any(others.contains);
+    if (!same &&
+        !forms.any(
+          (a) => others.any((b) => _isPluralForm(a, b) || _isPluralForm(b, a)),
+        )) {
+      continue;
+    }
+    if (best == null ||
+        (same && bestIsPlural) ||
+        (same != bestIsPlural && other.compareTo(best) < 0)) {
+      best = other;
+      bestIsPlural = !same;
+    }
+  }
+  return best;
+}
+
+/// The ways a tag reads in one piece, each word in one spelling: its "&"
+/// (or "and" or "n" between two words) left out, spelled "and" and spelled
+/// "n".
+Set<String> _wordForms(String tag) {
+  final joined = foldToAscii(tag)
+      .replaceAll('.', '')
+      .replaceAllMapped(RegExp('([^-&]+)|[-&]'), (m) {
+        final word = m[1];
+        return word == null ? m[0]! : _spelled(word);
+      })
+      .replaceAll(RegExp('-(?:and|n)-'), '&')
+      .replaceAll('-', '');
+  return {
+    for (final and in const ['', 'and', 'n']) joined.replaceAll('&', and),
+  };
+}
+
+/// [word] in the American spelling where the British differs by rule or is
+/// listed. Words it does not know come back as they are, and a word folded
+/// without need ("noise") is folded on both sides.
+String _spelled(String word) {
+  final whole = _spellings[word];
+  if (whole != null) return whole;
+  if (word.length >= 6) word = word.replaceAll('ae', 'e');
+  for (final MapEntry(key: british, value: american) in _spellingEnds.entries) {
+    if (word.length >= british.length + 3 && word.endsWith(british)) {
+      return word.substring(0, word.length - british.length) + american;
+    }
+  }
+  return word;
+}
+
+const _spellings = <String, String>{
+  'grey': 'gray',
+  'cosy': 'cozy',
+  'defence': 'defense',
+  'offence': 'offense',
+  'programme': 'program',
+  'programmes': 'programs',
+};
+
+/// In this order, the first that fits: the longer end before the shorter.
+const _spellingEnds = <String, String>{
+  'isations': 'izations',
+  'isation': 'ization',
+  'ourites': 'orites',
+  'ourite': 'orite',
+  'ouring': 'oring',
+  'oured': 'ored',
+  'ours': 'ors',
+  'our': 'or',
+  'ising': 'izing',
+  'ised': 'ized',
+  'iser': 'izer',
+  'ises': 'izes',
+  'ise': 'ize',
+  'tres': 'ters',
+  'tre': 'ter',
+  'ogues': 'ogs',
+  'ogue': 'og',
+  'lling': 'ling',
+  'lled': 'led',
+  'llers': 'lers',
+  'ller': 'ler',
+};
+
+/// Whether [plural] is [singular] in the plural: "s", "es", "ies" for "y",
+/// "ves" for "f" or "fe", "men" for "man".
+bool _isPluralForm(String plural, String singular) {
+  if (_isPluralOf(plural, singular)) return true;
+  for (final (one, many) in const [
+    ('f', 'ves'),
+    ('fe', 'ves'),
+    ('man', 'men'),
+  ]) {
+    if (singular.length > one.length + 1 &&
+        singular.endsWith(one) &&
+        plural == singular.substring(0, singular.length - one.length) + many) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// The existing tag most like [candidate], or null when none is close.
