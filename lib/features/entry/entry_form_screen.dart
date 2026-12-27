@@ -16,6 +16,7 @@ import '../../data/lookup/lookup_match.dart';
 import '../../data/lookup/lookup_providers.dart';
 import '../../data/lookup/platform_release.dart';
 import '../../data/lookup/season_split_service.dart';
+import '../../data/lookup/text_clean.dart' show sameTitle, seriesDisplayName;
 import '../../data/models/entry.dart';
 import '../../data/models/entry_id.dart';
 import '../../data/models/entry_status.dart';
@@ -1431,6 +1432,16 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
           ? Series(
               name: seriesName,
               number: int.tryParse(_seriesNumber.text.trim()),
+              // The series cover mark stays while the series does.
+              cover: switch (base?.series) {
+                final before?
+                    when sameTitle(
+                      seriesDisplayName(before.name),
+                      seriesDisplayName(seriesName),
+                    ) =>
+                  before.cover,
+                _ => null,
+              },
             )
           : null,
       kind: isMusic || _type == MediaType.anime ? _kind : null,

@@ -435,6 +435,7 @@ Features found missing and bugs found while using the app day to day, in the ord
 - [x] Unticking an actor, or a creator no longer active, left their titles in Discover: the list went by the unfollowed ones alone, and those are off by default. Done 2026-12-27 (`upcomingItems`)
 - [x] Plans are finished and reopened by hand, the same on the desktop (owner, 2026-12-27; mockups Plans (long-press), Plan (everything done), Plan (finished), Edit plan): `finished` on the plan in `library.json`. Done 2026-12-27 (DESIGN.md section 5, plan states); captures `plan-list-actions`, `plan-all-done`, `plan-finished`, `plan-finished-menu`, `plan-finished-edit`, `plans-finished`
 - [ ] `integration_test/sizes_test.dart` fails at every size in the step "a2 and a3": no "Clear all" after the filter sheet's Show. It failed before the work of 2026-12-27 too (found then)
+- [x] Saving Add / edit entry kept no "use as series cover" mark (Grand Theft Auto VI lost its twice, on Nov 7 and 15). Done 2026-12-27
 
 ## Later
 

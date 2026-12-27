@@ -1942,6 +1942,37 @@ void main() {
       );
     });
 
+    // The mark is only for the series it was given in.
+    for (final (what, name, number, kept) in [
+      ('nothing touched', null, null, true),
+      ('another number', null, '7', true),
+      (
+        'the same series in another spelling',
+        ' the lord of the rings',
+        null,
+        true,
+      ),
+      ('another series', 'Middle-earth', null, false),
+    ]) {
+      testWidgets('an edit and the series cover mark: $what', (tester) async {
+        const id = 'movies/the-lord-of-the-rings-the-two-towers-2002';
+        final towers = loadFixture().entryById(id)!;
+        final marked = towers.copyWith(
+          series: towers.series!.copyWith(cover: true),
+        );
+        final container = await pumpApp(tester, EntryFormScreen.edit(marked));
+        await scrollTo(tester, find.text('Number'));
+        if (name != null) await tester.enterText(seriesField(), name);
+        if (number != null) await tester.enterText(numberField(), number);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pumpAndSettle();
+        final saved = repo(container).current!.entryById(id)!.series!;
+        expect(saved.cover, kept ? isTrue : isNull);
+        expect(saved.number, number == null ? towers.series!.number : 7);
+      });
+    }
+
     testWidgets('emptied, the series is dropped', (tester) async {
       final towers = loadFixture().entryById(
         'movies/the-lord-of-the-rings-the-two-towers-2002',
