@@ -8,26 +8,38 @@ import 'plan_dates.dart';
 /// plan note).
 enum PlanState { active, notStarted, finished }
 
-/// Finished: at least one entry, every entry done (removed ones are no
-/// longer in the plan), and the plan's end date, when it has one, has passed:
-/// on or before its last date a plan with everything done stays Active, since
-/// more may still be added; it finishes the day after, or the moment the last
-/// entry is ticked once that day has come. A plan with no dates finishes when
-/// everything is done. An empty plan is never finished. Active: Started is
-/// on, or the plan's first date has come. Otherwise not started. A plan never
-/// goes back to not started on its own after its end date. [today] defaults
-/// to the app clock ([seasonClock]), so tests can fix the day.
+/// Finished: only by hand, while the plan has its finished day
+/// ([Plan.finished]), whatever is ticked and whatever its dates (owner's
+/// decision, 2026-12-27; the desktop's `plan_state`). Active: Started is on,
+/// or the plan's first date has come; it stays Active after its end date and
+/// with everything done until the owner finishes it. Otherwise not started.
+/// [today] defaults to the app clock ([seasonClock]), so tests can fix the
+/// day.
 PlanState planState(Plan plan, {DateTime? today}) {
-  if (plan.items.isNotEmpty && plan.items.every((i) => i.done)) {
-    final last = plan.lastDate;
-    if (last == null ||
-        dateOnly(last).isBefore(dateOnly(today ?? seasonClock()))) {
-      return PlanState.finished;
-    }
-  }
+  if (plan.finished != null) return PlanState.finished;
   if (plan.started || planIsDue(plan, today: today)) return PlanState.active;
   return PlanState.notStarted;
 }
+
+/// The state as the plan shows it: "Active", "Not started", or "Finished
+/// Nov 1", with the year when it is not the plan's.
+String planStateLabel(Plan plan, {DateTime? today}) {
+  if (plan.finished case final day?) {
+    final date = formatMonthDay(day);
+    return day.year == planDatesYear(plan.year, today: today)
+        ? 'Finished $date'
+        : 'Finished $date ${day.year}';
+  }
+  return switch (planState(plan, today: today)) {
+    PlanState.active => 'Active',
+    PlanState.notStarted => 'Not started',
+    PlanState.finished => 'Finished',
+  };
+}
+
+/// Whether everything in the plan is done, so a card offers to finish it.
+bool isAllDone(Plan plan) =>
+    plan.items.isNotEmpty && plan.items.every((i) => i.done);
 
 /// Whether the plan's first date is today or past.
 bool planIsDue(Plan plan, {DateTime? today}) {
@@ -37,10 +49,10 @@ bool planIsDue(Plan plan, {DateTime? today}) {
 }
 
 /// The Started switches to turn on because a plan's first date has come,
-/// so the switch always shows the real state.
+/// so the switch always shows the real state. A finished plan is left alone.
 List<SetPlanStarted> dueStarts(Library library, {DateTime? today}) => [
   for (final plan in library.plans)
-    if (!plan.started && planIsDue(plan, today: today))
+    if (!plan.started && plan.finished == null && planIsDue(plan, today: today))
       SetPlanStarted(plan.id, true),
 ];
 

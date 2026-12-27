@@ -1,5 +1,6 @@
 import 'package:json_annotation/json_annotation.dart';
 
+import '../models/date_only_converter.dart';
 import '../models/entry_id.dart';
 import '../models/library.dart';
 import '../models/plan.dart';
@@ -245,4 +246,32 @@ class SetPlanStarted extends LibraryOperation {
   String summary(Library before) => started
       ? 'Start ${_planTitle(before, planId)}'
       : 'Mark ${_planTitle(before, planId)} as not started';
+}
+
+/// Finishes a plan on the day [finished], or reopens it with null (Finish
+/// plan and Reopen plan). Only the owner does either.
+@JsonSerializable()
+class SetPlanFinished extends LibraryOperation {
+  const SetPlanFinished(this.planId, this.finished);
+
+  factory SetPlanFinished.fromJson(Map<String, Object?> json) =>
+      _$SetPlanFinishedFromJson(json);
+
+  Map<String, Object?> toJson() => _$SetPlanFinishedToJson(this);
+
+  final String planId;
+  @DateOnlyConverter()
+  final DateTime? finished;
+
+  @override
+  Library apply(Library library) {
+    final plan = library.planById(planId);
+    if (plan == null || plan.finished == finished) return library;
+    return _replacePlan(library, plan.copyWith(finished: finished));
+  }
+
+  @override
+  String summary(Library before) => finished == null
+      ? 'Reopen the plan ${_planTitle(before, planId)}'
+      : 'Finish the plan ${_planTitle(before, planId)}';
 }

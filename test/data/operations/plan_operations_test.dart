@@ -206,6 +206,14 @@ void main() {
       'Start Christmas',
     );
     expect(
+      SetPlanFinished(halloweenPlan.id, DateTime(2026, 11, 1)).summary(library),
+      'Finish the plan Halloween 2026',
+    );
+    expect(
+      SetPlanFinished(halloweenPlan.id, null).summary(library),
+      'Reopen the plan Halloween 2026',
+    );
+    expect(
       const AddTag('cozy', [TagCategory.mood]).summary(library),
       'Add the tag #cozy',
     );

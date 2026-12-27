@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'date_only_converter.dart';
 import 'plan_item.dart';
 
 part 'plan.freezed.dart';
@@ -27,6 +28,11 @@ abstract class Plan with _$Plan {
     /// full dates, [PlanWhen.from] on or before [PlanWhen.to]. Written right
     /// after `started` and only while set, never as `null`.
     @JsonKey(includeIfNull: false) PlanWhen? when,
+
+    /// The day the plan was finished by hand (Finish plan), present only
+    /// while it is: Reopen plan takes it away again. Nothing else sets or
+    /// clears it.
+    @JsonKey(includeIfNull: false) @DateOnlyConverter() DateTime? finished,
     @Default([]) List<PlanItem> items,
   }) = _Plan;
 
@@ -37,8 +43,7 @@ abstract class Plan with _$Plan {
   /// starts by itself on this day.
   DateTime? get firstDate => when?.from ?? _firstItemDate;
 
-  /// The plan's end date, after which a plan with everything done is
-  /// Finished: its own end date when it has dates, otherwise the latest
+  /// The plan's end date: its own when it has dates, otherwise the latest
   /// "When" end among the items, or null when none has one.
   DateTime? get lastDate => when?.to ?? _lastItemDate;
 

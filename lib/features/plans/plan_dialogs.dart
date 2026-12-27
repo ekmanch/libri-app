@@ -5,6 +5,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/app_dialog.dart';
 import 'plan_builders.dart';
+import 'plan_finish.dart';
 import 'plan_progress.dart';
 
 /// Deletes a plan (Plans › Delete plan). Its entries stay. Resolves true when
@@ -37,7 +38,7 @@ Future<bool> confirmDeletePlan(BuildContext context, Plan plan) async {
   return ok ?? false;
 }
 
-enum PlanMenuAction { edit, copy, delete }
+enum PlanMenuAction { edit, finish, copy, delete }
 
 /// The plan menu (Plans › Plan menu) under the "⋮" button, anchored to
 /// [anchor].
@@ -79,6 +80,7 @@ Future<PlanMenuAction?> showPlanMenu(
     popUpAnimationStyle: AppMotion.menu,
     items: [
       item(PlanMenuAction.edit, 'Edit plan'),
+      item(PlanMenuAction.finish, finishLabel(plan)),
       item(PlanMenuAction.copy, 'Copy to a new year'),
       PopupMenuDivider(height: 9, color: colors.navBorder),
       item(

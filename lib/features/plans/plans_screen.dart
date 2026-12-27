@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,12 +19,13 @@ import '../sync/sync_banner.dart';
 import 'plan_builders.dart';
 import 'plan_dates.dart';
 import 'plan_form_screen.dart';
+import 'plan_list_actions.dart';
 import 'plan_progress.dart';
 import 'plan_screen.dart';
 
 /// The plans overview (Plans › Plans overview): active plans as cards with
 /// their progress and what is next, then the ones not started and the finished
-/// ones as rows.
+/// ones as rows. A long press on a plan opens its actions.
 class PlansScreen extends ConsumerWidget {
   const PlansScreen({super.key, this.onOpenSettings});
 
@@ -43,6 +46,9 @@ class PlansScreen extends ConsumerWidget {
 
     void open(Plan plan) =>
         openPlanScreen(context, plan.id, tab: ShellTab.plans);
+    void actions(Plan plan) => unawaited(
+      showPlanActions(context, ref, plan, onOpen: () => open(plan)),
+    );
 
     return Scaffold(
       body: SafeArea(
@@ -80,17 +86,25 @@ class PlansScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (active.isNotEmpty) ...[
+                      ...[
                         const SectionHeading(
                           'Active',
                           padding: EdgeInsets.fromLTRB(0, 18, 0, 6),
                         ),
+                        if (active.isEmpty)
+                          Text(
+                            'No active plan.',
+                            style: theme.textTheme.bodyMedium!.copyWith(
+                              color: colors.muted,
+                            ),
+                          ),
                         for (final (i, plan) in active.indexed) ...[
                           if (i > 0) const SizedBox(height: 10),
                           _ActiveCard(
                             plan: plan,
                             library: library,
                             onTap: () => open(plan),
+                            onLongPress: () => actions(plan),
                           ),
                         ],
                       ],
@@ -100,7 +114,11 @@ class PlansScreen extends ConsumerWidget {
                           padding: EdgeInsets.fromLTRB(0, 18, 0, 6),
                         ),
                         for (final plan in notStarted)
-                          _PlanRow(plan: plan, onTap: () => open(plan)),
+                          _PlanRow(
+                            plan: plan,
+                            onTap: () => open(plan),
+                            onLongPress: () => actions(plan),
+                          ),
                       ],
                       if (finished.isNotEmpty) ...[
                         const SectionHeading(
@@ -108,7 +126,11 @@ class PlansScreen extends ConsumerWidget {
                           padding: EdgeInsets.fromLTRB(0, 18, 0, 6),
                         ),
                         for (final plan in finished)
-                          _PlanRow(plan: plan, onTap: () => open(plan)),
+                          _PlanRow(
+                            plan: plan,
+                            onTap: () => open(plan),
+                            onLongPress: () => actions(plan),
+                          ),
                       ],
                     ],
                   ),
@@ -136,11 +158,15 @@ class _ActiveCard extends StatelessWidget {
     required this.plan,
     required this.library,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final Plan plan;
   final Library library;
   final VoidCallback onTap;
+
+  /// A long press: [showPlanActions].
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +196,7 @@ class _ActiveCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           child: InkWell(
             onTap: onTap,
+            onLongPress: onLongPress,
             borderRadius: BorderRadius.circular(20),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -245,10 +272,17 @@ class _ActiveCard extends StatelessWidget {
 }
 
 class _PlanRow extends StatelessWidget {
-  const _PlanRow({required this.plan, required this.onTap});
+  const _PlanRow({
+    required this.plan,
+    required this.onTap,
+    required this.onLongPress,
+  });
 
   final Plan plan;
   final VoidCallback onTap;
+
+  /// A long press: [showPlanActions].
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -256,6 +290,7 @@ class _PlanRow extends StatelessWidget {
     final colors = LibraryColors.of(context);
     return RowInkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         constraints: const BoxConstraints(minHeight: 60),
         decoration: BoxDecoration(
@@ -271,7 +306,11 @@ class _PlanRow extends StatelessWidget {
                   Text(planTitle(plan), style: theme.textTheme.titleMedium),
                   const SizedBox(height: 2),
                   Text(
-                    planSubtitle(plan),
+                    // "Finished Nov 1 · Linked to #halloween".
+                    [
+                      if (plan.finished != null) planStateLabel(plan),
+                      planSubtitle(plan),
+                    ].join(' · '),
                     style: theme.textTheme.bodySmall!.copyWith(fontSize: 13),
                   ),
                 ],

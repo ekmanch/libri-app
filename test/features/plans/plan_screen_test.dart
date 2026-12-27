@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/models/entry_status.dart';
+import 'package:library_app/data/models/plan.dart';
 import 'package:library_app/data/models/plan_item.dart';
 import 'package:library_app/data/models/released.dart';
 import 'package:library_app/data/models/season.dart';
@@ -313,35 +314,56 @@ void main() {
     return (container, fixture.entryById(one.items.single.entry)!.title);
   }
 
-  testWidgets(
-    'ticking the last entry after the end date finishes the plan, with Undo',
-    (tester) async {
-      seasonClock = () => DateTime(2026, 10, 29);
-      addTearDown(() => seasonClock = DateTime.now);
-      final (container, title) = await openMovieNight(tester);
-      await tester.tap(check(title));
-      await tester.pumpAndSettle();
-      final ticked = repo(container).current!.planById('one')!;
-      expect(ticked.started, isTrue);
-      expect(planState(ticked), PlanState.finished);
-      expect(find.text('Movie night finished'), findsOneWidget);
-      await tester.tap(find.text('Undo'));
-      await tester.pumpAndSettle();
-      final undone = repo(container).current!.planById('one')!;
-      expect(undone.items.single.done, isFalse);
-      // Unticking leaves it active, not back to not started.
-      expect(planState(undone), PlanState.active);
-    },
-  );
+  testWidgets('with everything done a card offers to finish the plan, and a '
+      'finished one to reopen it', (tester) async {
+    seasonClock = () => DateTime(2026, 10, 29);
+    addTearDown(() => seasonClock = DateTime.now);
+    final (container, title) = await openMovieNight(tester);
+    expect(find.byType(FinishPlanCard), findsNothing);
+    await tester.tap(check(title));
+    await tester.pumpAndSettle();
+    // The last tick, after the end date, finishes nothing by itself.
+    Plan plan() => repo(container).current!.planById('one')!;
+    expect(plan().finished, isNull);
+    expect(planState(plan()), PlanState.active);
+    expect(find.text('Undo'), findsNothing);
+    expect(find.text('All 1 done'), findsOneWidget);
+    expect(find.text("Finish it when you're ready."), findsOneWidget);
+
+    await tester.tap(find.text('Finish plan'));
+    await tester.pumpAndSettle();
+    expect(plan().finished, DateTime(2026, 10, 29));
+    expect(find.text('Movie night finished'), findsOneWidget);
+    expect(find.text('Finished Oct 29'), findsOneWidget);
+    expect(find.text('1 of 1 done'), findsNWidgets(2));
+
+    // Undo, and once more, then Reopen plan with no toast of its own.
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(plan().finished, isNull);
+    await tester.tap(find.text('Finish plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reopen plan'));
+    await tester.pumpAndSettle();
+    expect(plan().finished, isNull);
+    expect(planState(plan()), PlanState.active);
+    expect(find.text('Movie night finished'), findsNothing);
+    expect(find.text('Undo'), findsNothing);
+  });
 
   testWidgets('the finished message leaves on its own, or on a swipe', (
     tester,
   ) async {
-    seasonClock = () => DateTime(2026, 10, 29);
-    addTearDown(() => seasonClock = DateTime.now);
-    final (container, title) = await openMovieNight(tester);
-    await tester.tap(check(title));
-    await tester.pumpAndSettle();
+    final (container, _) = await openMovieNight(tester);
+    Future<void> pick(String action) async {
+      await tester.tap(find.byTooltip('Plan options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action).last);
+      await tester.pumpAndSettle();
+    }
+
+    // From the menu, with its one entry still to do.
+    await pick('Finish plan');
     expect(find.text('Movie night finished'), findsOneWidget);
     await tester.pump(const Duration(seconds: 7));
     await tester.pumpAndSettle();
@@ -352,43 +374,12 @@ void main() {
       PlanState.finished,
     );
 
-    // Untick and tick again for a second message, and swipe it away.
-    await tester.tap(check(title));
-    await tester.pumpAndSettle();
-    await tester.tap(check(title));
-    await tester.pumpAndSettle();
-    expect(find.text('Movie night finished'), findsOneWidget);
+    await pick('Reopen plan');
+    await pick('Finish plan');
     await tester.drag(find.text('Movie night finished'), const Offset(400, 0));
     await tester.pumpAndSettle();
     expect(find.text('Movie night finished'), findsNothing);
   });
-
-  testWidgets(
-    'ticking the last entry before the end date keeps the plan active',
-    (tester) async {
-      seasonClock = () => DateTime(2026, 10, 15);
-      addTearDown(() => seasonClock = DateTime.now);
-      final (container, title) = await openMovieNight(tester);
-      await tester.tap(check(title));
-      await tester.pumpAndSettle();
-      final ticked = repo(container).current!.planById('one')!;
-      expect(ticked.items.single.done, isTrue);
-      expect(ticked.started, isTrue);
-      // Still Active on the end date itself, with no message; it finishes on
-      // its own the day after.
-      expect(planState(ticked), PlanState.active);
-      expect(find.text('Movie night finished'), findsNothing);
-      expect(find.text('Undo'), findsNothing);
-      expect(
-        planState(ticked, today: DateTime(2026, 10, 17)),
-        PlanState.active,
-      );
-      expect(
-        planState(ticked, today: DateTime(2026, 10, 18)),
-        PlanState.finished,
-      );
-    },
-  );
 
   group('timeline', () {
     testWidgets('a long press on a card opens its actions', (tester) async {
@@ -1034,7 +1025,8 @@ void main() {
       expect(find.text('New year…'), findsOneWidget);
       await tester.tap(find.text('2025'));
       await tester.pumpAndSettle();
-      expect(find.text('3 of 3 done'), findsOneWidget);
+      // In the header, and on the card of the finished plan.
+      expect(find.text('3 of 3 done'), findsNWidgets(2));
       expect(find.text('Hill House'), findsNothing);
       expect(find.text('The Haunting of Hill House'), findsOneWidget);
     });

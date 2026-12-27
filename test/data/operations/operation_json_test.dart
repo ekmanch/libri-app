@@ -44,6 +44,8 @@ void main() {
       after: dirt.id,
     ),
     SetPlanStarted(halloweenPlan.id, true),
+    SetPlanFinished(halloweenPlan.id, DateTime(2026, 11, 1)),
+    SetPlanFinished(halloweenPlan.id, null),
     const AddTag('grunge', [TagCategory.musicGenre]),
     const SetTagCategories('grunge', [
       TagCategory.genre,

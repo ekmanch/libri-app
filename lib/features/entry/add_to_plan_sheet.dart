@@ -142,11 +142,7 @@ class _PlanRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
-    final state = switch (planState(plan)) {
-      PlanState.active => 'Active',
-      PlanState.notStarted => 'Not started',
-      PlanState.finished => 'Finished',
-    };
+    final state = planStateLabel(plan);
     return Semantics(
       button: true,
       checked: on,

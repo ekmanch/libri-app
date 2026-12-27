@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/data/library_providers.dart';
 import 'package:library_app/data/library_codec.dart';
+import 'package:library_app/data/models/plan.dart';
 import 'package:library_app/data/models/plan_item.dart';
 import 'package:library_app/data/models/season.dart';
 import 'package:library_app/data/repository/fixture_library_repository.dart';
@@ -213,7 +214,7 @@ void main() {
     await tester.tap(find.byType(Switch).first);
     await tester.pump();
     expect(
-      find.textContaining('Stays active after its end date'),
+      find.textContaining('Stays active until you finish it'),
       findsOneWidget,
     );
     await tester.tap(find.text('Save'));
@@ -222,6 +223,29 @@ void main() {
       repo(container).current!.planById('christmas-2026')!.started,
       isTrue,
     );
+  });
+
+  testWidgets('edit plan: Finish plan acts at once, and a save keeps it', (
+    tester,
+  ) async {
+    final plan = loadFixture().planById('christmas-2026')!;
+    final container = await pumpApp(tester, PlanFormScreen.edit(plan));
+    Plan now() => repo(container).current!.planById('christmas-2026')!;
+    await tester.tap(find.text('Finish plan'));
+    await tester.pumpAndSettle();
+    expect(now().finished, isNotNull);
+    expect(find.text('Christmas 2026 finished'), findsOneWidget);
+    // The form stays, with nothing to start on a finished plan.
+    expect(find.byType(PlanFormScreen), findsOneWidget);
+    expect(find.text('Started'), findsNothing);
+    expect(find.text('Reopen plan'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Yule');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(now().name, 'Yule');
+    expect(now().finished, isNotNull);
+    expect(now().started, isFalse);
   });
 
   testWidgets('new plan: a new plan has no Started switch', (tester) async {
@@ -236,9 +260,8 @@ void main() {
     });
 
     const help =
-        'When the plan runs. It starts by itself on the first day and counts '
-        'as finished after the last one once everything is done. Leave empty '
-        "to use the titles' dates.";
+        'When the plan runs. It starts by itself on the first day and stays '
+        "active until you finish it. Leave empty to use the titles' dates.";
 
     testWidgets('edit plan: a period picked in the sheet is saved, right '
         'after started', (tester) async {

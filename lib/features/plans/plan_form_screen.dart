@@ -25,6 +25,7 @@ import '../../widgets/switch_row.dart';
 import 'plan_builders.dart';
 import 'plan_dates.dart';
 import 'plan_dialogs.dart';
+import 'plan_finish.dart';
 import 'plan_progress.dart';
 import 'plan_season.dart';
 import '../../widgets/tag_group.dart';
@@ -61,7 +62,8 @@ enum _Start { empty, copy }
 /// Plans › New plan and Edit plan: name, optional year, optional dates, linked
 /// tags,
 /// the seasonal theme switch when the tags imply a season, "Start with"
-/// for a new plan, the timeline switch, and Delete plan when editing.
+/// for a new plan, the timeline switch, and Finish plan (or Reopen plan,
+/// both at once and with the form left open) and Delete plan when editing.
 class PlanFormScreen extends ConsumerStatefulWidget {
   const PlanFormScreen.edit(Plan this.plan, {super.key}) : copyFrom = null;
 
@@ -191,15 +193,18 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
     final year = _yearValue;
     final existing = widget.plan;
     if (existing != null) {
+      // As the library has it now: Finish plan here, or a change synced
+      // meanwhile, stays.
+      final now = library.planById(existing.id) ?? existing;
       await repository.apply(
         UpdatePlan(
-          existing.copyWith(
+          now.copyWith(
             name: name,
             year: year,
             tags: _tags,
             timeline: _timeline,
             seasonalTheme: _seasonal,
-            started: _started,
+            started: now.finished == null ? _started : now.started,
             when: _when,
           ),
         ),
@@ -243,6 +248,12 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
       _seasonal = settings.seasonalThemeDefault;
     }
     final editing = widget.isEditing;
+    // The plan as the library has it, which Finish plan changes under the
+    // form.
+    final current = widget.plan == null
+        ? null
+        : library?.planById(widget.plan!.id) ?? widget.plan;
+    final finished = current?.finished != null;
     final season = seasonForTags(_tags);
     final helpStyle = theme.textTheme.bodySmall!.copyWith(
       fontSize: 13.5,
@@ -350,12 +361,11 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
                   const SizedBox(height: 6),
                   Text(
                     'When the plan runs. It starts by itself on the first day '
-                    'and counts as finished after the last one once '
-                    "everything is done. Leave empty to use the titles' "
-                    'dates.',
+                    'and stays active until you finish it. Leave empty to '
+                    "use the titles' dates.",
                     style: helpStyle,
                   ),
-                  if (editing) ...[
+                  if (editing && !finished) ...[
                     const SizedBox(height: 18),
                     // Plan states, from the Plans › Edit plan note: on is
                     // Active, off is Not started; the first date turns it on by
@@ -365,8 +375,8 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
                       value: _started,
                       onChanged: (on) => setState(() => _started = on),
                       help: _started
-                          ? 'Active. Stays active after its end date until '
-                                'every entry is done or removed.'
+                          ? 'Active. Stays active until you finish it, also '
+                                'after its end date.'
                           : 'Not started. Turns on by itself when the '
                                 "plan's first date comes.",
                     ),
@@ -481,13 +491,31 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
                 ],
               ),
             ),
-            if (editing)
+            if (current != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                child: AppButton(
-                  label: 'Delete plan',
-                  kind: AppButtonKind.destructive,
-                  onPressed: _delete,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: AppButton(
+                        label: finishLabel(current),
+                        kind: AppButtonKind.neutral,
+                        onPressed: () => toggleFinished(
+                          ScaffoldMessenger.of(context),
+                          ref.read(libraryRepositoryProvider),
+                          current,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AppButton(
+                        label: 'Delete plan',
+                        kind: AppButtonKind.destructive,
+                        onPressed: _delete,
+                      ),
+                    ),
+                  ],
                 ),
               ),
           ],
@@ -673,11 +701,7 @@ class _CopyFromSheet extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              switch (planState(plan)) {
-                                PlanState.active => 'Active',
-                                PlanState.notStarted => 'Not started',
-                                PlanState.finished => 'Finished',
-                              },
+                              planStateLabel(plan),
                               style: theme.textTheme.bodySmall!.copyWith(
                                 fontSize: 13,
                               ),

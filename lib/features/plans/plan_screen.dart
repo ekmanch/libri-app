@@ -11,10 +11,12 @@ import '../../data/models/plan_item.dart';
 import '../../data/models/season.dart';
 import '../../data/operations/operations.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_buttons.dart';
 import '../../widgets/app_icons.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/entry_row.dart';
 import '../../widgets/labels.dart';
+import '../../widgets/lifted_card.dart';
 import '../../widgets/row_ink_well.dart';
 import '../../widgets/section_heading.dart';
 import '../../widgets/fitted_title.dart';
@@ -36,6 +38,7 @@ import 'plan_dates.dart';
 import 'plan_dialogs.dart';
 import 'plan_done.dart';
 import 'plan_entry_sheet.dart';
+import 'plan_finish.dart';
 import 'plan_form_screen.dart';
 import 'plan_item_actions.dart';
 import 'plan_progress.dart';
@@ -141,13 +144,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   }
 
   Future<void> _toggleDone(Plan plan, PlanItem item, Entry entry) =>
-      togglePlanItemDoneWithUndo(
-        context,
-        ref,
-        plan: plan,
-        item: item,
-        entry: entry,
-      );
+      togglePlanItemDone(ref, plan: plan, item: item, entry: entry);
 
   /// The ✓ or + at the end of a row in "All Christmas": out of the plan at
   /// once with an Undo toast, or in.
@@ -263,6 +260,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         if (outcome == PlanFormOutcome.deleted && mounted) {
           Navigator.pop(context);
         }
+      case PlanMenuAction.finish:
+        await _toggleFinished(plan);
       case PlanMenuAction.copy:
         await _copyToNewYear(plan);
       case PlanMenuAction.delete:
@@ -272,6 +271,14 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         if (mounted) Navigator.pop(context);
     }
   }
+
+  /// Finish plan or Reopen plan, from the menu and from the card over the
+  /// checklist: at once, a finish with an Undo toast.
+  Future<void> _toggleFinished(Plan plan) => toggleFinished(
+    ScaffoldMessenger.of(context),
+    ref.read(libraryRepositoryProvider),
+    plan,
+  );
 
   Future<void> _copyToNewYear(Plan plan) async {
     final id = await openNewPlanForm(context, copyFrom: plan);
@@ -342,6 +349,13 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       setState(() => _planId = picked);
     }
   }
+
+  /// The card over the checklist and the timeline: "All 7 done" with Finish
+  /// plan once everything is done, "Finished Nov 1" with Reopen plan on a
+  /// finished plan; none otherwise.
+  Widget? _finishCard(Plan plan) => plan.finished != null || isAllDone(plan)
+      ? FinishPlanCard(plan: plan, onPressed: () => _toggleFinished(plan))
+      : null;
 
   @override
   Widget build(BuildContext context) {
@@ -432,12 +446,14 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                     PlanTab.thisPlan when plan.timeline => _Timeline(
                       plan: plan,
                       library: library,
+                      card: _finishCard(plan),
                       onToggle: (item, entry) => _toggleDone(plan, item, entry),
                       onActions: (entry) => _openActions(plan.id, entry.id),
                     ),
                     PlanTab.thisPlan => _Checklist(
                       plan: plan,
                       library: library,
+                      card: _finishCard(plan),
                       onToggle: (item, entry) => _toggleDone(plan, item, entry),
                       onActions: (entry) => _openActions(plan.id, entry.id),
                     ),
@@ -768,16 +784,113 @@ List<(PlanItem, Entry)> _resolved(Plan plan, Library library) => [
     if (library.entryById(item.entry) case final entry?) (item, entry),
 ];
 
+/// A plan with everything done, or a finished one, over its checklist and
+/// its timeline (Plans › Plan (Christmas, all done); Plan (Halloween,
+/// finished)): the state on two lines and the button that finishes the plan
+/// or reopens it.
+class FinishPlanCard extends StatelessWidget {
+  const FinishPlanCard({
+    super.key,
+    required this.plan,
+    required this.onPressed,
+  });
+
+  final Plan plan;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final finished = plan.finished != null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 8),
+      child: LiftedCard(
+        radius: 18,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      finished
+                          ? planStateLabel(plan)
+                          : 'All ${plan.items.length} done',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      finished
+                          ? progressLabel(plan)
+                          : "Finish it when you're ready.",
+                      style: theme.textTheme.bodySmall!.copyWith(
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              AppButton(
+                label: finishLabel(plan),
+                compact: true,
+                kind: finished ? AppButtonKind.outline : AppButtonKind.primary,
+                onPressed: onPressed,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Nothing in the plan, under the [card] of a finished one.
+class _EmptyPlan extends StatelessWidget {
+  const _EmptyPlan({required this.plan, required this.card});
+
+  final Plan plan;
+  final Widget? card;
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = EmptyState(
+      icon: AppIcons.plans,
+      title: 'Nothing in this plan yet',
+      body: plan.tags.isEmpty
+          ? 'Add entries from their details in the library.'
+          : 'Pick from All ${plan.name} with the + button.',
+    );
+    if (card == null) return empty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: card,
+        ),
+        Expanded(child: empty),
+      ],
+    );
+  }
+}
+
 class _Checklist extends StatelessWidget {
   const _Checklist({
     required this.plan,
     required this.library,
+    required this.card,
     required this.onToggle,
     required this.onActions,
   });
 
   final Plan plan;
   final Library library;
+
+  /// [FinishPlanCard] over the rows, or null.
+  final Widget? card;
   final void Function(PlanItem item, Entry entry) onToggle;
 
   /// A long press on a row: [showPlanEntryActions].
@@ -787,15 +900,7 @@ class _Checklist extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final rows = _resolved(plan, library);
-    if (rows.isEmpty) {
-      return EmptyState(
-        icon: AppIcons.plans,
-        title: 'Nothing in this plan yet',
-        body: plan.tags.isEmpty
-            ? 'Add entries from their details in the library.'
-            : 'Pick from All ${plan.name} with the + button.',
-      );
-    }
+    if (rows.isEmpty) return _EmptyPlan(plan: plan, card: card);
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         20,
@@ -804,6 +909,7 @@ class _Checklist extends StatelessWidget {
         AppShell.contentBottomPadding,
       ),
       children: [
+        ?card,
         for (final type in MediaType.values)
           if (rows.any((r) => r.$2.type == type)) ...[
             SectionHeading(
@@ -908,12 +1014,16 @@ class _Timeline extends StatelessWidget {
   const _Timeline({
     required this.plan,
     required this.library,
+    required this.card,
     required this.onToggle,
     required this.onActions,
   });
 
   final Plan plan;
   final Library library;
+
+  /// [FinishPlanCard] over the rows, or null.
+  final Widget? card;
   final void Function(PlanItem item, Entry entry) onToggle;
 
   /// A long press on a row: [showPlanEntryActions].
@@ -930,15 +1040,7 @@ class _Timeline extends StatelessWidget {
       typeRank: (item) =>
           library.entryById(item.entry)?.type.index ?? MediaType.values.length,
     );
-    if (plan.items.isEmpty) {
-      return EmptyState(
-        icon: AppIcons.plans,
-        title: 'Nothing in this plan yet',
-        body: plan.tags.isEmpty
-            ? 'Add entries from their details in the library.'
-            : 'Pick from All ${plan.name} with the + button.',
-      );
-    }
+    if (plan.items.isEmpty) return _EmptyPlan(plan: plan, card: card);
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         20,
@@ -947,6 +1049,7 @@ class _Timeline extends StatelessWidget {
         AppShell.contentBottomPadding,
       ),
       children: [
+        ?card,
         for (final group in groups)
           IntrinsicHeight(
             child: Row(

@@ -61,3 +61,31 @@ SetPlanStarted _$SetPlanStartedFromJson(Map<String, dynamic> json) =>
 
 Map<String, dynamic> _$SetPlanStartedToJson(SetPlanStarted instance) =>
     <String, dynamic>{'planId': instance.planId, 'started': instance.started};
+
+SetPlanFinished _$SetPlanFinishedFromJson(Map<String, dynamic> json) =>
+    SetPlanFinished(
+      json['planId'] as String,
+      _$JsonConverterFromJson<String, DateTime>(
+        json['finished'],
+        const DateOnlyConverter().fromJson,
+      ),
+    );
+
+Map<String, dynamic> _$SetPlanFinishedToJson(SetPlanFinished instance) =>
+    <String, dynamic>{
+      'planId': instance.planId,
+      'finished': _$JsonConverterToJson<String, DateTime>(
+        instance.finished,
+        const DateOnlyConverter().toJson,
+      ),
+    };
+
+Value? _$JsonConverterFromJson<Json, Value>(
+  Object? json,
+  Value? Function(Json json) fromJson,
+) => json == null ? null : fromJson(json as Json);
+
+Json? _$JsonConverterToJson<Json, Value>(
+  Value? value,
+  Json? Function(Value value) toJson,
+) => value == null ? null : toJson(value);

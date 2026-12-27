@@ -75,13 +75,8 @@ class PlanEntrySheet extends ConsumerWidget {
         ref.watch(displayPreferencesProvider).viewForEntry(entry) !=
         EntryView.text;
 
-    Future<void> toggleDone() => togglePlanItemDoneWithUndo(
-      context,
-      ref,
-      plan: plan,
-      item: item,
-      entry: entry,
-    );
+    Future<void> toggleDone() =>
+        togglePlanItemDone(ref, plan: plan, item: item, entry: entry);
 
     Future<void> remove() async {
       final messenger = ScaffoldMessenger.of(context);

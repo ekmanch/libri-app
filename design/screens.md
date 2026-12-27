@@ -148,6 +148,7 @@ covers for all six, then in the other two views.
 - [x] One plan, "All Christmas" tab: `plan-all-tab`, a row's actions open `row-actions`
 - [x] A finished plan, Halloween artwork: `plan-done`, `plan-done-all-tab`
 - [x] Plan menu: `plan-menu`
+- [ ] A plan's actions, by long-press in the plans list; the card on a plan with everything done, and on a finished one; Edit plan of a finished plan. *Built 2026-12-27; captured by the walk "plan finish" (`plan-list-actions`, `plan-all-done`, `plan-finished`, `plan-finished-menu`, `plan-finished-edit`, `plans-finished`), not yet on the phone.*
 - [x] Year menu: `plan-year-menu`
 - [x] Plan entry sheet: `plan-entry-sheet`
 - [x] Plan note sheet: `plan-note-sheet`

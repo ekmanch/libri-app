@@ -19,6 +19,10 @@ _Plan _$PlanFromJson(Map<String, dynamic> json) => _Plan(
   when: json['when'] == null
       ? null
       : PlanWhen.fromJson(json['when'] as Map<String, dynamic>),
+  finished: _$JsonConverterFromJson<String, DateTime>(
+    json['finished'],
+    const DateOnlyConverter().fromJson,
+  ),
   items:
       (json['items'] as List<dynamic>?)
           ?.map((e) => PlanItem.fromJson(e as Map<String, dynamic>))
@@ -35,5 +39,19 @@ Map<String, dynamic> _$PlanToJson(_Plan instance) => <String, dynamic>{
   'seasonal_theme': instance.seasonalTheme,
   'started': instance.started,
   'when': ?instance.when?.toJson(),
+  'finished': ?_$JsonConverterToJson<String, DateTime>(
+    instance.finished,
+    const DateOnlyConverter().toJson,
+  ),
   'items': instance.items.map((e) => e.toJson()).toList(),
 };
+
+Value? _$JsonConverterFromJson<Json, Value>(
+  Object? json,
+  Value? Function(Json json) fromJson,
+) => json == null ? null : fromJson(json as Json);
+
+Json? _$JsonConverterToJson<Json, Value>(
+  Value? value,
+  Json? Function(Value value) toJson,
+) => value == null ? null : toJson(value);
