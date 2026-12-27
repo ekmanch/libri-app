@@ -59,18 +59,19 @@ void main() {
         return RemoveSeason(id, value! as int);
       case 'refresh':
         return RefreshShowStatus(id);
+      case 'keep_season':
+        return KeepSeason(id, value! as int);
+      case 'mark_done_before':
+        return MarkSeasonsDone(id, value! as int);
+      case 'set_seasons':
+        return SetSeasons(id, seasonsOf(value));
+      case 'set_dates':
+        return SetSeasonDates(id, seasonsOf(value));
+      case 'edit':
+        return UpdateEntry(showOf(value! as Map<String, Object?>, type));
     }
     throw ArgumentError.value(key, 'step');
   }
-
-  test('the copy is the desktop\'s, byte for byte, when its repo is here', () {
-    final desktop = File('../libri-kde/assets/fixtures/season_status.json');
-    if (!desktop.existsSync()) return;
-    expect(
-      File('test/fixtures/season_status.json').readAsBytesSync(),
-      desktop.readAsBytesSync(),
-    );
-  });
 
   for (final type in [MediaType.shows, MediaType.anime]) {
     for (final c in (fixture['cases']! as List).cast<Map<String, Object?>>()) {

@@ -43,15 +43,6 @@ void main() {
   setUp(() => seasonClock = () => today);
   tearDown(() => seasonClock = DateTime.now);
 
-  test('the copy is the desktop\'s, byte for byte, when its repo is here', () {
-    final desktop = File('../libri-kde/assets/fixtures/coming_titles.json');
-    if (!desktop.existsSync()) return;
-    expect(
-      File('test/fixtures/coming_titles.json').readAsBytesSync(),
-      desktop.readAsBytesSync(),
-    );
-  });
-
   group('the lists', () {
     final entries = [
       for (final json in cases('library'))

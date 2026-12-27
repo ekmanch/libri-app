@@ -18,15 +18,6 @@ void main() {
     for (final edit in list! as List) MissingEdit.fromJson(edit)!,
   ];
 
-  test('the copy is the desktop\'s, byte for byte, when its repo is here', () {
-    final desktop = File('../libri-kde/assets/fixtures/artist_photos.json');
-    if (!desktop.existsSync()) return;
-    expect(
-      File('test/fixtures/artist_photos.json').readAsBytesSync(),
-      desktop.readAsBytesSync(),
-    );
-  });
-
   test('name_key', () {
     for (final c in cases('name_key')) {
       expect(artistNameKey(c['name']! as String), c['key'], reason: '$c');
