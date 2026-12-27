@@ -138,18 +138,33 @@ class UpcomingChecks {
   ) async {
     final library = _ref.read(libraryProvider).value;
     final scheduler = _ref.read(upcomingSchedulerProvider);
-    if (library == null || settings.notInterested.isEmpty) return;
+    if (library == null ||
+        (settings.notInterested.isEmpty && settings.hiddenReleased.isEmpty)) {
+      return;
+    }
+    final now = await repository.loadSettings();
+    final comingParts = await _ref.read(comingPartsProvider.future);
+    final movieDates = await _ref.read(movieDatesProvider.future);
     final stale = staleNotInterested(
-      await repository.loadSettings(),
+      now,
       library,
       parts: await scheduler.series?.upcoming.read() ?? const [],
       releases: await scheduler.creators?.releases.read() ?? const [],
-      comingParts: await _ref.read(comingPartsProvider.future),
-      movieDates: await _ref.read(movieDatesProvider.future),
+      comingParts: comingParts,
+      movieDates: movieDates,
       today: seasonClock(),
     );
-    if (stale.isNotEmpty) {
-      await repository.applySettings(ForgetNotInterested(stale));
+    final released = staleHiddenReleased(
+      now,
+      library,
+      comingParts: comingParts,
+      movieDates: movieDates,
+      today: seasonClock(),
+    );
+    if (stale.isNotEmpty || released.isNotEmpty) {
+      await repository.applySettings(
+        ForgetNotInterested(stale, released: released),
+      );
     }
   }
 

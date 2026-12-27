@@ -66,6 +66,7 @@ Map<String, Object?> encodeOperation(Object operation) {
     SetFollow() => ('settings.setFollow', operation.toJson()),
     SetFollows() => ('settings.setFollows', operation.toJson()),
     SetNotInterested() => ('settings.setNotInterested', operation.toJson()),
+    SetHiddenReleased() => ('settings.setHiddenReleased', operation.toJson()),
     ForgetNotInterested() => (
       'settings.forgetNotInterested',
       operation.toJson(),
@@ -150,6 +151,7 @@ Object decodeOperation(Map<String, Object?> json) {
     'settings.setFollow' => SetFollow.fromJson(json),
     'settings.setFollows' => SetFollows.fromJson(json),
     'settings.setNotInterested' => SetNotInterested.fromJson(json),
+    'settings.setHiddenReleased' => SetHiddenReleased.fromJson(json),
     'settings.forgetNotInterested' => ForgetNotInterested.fromJson(json),
     'settings.openLibri' => OpenLibri.fromJson(json),
     'settings.addJustReleased' => AddJustReleased.fromJson(json),

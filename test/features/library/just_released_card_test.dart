@@ -83,6 +83,13 @@ void main() {
   );
   final settings = AppSettings(
     lastOpened: today,
+    // Off Coming soon, so each title is on Home in the card alone.
+    hiddenReleased: const {
+      'books/berserk-43',
+      'movies/cliff-booth',
+      'games/rayman',
+      'anime/frieren#2',
+    },
     justReleased: [
       JustReleasedItem(id: 'books/berserk-43', shown: today),
       JustReleasedItem(id: 'movies/cliff-booth', shown: today),
@@ -301,6 +308,7 @@ void main() {
       loadJson: () async => encodeLibrary(many),
       settings: AppSettings(
         lastOpened: today,
+        hiddenReleased: {for (final e in many.entries) e.id},
         justReleased: [
           for (final e in many.entries)
             JustReleasedItem(id: e.id, shown: today),

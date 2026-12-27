@@ -14,6 +14,7 @@ import '../../data/models/season.dart';
 import '../../data/operations/entry_operations.dart';
 import '../../data/operations/season_operations.dart';
 import '../../data/operations/settings_operations.dart';
+import '../../data/upcoming/follows.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_buttons.dart';
 import '../../widgets/cached_image.dart';
@@ -27,14 +28,18 @@ import '../../widgets/underline_tabs.dart';
 import '../entry/entry_details_sheet.dart';
 import '../entry/entry_form_screen.dart';
 import '../entry/new_entry_screen.dart';
+import '../entry/public_rating_line.dart';
 import '../entry/series.dart';
 import '../settings/display_preferences.dart';
+import '../plans/undo_toast.dart';
 import '../settings/entry_view.dart';
+import '../settings/follow_list_screen.dart';
 import '../shell/app_shell.dart';
 import 'coming_soon_tab.dart';
 import 'home_sections.dart';
 import 'library_filter_provider.dart';
 import 'open_day.dart';
+import 'released_actions.dart';
 import 'upcoming.dart';
 import 'view_menu.dart';
 import '../../widgets/type_kicker.dart';
@@ -54,7 +59,9 @@ Future<void> openComingSoon(BuildContext context) => Navigator.of(context)
 /// library and every other entry with a release ahead, each row saying
 /// "Add" under its date; tapping one opens [UpcomingAddSheet]. What came
 /// out within the last month is still there, first, under "Out now", with
-/// "Out Nov 24" in the success color. All lists
+/// "Out Nov 24" in the success color, and so is what the Library tab has
+/// wanted for thirty days after its release, where a long press opens its
+/// actions with Hide from Coming soon. All lists
 /// both, each row saying "Want" or "Add". Rows are grouped by month, then
 /// year-only dates under their year, then "Date not set"; a wanted row
 /// opens the entry's details. A swipe moves between the tabs as a tap does,
@@ -178,6 +185,12 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
             prefs: prefs,
             settings: settings,
             movieDates: ref.watch(movieDatesProvider).value ?? const {},
+            inactive: {
+              for (final MapEntry(:key, :value)
+                  in (ref.watch(creatorStatusesProvider).value ?? const {})
+                      .entries)
+                if (value.inactive != null) key,
+            },
             today: today,
           );
     final items = {
@@ -239,6 +252,9 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
                         view: view,
                         today: today,
                         onOpen: _open,
+                        onActions: (item) => unawaited(
+                          showReleasedActions(context, ref, item, today: today),
+                        ),
                       ),
                   ],
                 ),
@@ -260,12 +276,14 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
     final releaseDates =
         (ref.read(appSettingsProvider).value ?? AppSettings.defaults)
             .releaseDates;
+    Follow? unfollowed;
     final result = await showAppSheet<UpcomingAddResult>(
       context,
       builder: (_) => UpcomingAddSheet(
         item,
         today: seasonClock(),
         releaseDates: releaseDates,
+        onUnfollow: (follow) => unfollowed = follow,
       ),
     );
     if (!mounted || result == null) return;
@@ -274,7 +292,28 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
         await _add(item);
       case UpcomingAddResult.notInterested:
         _hide(item);
+      case UpcomingAddResult.unfollow:
+        _unfollow(unfollowed!);
     }
+  }
+
+  /// Unfollow in the add sheet, with an Undo toast: Undo follows them again,
+  /// and what was found for them is listed as before.
+  void _unfollow(Follow follow) {
+    final repository = ref.read(libraryRepositoryProvider);
+    SetFollow set({required bool on}) => SetFollow(
+      follow.kind,
+      follow.id,
+      name: follow.name,
+      on: on,
+      defaultOn: follow.defaultOn,
+    );
+    unawaited(repository.applySettings(set(on: false)));
+    showUndoToast(
+      ScaffoldMessenger.of(context),
+      message: 'Unfollowed ${follow.name}',
+      onUndo: () => repository.applySettings(set(on: true)),
+    );
   }
 
   /// Add to library: a part or a found release opens the entry form
@@ -355,25 +394,32 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
 
   /// Not interested: the row's key goes into the settings (`settings.json`,
   /// so a desktop agrees). A part is also hidden the way Choose what to
-  /// show hides it, so the series page agrees.
+  /// show hides it, so the series page agrees. The toast's Undo takes both
+  /// back.
   void _hide(UpcomingItem item) {
-    if (item.part case final part?) {
-      final prefs = ref.read(displayPreferencesProvider.notifier);
-      final key = seriesKey(part.type, part.seriesName);
-      final current = ref.read(displayPreferencesProvider);
-      prefs.setSeriesParts(
-        key,
-        hidden: {...current.hiddenPartsOf(key), part.partKey},
-        shown: current.shownPartsOf(key),
-      );
+    final repository = ref.read(libraryRepositoryProvider);
+    final preferences = ref.read(displayPreferencesProvider.notifier);
+    Future<void> set({required bool hidden}) async {
+      if (item.part case final part?) {
+        preferences.setPartHidden(
+          seriesKey(part.type, part.seriesName),
+          part.partKey,
+          hidden: hidden,
+        );
+      }
+      if (item.hiddenBy case final key?) {
+        await repository.applySettings(
+          SetNotInterested(key, title: item.sheetTitle, hidden: hidden),
+        );
+      }
     }
-    if (item.hiddenBy case final key?) {
-      unawaited(
-        ref
-            .read(libraryRepositoryProvider)
-            .applySettings(SetNotInterested(key, title: item.sheetTitle)),
-      );
-    }
+
+    unawaited(set(hidden: true));
+    showUndoToast(
+      ScaffoldMessenger.of(context),
+      message: "${item.fullTitle} won't show again",
+      onUndo: () => set(hidden: false),
+    );
   }
 }
 
@@ -391,6 +437,7 @@ class _UpcomingPage extends StatefulWidget {
     required this.view,
     required this.today,
     required this.onOpen,
+    required this.onActions,
   });
 
   final List<UpcomingItem> items;
@@ -398,6 +445,9 @@ class _UpcomingPage extends StatefulWidget {
   final EntryView view;
   final DateTime today;
   final ValueChanged<UpcomingItem> onOpen;
+
+  /// A long press on a wanted title that is out: [showReleasedActions].
+  final ValueChanged<UpcomingItem> onActions;
 
   /// The cover's width in the list with covers, as the mockup draws it
   /// (44 × 66 for a poster).
@@ -437,7 +487,8 @@ class _UpcomingPageState extends State<_UpcomingPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final _UpcomingPage(:items, :tab, :view, :today, :onOpen) = widget;
+    final _UpcomingPage(:items, :tab, :view, :today, :onOpen, :onActions) =
+        widget;
     final theme = Theme.of(context);
     final groups = upcomingGroups(items, today: today);
     // Headings and rows as one flat list, so the list can build lazily.
@@ -492,6 +543,9 @@ class _UpcomingPageState extends State<_UpcomingPage>
                           ? _UpcomingPage.coverRowPadding
                           : EdgeInsets.zero,
                       onTap: () => onOpen(item),
+                      onLongPress: item.wanted && item.isOut(today)
+                          ? () => onActions(item)
+                          : null,
                     ),
                     final UpcomingGroup group => SectionHeading(
                       group.name,
@@ -507,7 +561,7 @@ class _UpcomingPageState extends State<_UpcomingPage>
 }
 
 /// What the add sheet was closed with.
-enum UpcomingAddResult { add, notInterested }
+enum UpcomingAddResult { add, notInterested, unfollow }
 
 /// Library › Coming soon: add an upcoming entry: a sheet with the cover
 /// (the entry's for an entry or a season; for a part or a found release
@@ -515,28 +569,51 @@ enum UpcomingAddResult { add, notInterested }
 /// opens, the placeholder while the title has no art yet), the type and
 /// date in the type's color, the title and creator, for a movie with
 /// Release dates set to Both its two dates ("In cinemas Dec 18 · Digital
-/// Feb 2027"), the description when the source has one, "Why it's here",
-/// then Not interested and Add to library, with "Added as Want. Not
-/// interested hides it from this list." under them. Pops with an
-/// [UpcomingAddResult].
-class UpcomingAddSheet extends StatelessWidget {
+/// Feb 2027"), the description when the source has one, "Why it's here" with
+/// Unfollow under it for each follow it was found for, then, apart from
+/// that, Not interested and Add to library, with "Added as Want. Not
+/// interested hides it from this list." under them. A title that is out
+/// reads "OUT NOW · MOVIE", with its date and its public rating under the
+/// title. Pops with an [UpcomingAddResult], after [onUnfollow] for
+/// [UpcomingAddResult.unfollow].
+class UpcomingAddSheet extends ConsumerWidget {
   const UpcomingAddSheet(
     this.item, {
     super.key,
     required this.today,
     this.releaseDates = ReleaseDates.both,
+    this.onUnfollow,
   });
 
   final UpcomingItem item;
   final DateTime today;
   final ReleaseDates releaseDates;
+  final ValueChanged<Follow>? onUnfollow;
 
   static const note = 'Added as Want. Not interested hides it from this list.';
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = LibraryColors.of(context);
+    final out = item.isOut(today);
+    final rating = !out
+        ? null
+        : item.entry != null
+        ? ref.watch(publicRatingProvider(item.entry!.id)).value
+        : ref
+              .watch(
+                foundRatingProvider((
+                  id: item.hiddenBy ?? item.id,
+                  ask: item.ratingAsk,
+                )),
+              )
+              .value;
+    final all = ref.watch(followsProvider);
+    final follows = [
+      for (final (:kind, :id) in item.follows)
+        if (all.find(kind, id) case final follow? when follow.followed) follow,
+    ];
     final muted = theme.textTheme.bodyMedium!.copyWith(
       fontSize: 14.5,
       height: 1.2,
@@ -547,6 +624,7 @@ class UpcomingAddSheet extends StatelessWidget {
         ? bothDatesLabel(item.dates, today: today)
         : null;
     return SheetFrame(
+      scrollable: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -583,15 +661,25 @@ class UpcomingAddSheet extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TypeKicker(
-                        '${item.type.singular} · ${item.rightLabel(today)}'
-                            .toUpperCase(),
-                        type: item.type,
-                        style: theme.textTheme.labelSmall!.copyWith(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                      if (out)
+                        Text(
+                          'Out now · ${item.type.singular}'.toUpperCase(),
+                          style: theme.textTheme.labelSmall!.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: colors.success,
+                          ),
+                        )
+                      else
+                        TypeKicker(
+                          '${item.type.singular} · ${item.rightLabel(today)}'
+                              .toUpperCase(),
+                          type: item.type,
+                          style: theme.textTheme.labelSmall!.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 6),
                       Text(item.sheetTitle, style: theme.textTheme.titleLarge),
                       if (item.creator case final creator?) ...[
@@ -601,6 +689,23 @@ class UpcomingAddSheet extends StatelessWidget {
                       if (both != null) ...[
                         const SizedBox(height: 6),
                         Text(both, style: muted),
+                      ],
+                      if (out) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          item.rightLabel(today),
+                          style: muted.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colors.success,
+                          ),
+                        ),
+                      ],
+                      if (rating != null) ...[
+                        const SizedBox(height: 6),
+                        Semantics(
+                          label: rating.semanticsLabel,
+                          child: PublicRatingLine(rating),
+                        ),
                       ],
                     ],
                   ),
@@ -623,6 +728,21 @@ class UpcomingAddSheet extends StatelessWidget {
             'Why it’s here: ${item.reason}',
             style: theme.textTheme.bodySmall!.copyWith(height: 1.4),
           ),
+          for (final follow in follows) ...[
+            const SizedBox(height: 10),
+            AppButton(
+              label: 'Unfollow ${follow.name}',
+              kind: AppButtonKind.neutral,
+              onPressed: () {
+                onUnfollow?.call(follow);
+                Navigator.of(context).pop(UpcomingAddResult.unfollow);
+              },
+            ),
+          ],
+          if (follows.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Divider(),
+          ],
           const SizedBox(height: 14),
           Row(
             children: [

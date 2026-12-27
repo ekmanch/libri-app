@@ -4,6 +4,7 @@ import '../../data/lookup/movie_dates.dart';
 import '../../data/lookup/season_check.dart';
 import '../../data/lookup/book_match.dart';
 import '../../data/lookup/lookup_match.dart';
+import '../../data/lookup/public_rating.dart';
 import '../../data/lookup/season_parts.dart';
 import '../../data/lookup/series_check.dart';
 import '../../data/lookup/text_clean.dart';
@@ -41,6 +42,12 @@ enum UpcomingKind {
   release,
 }
 
+/// A follow by its kind and its id among them (`Follows.find`).
+typedef FollowId = ({FollowKind kind, String id});
+
+String _seriesFollowId(UpcomingPart part) =>
+    '${part.type.name}/${titleKey(part.seriesName)}';
+
 /// One row of Library › Coming soon (Coming soon: Library tab, Discover tab
 /// and All tab). [wanted] rows are what the owner asked for
 /// ([wantsRelease]); the rest are listed under Discover with "Add", and
@@ -64,6 +71,7 @@ class UpcomingItem {
     this.part,
     this.release,
     this.dates,
+    this.follows = const [],
   });
 
   /// An entry with a release ahead, or set Want and not known to be out; a
@@ -106,6 +114,7 @@ class UpcomingItem {
         reason: seasonReason(show, today: today),
         entry: show,
         season: season,
+        follows: [(kind: FollowKind.shows, id: show.id)],
       );
 
   /// A later [part] of [season] of [show] still to come (owner's decision,
@@ -188,6 +197,10 @@ class UpcomingItem {
       ].join(' '),
       part: part,
       release: release,
+      follows: [
+        (kind: FollowKind.series, id: _seriesFollowId(part)),
+        if (release != null) (kind: release.kind, id: release.creatorId),
+      ],
     );
   }
 
@@ -231,6 +244,9 @@ class UpcomingItem {
       wanted: false,
       reason: reasons.join(' '),
       release: lead,
+      follows: [
+        for (final r in {lead, ...all}) (kind: r.kind, id: r.creatorId),
+      ],
     );
   }
 
@@ -275,6 +291,30 @@ class UpcomingItem {
   /// sheet's "In cinemas Dec 18 · Digital Feb 2027" line under Both.
   final MovieDates? dates;
 
+  /// The follows the row was found for, which its sheet offers to unfollow;
+  /// none for an entry.
+  final List<FollowId> follows;
+
+  /// "Severance · Season 3", a part's full title, else the title: what the
+  /// toasts call it, as on the desktop.
+  String get fullTitle => switch (part) {
+    final part? => part.title,
+    null when kind == UpcomingKind.season => '$title · $detail',
+    null => title,
+  };
+
+  /// What a source is asked the public rating of a title that is not in the
+  /// library for; an entry or a season has the entry's own rating.
+  RatingAsk get ratingAsk => (
+    type: type,
+    kind: null,
+    source: source,
+    tmdb: null,
+    title: part?.title ?? title,
+    year: released?.year,
+    creator: creator,
+  );
+
   /// The lookup id Add to library starts the entry form from, for a part
   /// or a found release; null when the source gave none.
   String? get source => release?.match.source ?? part?.source;
@@ -286,7 +326,8 @@ class UpcomingItem {
   String? get coverUrl => release?.match.cacheCoverUrl ?? part?.cover;
 
   /// Whether the title is out already: Discover lists it for a month after
-  /// its release ([isInDiscover]).
+  /// its release ([isInDiscover]), the Library tab and the home for thirty
+  /// days ([staysListed]).
   bool isOut(DateTime today) => released?.isReleasedOn(today) ?? false;
 
   /// "Nov 10", "Jan 2027", "2027", or "Date not set"; "Out Nov 24" for a
@@ -366,7 +407,8 @@ bool wantsNewEpisodes(Entry show) =>
 /// check recorded them) among [entries]: each part whose show and season
 /// are still there and whose date is still ahead, and the new episodes a
 /// show's split has no season for ("New episodes"), unless the show has a
-/// season of its own coming on that date by now.
+/// season of its own coming on that date by now. A part that is out stays
+/// with a season that is Want, as a season does ([staysListed]).
 List<UpcomingItem> comingPartItems(
   List<Entry> entries,
   List<ComingPart> parts, {
@@ -376,9 +418,12 @@ List<UpcomingItem> comingPartItems(
   final items = <UpcomingItem>[];
   for (final part in parts) {
     final show = byId[part.entryId];
-    if (show == null || part.released.isReleasedOn(today)) continue;
+    if (show == null) continue;
+    final out = part.released.isReleasedOn(today);
+    if (out && !staysListed(part.released, today)) continue;
     final seasons = show.seasons ?? const <Season>[];
     if (part.isUnplaced) {
+      if (out) continue;
       final placed = seasons.any(
         (s) =>
             s.released != null &&
@@ -391,7 +436,7 @@ List<UpcomingItem> comingPartItems(
       continue;
     }
     final season = seasons.where((s) => s.season == part.season).firstOrNull;
-    if (season != null) {
+    if (season != null && (!out || wantsRelease(show, season))) {
       items.add(UpcomingItem.seasonPart(show, season, part, today: today));
     }
   }
@@ -413,10 +458,14 @@ class UpcomingGroup {
 /// [compareUpcoming]. [entries] have the seasonal-only ones left out.
 ///
 /// Wanted, for the home and the Library tab, is everything set Want that is
-/// not out: every season still to come, dated or only announced, that is
-/// Want, or not set in a show that is; the later parts of seasons
-/// ([comingParts], [wantsPartOf]); any other entry until its release; and,
-/// without a date, what nothing says is out ([Standing]).
+/// not out, or came out within the last thirty days (owner's decision,
+/// 2026-12-27; [staysListed]): every such season, dated or only announced,
+/// that is Want, or not set in a show that is; the later parts of seasons
+/// ([comingParts], [wantsPartOf]); any other entry; and, without a date,
+/// what nothing says is out ([Standing]). What is out leaves by itself
+/// after those days, when it is started, done or dropped, or by Hide from
+/// Coming soon ([AppSettings.hiddenReleased]), which hides nothing that is
+/// still ahead.
 ///
 /// The rest is for Discover: the seasons to come, or out within the last
 /// month, without a status of a show followed and not dropped, and an entry of another status than Want
@@ -433,16 +482,23 @@ List<UpcomingItem> ownUpcoming(
   final list = entries.toList();
   final hidden = settings.notInterested;
   return [
-    for (final entry in list)
-      ..._entryUpcoming(
-        entry,
-        today,
-        dates: movieDates[entry.source],
-        settings: settings,
-      ).where((item) => item.wanted || !hidden.contains(item.id)),
-    for (final item in comingPartItems(list, comingParts, today: today))
-      if (item.wanted && !hidden.contains(item.id)) item,
-  ]..sort(compareUpcoming);
+      for (final entry in list)
+        ..._entryUpcoming(
+          entry,
+          today,
+          dates: movieDates[entry.source],
+          settings: settings,
+        ).where((item) => item.wanted || !hidden.contains(item.id)),
+      for (final item in comingPartItems(list, comingParts, today: today))
+        if (item.wanted && !hidden.contains(item.id)) item,
+    ]
+    ..removeWhere(
+      (item) =>
+          item.wanted &&
+          item.isOut(today) &&
+          settings.hiddenReleased.contains(item.id),
+    )
+    ..sort((a, b) => compareUpcoming(a, b, today: today));
 }
 
 /// What of [entry] is on its way: a row for each season of a show or an
@@ -473,12 +529,11 @@ Iterable<UpcomingItem> _entryUpcoming(
       final offered =
           season.status == null && entry.status != EntryStatus.dnf && followed;
       final listed = switch (standing) {
-        // What is set Want leaves when it is out: Just released has it.
         Standing.out =>
-          !asked &&
-              offered &&
-              season.released != null &&
-              isRecentlyOut(season.released!, today),
+          season.released != null &&
+              (asked
+                  ? staysListed(season.released!, today)
+                  : offered && isRecentlyOut(season.released!, today)),
         Standing.ahead => asked || offered,
         // Typed in without a date: only when it is set Want itself.
         Standing.unknown => season.status == EntryStatus.want,
@@ -492,7 +547,10 @@ Iterable<UpcomingItem> _entryUpcoming(
   }
   if (wanted) {
     final released = shownRelease(entry.released, dates, settings.releaseDates);
-    if (entry.standingBy(released, today) != Standing.out) yield row();
+    if (entry.standingBy(released, today) != Standing.out ||
+        (released != null && staysListed(released, today))) {
+      yield row();
+    }
   } else if (entry.status != EntryStatus.dnf && !entry.isReleasedOn(today)) {
     // By its first release: a movie seen in the cinema is not on its way
     // for its digital date.
@@ -507,7 +565,9 @@ Iterable<UpcomingItem> _entryUpcoming(
 /// creator check recorded that are not in the library, each while its date
 /// is still ahead and for a month after ([isInDiscover]); one recorded
 /// without a date was found to be announced (`Announced`) and stands last.
-/// What the owner has since unfollowed is left out. Rows the owner marked Not
+/// What the owner has since unfollowed is left out ([inactive] are the keys,
+/// "authors/stephen-king", of the creators no longer active, who are followed
+/// only while ticked). Rows the owner marked Not
 /// interested are left out ([AppSettings.notInterested]; a part through its
 /// series in [prefs] too). Movies are listed by the date [settings]'
 /// Release dates picks from their [movieDates] (by lookup id). The Library
@@ -521,6 +581,7 @@ List<UpcomingItem> upcomingItems(
   required DisplayPreferences prefs,
   AppSettings settings = AppSettings.defaults,
   Map<String, MovieDates> movieDates = const {},
+  Set<String> inactive = const {},
   required DateTime today,
 }) {
   final list = entries.toList();
@@ -534,16 +595,16 @@ List<UpcomingItem> upcomingItems(
   if (!settings.upcomingEnabled) return wantedUpcoming(own);
   final items = <UpcomingItem>[];
   final releaseDates = settings.releaseDates;
-  // Recorded while it was followed: only an untick since takes it away.
-  bool follows(FollowKind kind, String id) =>
-      !settings.unfollowedOf(kind).contains(id);
+  // What is off by default (an actor, a creator no longer active) is
+  // followed only while it is ticked.
+  bool follows(FollowKind kind, String id) => settings.isFollowed(
+    kind,
+    id,
+    defaultOn: kind.defaultOn && !inactive.contains('${kind.key}/$id'),
+  );
   final kept = [
     for (final part in parts)
-      if (follows(
-        FollowKind.series,
-        '${part.type.name}/${titleKey(part.seriesName)}',
-      ))
-        part,
+      if (follows(FollowKind.series, _seriesFollowId(part))) part,
   ];
   // A release that is a recorded part of a followed series is that part's
   // row (or nothing, when the owner hid the part); one that is an entry of
@@ -622,7 +683,7 @@ List<UpcomingItem> upcomingItems(
   items.removeWhere((item) => settings.notInterested.contains(item.hiddenBy));
   items
     ..addAll(own)
-    ..sort(compareUpcoming);
+    ..sort((a, b) => compareUpcoming(a, b, today: today));
   return items;
 }
 
@@ -718,11 +779,17 @@ List<UpcomingItem> wantedUpcoming(List<UpcomingItem> items) => [
     if (item.wanted) item,
 ];
 
-/// By the first day the release counts as out (so within a month the exact
-/// dates come before the month alone), undated rows last, then by title.
-int compareUpcoming(UpcomingItem a, UpcomingItem b) {
+/// What is out first, the newest release before the older; then by the first
+/// day the release counts as out (so within a month the exact dates come
+/// before the month alone), undated rows last, then by title.
+int compareUpcoming(UpcomingItem a, UpcomingItem b, {required DateTime today}) {
   final ra = a.released, rb = b.released;
-  if (ra == null || rb == null) {
+  final outA = a.isOut(today), outB = b.isOut(today);
+  if (outA != outB) return outA ? -1 : 1;
+  if (outA) {
+    final c = rb!.availableFrom.compareTo(ra!.availableFrom);
+    if (c != 0) return c;
+  } else if (ra == null || rb == null) {
     if (ra != null) return -1;
     if (rb != null) return 1;
   } else {

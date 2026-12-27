@@ -64,6 +64,8 @@ covers for all six, then in the other two views.
 - [x] Discover: the sheet of a row (Not interested / Add to library): `discover-add-sheet`
 - [x] View menu: `view-menu`
 - [x] Coming soon in Text view: `library-tab-text`
+- [ ] A title that is out, by long-press on its row (Open details, Status, Mark as done, Hide from Coming soon), and the "hidden from Coming soon" toast. *Built 2026-12-27; captured by the walk "coming soon out now" (`a1q` to `a1s`), not yet on the phone.*
+- [ ] The add sheet of a title that is out, with its rating and Unfollow, and the Unfollow and Not interested toasts. *Built 2026-12-27; the same walk (`a1n` to `a1p`).*
 - [x] An empty tab ("Nothing new is coming up."), Discover in an empty library: `empty-discover-tab` (from the test)
 - [ ] A "New episodes" row. *None in the list today.*
 

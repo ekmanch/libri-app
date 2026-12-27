@@ -140,6 +140,32 @@ void main() {
     expect(show.summary(hidden), 'Show Dune: Part Three in upcoming');
   });
 
+  test('Hide from Coming soon has a list of its own', () {
+    const hide = SetHiddenReleased('movies/werwulf-2026', title: 'Werwulf');
+    final hidden = hide.apply(defaults);
+    expect(hidden.hiddenReleased, {'movies/werwulf-2026'});
+    expect(hidden.notInterested, isEmpty);
+    expect(hidden.toJson()['upcoming'], {
+      'hidden_released': ['movies/werwulf-2026'],
+    });
+    expect(AppSettings.fromJson(hidden.toJson()), hidden);
+    expect(hide.summary(defaults), 'Take Werwulf off Coming soon');
+    const show = SetHiddenReleased(
+      'movies/werwulf-2026',
+      title: 'Werwulf',
+      hidden: false,
+    );
+    expect(show.apply(hidden), defaults);
+    expect(show.summary(hidden), 'Put Werwulf back in Coming soon');
+    expect(
+      const ForgetNotInterested(
+        [],
+        released: ['movies/werwulf-2026'],
+      ).apply(hidden),
+      defaults,
+    );
+  });
+
   test('every operation survives the queue\'s JSON form', () {
     final operations = <SettingsOperation>[
       const SetTimelineDefault(true),
@@ -161,12 +187,16 @@ void main() {
       const SetFollows(FollowKind.actors, {'a': false, 'b': true}, on: true),
       const SetNotInterested('tmdb:movie:1', title: 'The Hunt for Gollum'),
       const SetNotInterested('shows/x#2', title: 'X, Season 2', hidden: false),
+      const SetHiddenReleased('shows/x#1', title: 'X · Season 1'),
+      const SetHiddenReleased('movies/y', title: 'Y', hidden: false),
+      const ForgetNotInterested(['shows/x#2'], released: ['movies/y']),
     ];
     const start = AppSettings(
       followed: {
         FollowKind.actors: {'a'},
       },
       notInterested: {'shows/x#2'},
+      hiddenReleased: {'movies/y'},
     );
     for (final operation in operations) {
       final json = encodeOperation(operation);

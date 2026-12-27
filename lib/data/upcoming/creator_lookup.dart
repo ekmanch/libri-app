@@ -73,6 +73,21 @@ bool isRecentlyOut(Released released, DateTime today) =>
     released.isReleasedOn(today) &&
     !released.availableFrom.isBefore(OpenLibri.monthBefore(today));
 
+/// How long a wanted title stays in Coming soon after its release (the
+/// desktop's `DAYS_AFTER_RELEASE`).
+const daysAfterRelease = 30;
+
+/// Whether a wanted title that is out is still listed in Coming soon and on
+/// the home: for thirty days from its release (owner's decision,
+/// 2026-12-27; the desktop's `upcoming::stays_listed`). A month alone
+/// counts from its end; a year alone says nothing of how recent it is.
+bool staysListed(Released released, DateTime today) =>
+    released.month != null &&
+    released.isReleasedOn(today) &&
+    released.availableFrom.isAfter(
+      DateTime(today.year, today.month, today.day - daysAfterRelease),
+    );
+
 /// Whether Discover lists a title released [released]: announced, with a
 /// date or without, or just out (the desktop's `is_in_discover`).
 bool isInDiscover(Released? released, DateTime today) =>

@@ -77,6 +77,9 @@ void main() {
       notInterested: (fixture['not_interested']! as List)
           .cast<String>()
           .toSet(),
+      hiddenReleased: (fixture['hidden_released']! as List)
+          .cast<String>()
+          .toSet(),
       unfollowed: {
         for (final MapEntry(:key, :value)
             in (fixture['unfollowed']! as _Json).entries)
@@ -136,7 +139,7 @@ void main() {
       today: today,
     );
 
-    test('Coming soon has everything wanted that is not out', () {
+    test('Coming soon has everything wanted that is not out, or only just', () {
       expect([
         for (final item in wantedUpcoming(items)) item.id,
       ], fixture['coming_soon']);
@@ -152,8 +155,12 @@ void main() {
     test('what is out already is marked as out, before the rest', () {
       expect([
         for (final item in items)
-          if (item.isOut(today)) item.part?.source ?? item.id,
+          if (item.isOut(today) && !item.wanted) item.part?.source ?? item.id,
       ], fixture['out']);
+      expect([
+        for (final item in items)
+          if (item.isOut(today) && item.wanted) item.id,
+      ], fixture['coming_soon_out']);
       final groups = upcomingGroups(items, today: today);
       expect(groups.first.name, 'Out now');
       expect(groups.first.items.every((i) => i.isOut(today)), isTrue);
@@ -161,7 +168,12 @@ void main() {
         groups.skip(1).any((g) => g.items.any((i) => i.isOut(today))),
         isFalse,
       );
-      expect(groups.first.items.first.rightLabel(today), 'Out Nov 23');
+      // The newest release first.
+      final days = [
+        for (final item in groups.first.items) item.released!.availableFrom,
+      ];
+      expect(days, [...days]..sort((a, b) => b.compareTo(a)));
+      expect(groups.first.items.last.rightLabel(today), 'Out Nov 23');
     });
 
     test('the home shows the first rows of Coming soon', () {

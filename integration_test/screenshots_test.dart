@@ -2176,6 +2176,165 @@ Future<void> walkOutNow(WidgetTester tester, {double scale = 1}) async {
   await tester.tap(find.text('Rainier Fog II'));
   await tester.pumpAndSettle();
   await capture(tester, '${prefix}a1m-coming-soon-out-add');
+  await closeSheet(tester);
+  await pickView(tester, 'Text');
+
+  // A title that is out, in its sheet with the rating; the Unfollow and Not
+  // interested toasts; the Library tab with a wanted title out, its
+  // long-press sheet and the Hide toast; then Home.
+  Future<void> undo() async {
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tab(String label) async {
+    await tester.tap(find.text(label).first);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openFound() async {
+    await tester.tap(find.text('The Last Round'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> round(String p) async {
+    await tab('Discover');
+    await openFound();
+    await capture(tester, '${p}a1n-coming-soon-out-rating');
+    await tester.tap(find.text('Unfollow Clint Eastwood'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}a1o-coming-soon-unfollowed');
+    await undo();
+    await openFound();
+    await tester.tap(find.text('Not interested'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}a1p-coming-soon-not-interested');
+    await undo();
+    await tab('Library');
+    await capture(tester, '${p}a1q-coming-soon-library-out');
+    tester
+        .widgetList<HomeRow>(find.byType(HomeRow))
+        .firstWhere((r) => r.onLongPress != null)
+        .onLongPress!();
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}a1r-coming-soon-out-actions');
+    await tester.tap(find.text('Hide from Coming soon'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}a1s-coming-soon-hidden');
+    await undo();
+  }
+
+  await round(prefix);
+  preferences.setThemeMode(ThemeMode.light);
+  await tester.pumpAndSettle();
+  await round('${prefix}light-');
+  preferences.setThemeMode(ThemeMode.dark);
+  await tester.pumpAndSettle();
+}
+
+/// Plans › Plans (long-press), Plan (everything done), Plan (finished) and
+/// Edit plan (finished): finishing Christmas 2026 by hand from its card once
+/// everything is done, then the list with it finished. Dark, then light.
+Future<void> walkPlanFinish(WidgetTester tester, {double scale = 1}) async {
+  final prefix = scale == 1 ? '' : 'large-text-';
+  seasonClock = () => DateTime(2026, 12, 27);
+  addTearDown(() => seasonClock = DateTime.now);
+  final fixture = withLinkedAlbums(
+    decodeLibrary(
+      await File(FixtureLibraryRepository.assetPath).readAsString(),
+    ),
+  );
+  final library = fixture.copyWith(
+    plans: [
+      for (final p in fixture.plans)
+        if (p.id == 'christmas-2026')
+          p.copyWith(
+            started: true,
+            items: [for (final i in p.items) i.copyWith(done: true)],
+          )
+        else
+          p,
+    ],
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        ...fakeLookupOverrides(),
+        libraryRepositoryProvider.overrideWithValue(
+          FixtureLibraryRepository(
+            loadJson: () async => encodeLibrary(library),
+          ),
+        ),
+      ],
+      child: RepaintBoundary(
+        key: _root,
+        child: MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(scale)),
+          child: const LibraryApp(),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+
+  Future<void> plansTab() async {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(FloatingNavBar),
+        matching: find.text('Plans'),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> round(String p) async {
+    await plansTab();
+    final card = tester.widget<InkResponse>(
+      find
+          .ancestor(
+            of: find.text('Christmas 2026'),
+            matching: find.byWidgetPredicate(
+              (w) => w is InkResponse && w.onLongPress != null,
+            ),
+          )
+          .first,
+    );
+    card.onLongPress!();
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-list-actions');
+    await closeSheet(tester);
+    await tester.tap(find.text('Christmas 2026'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-all-done');
+    await tester.tap(find.text('Finish plan'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-finished');
+    await tester.tap(find.byTooltip('Plan options'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-finished-menu');
+    await tester.tap(find.text('Edit plan'));
+    await tester.pumpAndSettle();
+    await capture(tester, '${p}plan-finished-edit');
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await plansTab();
+    await capture(tester, '${p}plans-finished');
+    await tester.tap(find.text('Christmas 2026'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reopen plan'));
+    await tester.pumpAndSettle();
+  }
+
+  await round(prefix);
+  final preferences = ProviderScope.containerOf(
+    tester.element(find.byType(LibraryApp)),
+  ).read(displayPreferencesProvider.notifier);
+  preferences.setThemeMode(ThemeMode.light);
+  await tester.pumpAndSettle();
+  await round('${prefix}light-');
+  preferences.setThemeMode(ThemeMode.dark);
+  await tester.pumpAndSettle();
 }
 
 Future<void> walkMusicSort(WidgetTester tester, {double scale = 1}) async {
@@ -3130,6 +3289,14 @@ void main() {
 
   testWidgets('larger cover at a larger text size', (tester) async {
     await walkLargerCover(tester, scale: 1.3);
+  });
+
+  testWidgets('plan finish', (tester) async {
+    await walkPlanFinish(tester);
+  });
+
+  testWidgets('plan finish at a larger text size', (tester) async {
+    await walkPlanFinish(tester, scale: 1.3);
   });
 
   testWidgets('plan dates', (tester) async {

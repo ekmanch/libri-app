@@ -32,6 +32,7 @@ class AppSettings {
     this.unfollowed = const {},
     this.followed = const {},
     this.notInterested = const {},
+    this.hiddenReleased = const {},
     this.lastOpened,
     this.justReleased = const [],
     this.extra = const [],
@@ -95,6 +96,13 @@ class AppSettings {
   /// marked Not interested, by the row's key: an entry's id, `<show id>#<season>`
   /// for a season, a lookup id for a found release or a series part.
   final Set<String> notInterested;
+
+  /// The wanted titles the owner took off Coming soon and the home once
+  /// they were out (Hide from Coming soon, `upcoming.hidden_released`), by
+  /// the row's key: an entry's id, `<show id>#<season>`, or
+  /// `<show id>#<season>.<part>`. It hides nothing that is still ahead
+  /// (`ownUpcoming`).
+  final Set<String> hiddenReleased;
 
   /// The day Libri was last opened on either app (`last_opened`), which
   /// Just released counts from; null until the first open that records it.
@@ -179,6 +187,7 @@ class AppSettings {
     Map<FollowKind, Set<String>>? unfollowed,
     Map<FollowKind, Set<String>>? followed,
     Set<String>? notInterested,
+    Set<String>? hiddenReleased,
     DateTime? lastOpened,
     List<JustReleasedItem>? justReleased,
   }) => AppSettings(
@@ -194,6 +203,7 @@ class AppSettings {
     unfollowed: unfollowed ?? this.unfollowed,
     followed: followed ?? this.followed,
     notInterested: notInterested ?? this.notInterested,
+    hiddenReleased: hiddenReleased ?? this.hiddenReleased,
     lastOpened: lastOpened ?? this.lastOpened,
     justReleased: justReleased == null
         ? this.justReleased
@@ -224,7 +234,13 @@ class AppSettings {
     'books': {'languages'},
     'music': {'composers'},
     'movies': {'release_dates'},
-    'upcoming': {'enabled', 'unfollowed', 'followed', 'not_interested'},
+    'upcoming': {
+      'enabled',
+      'unfollowed',
+      'followed',
+      'not_interested',
+      'hidden_released',
+    },
   };
 
   /// The canonical form: keys in this order, only the keys that differ from
@@ -263,6 +279,8 @@ class AppSettings {
           key: {..._idsJson(ids), ...?groupExtra['upcoming.$key']},
       if (notInterested.isNotEmpty)
         'not_interested': [...notInterested]..sort(),
+      if (hiddenReleased.isNotEmpty)
+        'hidden_released': [...hiddenReleased]..sort(),
       ...?groupExtra['upcoming'],
     };
     final known = <String, Object?>{
@@ -421,15 +439,16 @@ class AppSettings {
       },
       unfollowed: _idsFromJson(upcomingMap['unfollowed']),
       followed: _idsFromJson(upcomingMap['followed']),
-      notInterested: switch (upcomingMap['not_interested']) {
-        final List<Object?> keys => {
-          for (final k in keys)
-            if (k is String) k,
-        },
-        _ => const {},
-      },
+      notInterested: _keysFromJson(upcomingMap['not_interested']),
+      hiddenReleased: _keysFromJson(upcomingMap['hidden_released']),
     );
   }
+
+  static Set<String> _keysFromJson(Object? json) => {
+    if (json is List<Object?>)
+      for (final k in json)
+        if (k is String) k,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -444,6 +463,7 @@ class AppSettings {
       _sameIds(other.unfollowed, unfollowed) &&
       _sameIds(other.followed, followed) &&
       setEquals(other.notInterested, notInterested) &&
+      setEquals(other.hiddenReleased, hiddenReleased) &&
       other.lastOpened == lastOpened &&
       listEquals(other.justReleased, justReleased) &&
       jsonEncode(other._extraJson) == jsonEncode(_extraJson);
@@ -478,6 +498,7 @@ class AppSettings {
     _idsHash(unfollowed),
     _idsHash(followed),
     Object.hashAllUnordered(notInterested),
+    Object.hashAllUnordered(hiddenReleased),
   );
 
   static int _idsHash(Map<FollowKind, Set<String>> ids) => Object.hashAll([

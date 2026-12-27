@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +30,7 @@ import '../upcoming/just_released_state.dart';
 import '../shell/floating_nav_bar.dart';
 import 'active_plan_card.dart';
 import 'coming_soon_screen.dart';
+import 'released_actions.dart';
 import 'entry_list_body.dart';
 import 'entry_list_views.dart';
 import 'home_sections.dart';
@@ -176,7 +179,13 @@ class HomeSectionsPage extends ConsumerWidget {
                 : null,
             padding: covers ? HomeRow.homeCoverPadding : EdgeInsets.zero,
             onTap: () => onOpenEntry?.call(row.entry!),
-            onLongPress: () => showLargerCover(context, row.entry!),
+            // A title that is out has its actions; any other its cover.
+            onLongPress: switch (row.upcoming) {
+              final item? when row.isOut => () => unawaited(
+                showReleasedActions(context, ref, item, today: seasonClock()),
+              ),
+              _ => () => showLargerCover(context, row.entry!),
+            },
           ),
         );
       }

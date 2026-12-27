@@ -323,35 +323,91 @@ class SetNotInterested extends SettingsOperation {
   };
 }
 
+/// Hide from Coming soon on a wanted title that is out ([hidden]), or its
+/// Undo. The title leaves Coming soon and the home and stays in the library
+/// as Want. [title] is for the summary.
+@immutable
+class SetHiddenReleased extends SettingsOperation {
+  const SetHiddenReleased(this.key, {required this.title, this.hidden = true});
+
+  /// The row's key: an entry's id, `<show id>#<season>` for a season,
+  /// `<show id>#<season>.<part>` for a later part of one.
+  final String key;
+  final String title;
+  final bool hidden;
+
+  factory SetHiddenReleased.fromJson(Map<String, Object?> json) =>
+      SetHiddenReleased(
+        json['key'] as String,
+        title: json['title'] as String? ?? json['key'] as String,
+        hidden: json['hidden'] != false,
+      );
+
+  @override
+  AppSettings apply(AppSettings settings) => settings.copyWith(
+    hiddenReleased: hidden
+        ? {...settings.hiddenReleased, key}
+        : ({...settings.hiddenReleased}..remove(key)),
+  );
+
+  @override
+  String summary(AppSettings before) =>
+      hidden ? 'Take $title off Coming soon' : 'Put $title back in Coming soon';
+
+  @override
+  Map<String, Object?> toJson() => {
+    'key': key,
+    'title': title,
+    'hidden': hidden,
+  };
+}
+
 /// Forgets Not interested keys whose rows can no longer come back: the entry
 /// is gone or released, the season is out, the recorded part or release has
 /// come out or is in the library by now (`staleNotInterested`, run after
-/// the daily checks), so the list does not grow for ever.
+/// the daily checks), so the list does not grow for ever; and the Hide from
+/// Coming soon keys of titles that have left the lists by themselves.
 @immutable
 class ForgetNotInterested extends SettingsOperation {
-  const ForgetNotInterested(this.keys);
+  const ForgetNotInterested(this.keys, {this.released = const []});
 
   final List<String> keys;
 
+  /// The keys of `AppSettings.hiddenReleased` to forget
+  /// (`staleHiddenReleased`).
+  final List<String> released;
+
   factory ForgetNotInterested.fromJson(Map<String, Object?> json) =>
-      ForgetNotInterested([
-        for (final k in json['keys'] as List<Object?>? ?? const [])
-          if (k is String) k,
-      ]);
+      ForgetNotInterested(
+        [
+          for (final k in json['keys'] as List<Object?>? ?? const [])
+            if (k is String) k,
+        ],
+        released: [
+          for (final k in json['released'] as List<Object?>? ?? const [])
+            if (k is String) k,
+        ],
+      );
 
   @override
   AppSettings apply(AppSettings settings) => settings.copyWith(
     notInterested: {...settings.notInterested}..removeAll(keys),
+    hiddenReleased: {...settings.hiddenReleased}..removeAll(released),
   );
 
   @override
   String summary(AppSettings before) {
-    final n = keys.where(before.notInterested.contains).length;
+    final n =
+        keys.where(before.notInterested.contains).length +
+        released.where(before.hiddenReleased.contains).length;
     return 'Forget $n hidden upcoming ${n == 1 ? 'row' : 'rows'} that came out';
   }
 
   @override
-  Map<String, Object?> toJson() => {'keys': keys};
+  Map<String, Object?> toJson() => {
+    'keys': keys,
+    if (released.isNotEmpty) 'released': released,
+  };
 }
 
 /// The day [json] holds under [key], or null.

@@ -3,6 +3,7 @@ import '../lookup/season_parts.dart';
 import '../lookup/series_check.dart';
 import '../models/app_settings.dart';
 import '../models/library.dart';
+import '../models/released.dart';
 import 'creator_lookup.dart';
 
 /// The Not interested keys of [settings] whose rows cannot come back, so
@@ -85,4 +86,53 @@ List<String> staleNotInterested(
     }
   }
   return stale;
+}
+
+/// The Hide from Coming soon keys of [settings] that no longer hide a row
+/// (`AppSettings.hiddenReleased`): the entry, the season or the part is
+/// gone, or its thirty days are over ([staysListed]). A title whose date
+/// was moved ahead again keeps its key, which hides nothing until it is
+/// out.
+List<String> staleHiddenReleased(
+  AppSettings settings,
+  Library library, {
+  List<ComingPart> comingParts = const [],
+  Map<String, MovieDates> movieDates = const {},
+  required DateTime today,
+}) {
+  bool over(Released? released) =>
+      released == null ||
+      (released.isReleasedOn(today) && !staysListed(released, today));
+  return [
+    for (final key in settings.hiddenReleased)
+      if (switch (key.split('#')) {
+        [final id] => switch (library.entryById(id)) {
+          final entry? => over(
+            shownRelease(
+              entry.released,
+              movieDates[entry.source],
+              settings.releaseDates,
+            ),
+          ),
+          null => true,
+        },
+        [final id, final number] => switch (int.tryParse(number)) {
+          final season? => over(
+            library
+                .entryById(id)
+                ?.seasons
+                ?.where((s) => s.season == season)
+                .firstOrNull
+                ?.released,
+          ),
+          null =>
+            library.entryById(id) == null ||
+                over(
+                  comingParts.where((p) => p.key == key).firstOrNull?.released,
+                ),
+        },
+        _ => true,
+      })
+        key,
+  ];
 }

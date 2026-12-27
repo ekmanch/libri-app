@@ -23,8 +23,9 @@ import 'upcoming.dart';
 /// The three sections of the library home on All (Library › Home), each
 /// shown only when it has something, up to [HomeSection.limit] rows each.
 enum HomeSectionKind {
-  /// What the owner wants that is not out, nearest first, what has no date
-  /// last (`ownUpcoming`).
+  /// What the owner wants that came out in the last thirty days, newest
+  /// first, then what is not out, nearest first, what has no date last
+  /// (`ownUpcoming`).
   comingSoon('Coming soon'),
 
   /// Entries In progress, the most recently changed first.
@@ -57,6 +58,7 @@ class HomeRowData {
     this.isOut = false,
     this.action,
     this.actionEmphasized = false,
+    this.upcoming,
   }) : id = id ?? entry.id,
        title = entry.title,
        type = entry.type;
@@ -72,7 +74,8 @@ class HomeRowData {
     this.isOut = false,
     this.action,
     this.actionEmphasized = false,
-  }) : entry = null;
+  }) : entry = null,
+       upcoming = null;
 
   /// The entry the row stands for; null for a part not in the library.
   final Entry? entry;
@@ -93,6 +96,10 @@ class HomeRowData {
   final bool isOut;
   final String? action;
   final bool actionEmphasized;
+
+  /// The Coming soon row this is, on the home: a long press on one that is
+  /// out opens its actions.
+  final UpcomingItem? upcoming;
 
   /// "Book · Stephen King", or just "Book".
   String get subtitle =>
@@ -237,6 +244,8 @@ HomeSection _comingSoon(
         detail: item.detail,
         right: item.rightLabel(today),
         emphasized: item.emphasized,
+        isOut: item.isOut(today),
+        upcoming: item,
       ),
   ], total: items.length);
 }

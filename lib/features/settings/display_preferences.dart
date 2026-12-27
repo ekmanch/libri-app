@@ -442,6 +442,17 @@ class DisplayPreferencesNotifier extends Notifier<DisplayPreferences> {
   void setFilteredSort(LibrarySort sort) =>
       state = state.copyWith(filteredSort: sort);
 
+  /// Hides one part of a series, as Not interested on its Coming soon row
+  /// does, or shows it again.
+  void setPartHidden(String seriesKey, String part, {required bool hidden}) =>
+      setSeriesParts(
+        seriesKey,
+        hidden: hidden
+            ? {...state.hiddenPartsOf(seriesKey), part}
+            : ({...state.hiddenPartsOf(seriesKey)}..remove(part)),
+        shown: state.shownPartsOf(seriesKey),
+      );
+
   /// The parts of the series [seriesKey] to hide, and the extras to show;
   /// an empty set removes the series from that map.
   void setSeriesParts(

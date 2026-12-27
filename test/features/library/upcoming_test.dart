@@ -706,9 +706,12 @@ void main() {
         // A book dated to this year counts as coming until the year is out.
         // What the checks recorded without a date is announced, and last.
         [
-          'Out three weeks ago',
-          'The War of the Rohirrim',
+          // What is out first, the newest before the older, Klara among
+          // them as a wanted title out for less than thirty days.
           'Out today',
+          'klara',
+          'The War of the Rohirrim',
+          'Out three weeks ago',
           'Out tomorrow',
           'A book of this year',
           'The Hunt for Gollum',

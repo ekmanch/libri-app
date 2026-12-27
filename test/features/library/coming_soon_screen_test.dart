@@ -21,6 +21,7 @@ import 'package:library_app/data/upcoming/creator_lookup.dart';
 import 'package:library_app/features/entry/entry_form_screen.dart';
 import 'package:library_app/features/entry/entry_details_sheet.dart';
 import 'package:library_app/features/entry/new_entry_screen.dart';
+import 'package:library_app/features/entry/public_rating_line.dart';
 import 'package:library_app/features/entry/series.dart';
 import 'package:library_app/features/library/coming_soon_screen.dart';
 import 'package:library_app/features/library/coming_soon_tab.dart';
@@ -233,7 +234,10 @@ void main() {
     // The sheet says it too.
     await tester.tap(row('Stranger Things'));
     await tester.pumpAndSettle();
-    expect(find.text('SHOW · OUT NOV 26'), findsOneWidget);
+    expect(find.text('OUT NOW · SHOW'), findsOneWidget);
+    expect(find.text('Out Nov 26'), findsNWidgets(2));
+    // With the show's public rating, as in its details.
+    expect(find.byType(PublicRatingLine), findsOneWidget);
     Navigator.of(tester.element(find.byType(UpcomingAddSheet))).pop();
     await tester.pumpAndSettle();
 
@@ -243,7 +247,8 @@ void main() {
     container.read(openDayProvider.notifier).refresh();
     await tester.pumpAndSettle();
     expect(find.text('Stranger Things'), findsNothing);
-    expect(tabs(tester), 'Library 1 · Discover 1 · All 2');
+    // Werwulf, wanted, came out two days before: thirty days of its own.
+    expect(tabs(tester), 'Library 2 · Discover 1 · All 3');
   });
 
   testWidgets('All lists both, each with Want or Add', (tester) async {
@@ -581,12 +586,139 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Not interested'));
     await tester.pumpAndSettle();
-    expect(find.text('Rainier Fog II'), findsNothing);
+    expect(row('Rainier Fog II'), findsNothing);
+    Future<Set<String>> hidden() async =>
+        (await container.read(libraryRepositoryProvider).loadSettings())
+            .notInterested;
+    expect(await hidden(), {'fake:aic-next'});
+    expect(find.text("Rainier Fog II won't show again"), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(row('Rainier Fog II'), findsOneWidget);
+    expect(await hidden(), isEmpty);
+  });
+
+  testWidgets('Unfollow takes away what was found for them, and Undo brings '
+      'it back', (tester) async {
+    final container = await pump(tester, tab: ComingSoonTab.discover);
+    await tester.tap(row('The Hunt for Gollum'));
+    await tester.pumpAndSettle();
+    // Not out: no rating.
+    expect(find.byType(PublicRatingLine), findsNothing);
+    final unfollow = find.text('Unfollow The Lord of the Rings');
+    expect(unfollow, findsOneWidget);
+    // Above Not interested, apart from it.
     expect(
-      (await container.read(libraryRepositoryProvider).loadSettings())
-          .notInterested,
-      {'fake:aic-next'},
+      tester.getBottomLeft(unfollow).dy,
+      lessThan(tester.getTopLeft(find.text('Not interested')).dy - 20),
     );
+    await tester.tap(unfollow);
+    await tester.pumpAndSettle();
+    expect(row('The Hunt for Gollum'), findsNothing);
+    expect(find.text('Unfollowed The Lord of the Rings'), findsOneWidget);
+    Future<AppSettings> settings() =>
+        container.read(libraryRepositoryProvider).loadSettings();
+    expect((await settings()).unfollowedOf(FollowKind.series), {
+      'movies/lordoftherings',
+    });
+    expect((await settings()).notInterested, isEmpty);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(row('The Hunt for Gollum'), findsOneWidget);
+    expect((await settings()).unfollowedOf(FollowKind.series), isEmpty);
+  });
+
+  testWidgets('a wanted title that is out stays for thirty days, with Hide '
+      'from Coming soon on a long press', (tester) async {
+    var day = DateTime(2026, 12, 25);
+    seasonClock = () => day;
+    final container = await pump(tester);
+    expect(find.text('OUT NOW'), findsOneWidget);
+    expect(find.text('Out Dec 25'), findsOneWidget);
+    expect(tabs(tester), startsWith('Library 2 · '));
+
+    // Only an out title has the sheet.
+    HomeRow rowOf(String title) => tester
+        .widgetList<HomeRow>(find.byType(HomeRow))
+        .firstWhere((r) => r.row.title == title);
+    expect(rowOf('The Winds of Winter').onLongPress, isNull);
+    expect(rowOf('Werwulf').onLongPress, isNotNull);
+    await tester.longPress(row('Werwulf'));
+    await tester.pumpAndSettle();
+    expect(find.text('Movie · Out Dec 25 · Want'), findsOneWidget);
+    expect(find.text('Open details'), findsOneWidget);
+    expect(find.text('Mark as done'), findsOneWidget);
+    await tester.tap(find.text('Hide from Coming soon'));
+    await tester.pumpAndSettle();
+    expect(row('Werwulf'), findsNothing);
+    expect(find.text('Werwulf hidden from Coming soon'), findsOneWidget);
+    final repository = container.read(libraryRepositoryProvider);
+    expect((await repository.loadSettings()).hiddenReleased, {
+      'movies/werwulf',
+    });
+    // It stays in the library as Want.
+    final entry = (await repository.load()).entryById('movies/werwulf')!;
+    expect(entry.status, EntryStatus.want);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(row('Werwulf'), findsOneWidget);
+    expect((await repository.loadSettings()).hiddenReleased, isEmpty);
+
+    // Listed through the 29th day after, gone on the 30th.
+    day = DateTime(2027, 1, 23);
+    container.read(openDayProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(row('Werwulf'), findsOneWidget);
+    day = DateTime(2027, 1, 24);
+    container.read(openDayProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(row('Werwulf'), findsNothing);
+  });
+
+  testWidgets('Mark as done takes an out title off the list', (tester) async {
+    seasonClock = () => DateTime(2026, 12, 27);
+    final container = await pump(tester);
+    await tester.longPress(row('Werwulf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark as done'));
+    await tester.pumpAndSettle();
+    expect(row('Werwulf'), findsNothing);
+    final library = await container.read(libraryRepositoryProvider).load();
+    expect(library.entryById('movies/werwulf')!.status, EntryStatus.done);
+  });
+
+  testWidgets('an actor is off by default: only a ticked one is unfollowed', (
+    tester,
+  ) async {
+    final found = FoundRelease(
+      kind: FollowKind.actors,
+      creatorId: 'elijah wood',
+      creatorName: 'Elijah Wood',
+      match: const LookupMatch(
+        type: MediaType.movies,
+        title: 'The Long Night',
+        source: 'fake:long-night',
+        released: Released(2026, 10, 20),
+      ),
+      foundOn: DateTime(2026, 10, 28),
+    );
+    for (final ticked in [true, false]) {
+      await pumpApp(
+        tester,
+        ComingSoonScreen(key: ValueKey(ticked)),
+        library: library(),
+        prefs: on(ComingSoonTab.discover),
+        settings: AppSettings(
+          followed: {
+            if (ticked) FollowKind.actors: {'elijah wood'},
+          },
+        ),
+        lookupOverrides: fakeLookupOverrides(
+          foundReleases: MemoryFoundReleaseStore([found]),
+        ),
+      );
+      expect(row('The Long Night'), ticked ? findsOneWidget : findsNothing);
+    }
   });
 
   group('a movie with both dates known', () {
