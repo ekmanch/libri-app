@@ -40,5 +40,15 @@ String? formatPlanDates(Plan plan, {DateTime? today}) {
   return formatWhen(dates, year: planDatesYear(plan.year, today: today));
 }
 
+/// Monday to Sunday of the week [weeksAhead] after [today]'s. By the
+/// calendar, not by 24 hours: a day is 25 hours long when the clock goes back.
+PlanWhen weekAhead(DateTime today, int weeksAhead) {
+  final monday = today.day - today.weekday + 1 + 7 * weeksAhead;
+  return PlanWhen(
+    from: DateTime(today.year, today.month, monday),
+    to: DateTime(today.year, today.month, monday + 6),
+  );
+}
+
 /// Midnight of [d], so date arithmetic ignores the time of day.
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);

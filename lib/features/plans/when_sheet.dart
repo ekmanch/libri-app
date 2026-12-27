@@ -105,13 +105,11 @@ class _WhenSheetState extends State<WhenSheet> {
   }
 
   void _pickWeek(int weeksAhead) {
-    final monday = _today
-        .subtract(Duration(days: _today.weekday - 1))
-        .add(Duration(days: 7 * weeksAhead));
+    final week = weekAhead(_today, weeksAhead);
     setState(() {
-      _from = monday;
-      _to = monday.add(const Duration(days: 6));
-      _month = DateTime(monday.year, monday.month);
+      _from = week.from;
+      _to = week.to;
+      _month = DateTime(week.from.year, week.from.month);
     });
   }
 

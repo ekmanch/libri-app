@@ -16,6 +16,35 @@ PlanWhen when(int fm, int fd, [int? tm, int? td]) => PlanWhen(
 
 void main() {
   group('dates', () {
+    test('a week ahead is Monday to Sunday, also when the clock changes', () {
+      for (final (today, ahead, from, to) in [
+        // The clock goes back on Oct 25, 2026 and forward on Mar 29.
+        (
+          DateTime(2026, 10, 21),
+          0,
+          DateTime(2026, 10, 19),
+          DateTime(2026, 10, 25),
+        ),
+        (DateTime(2026, 10, 21), 1, DateTime(2026, 10, 26), DateTime(2026, 11)),
+        (DateTime(2026, 10, 25), 1, DateTime(2026, 10, 26), DateTime(2026, 11)),
+        (
+          DateTime(2026, 3, 29),
+          0,
+          DateTime(2026, 3, 23),
+          DateTime(2026, 3, 29),
+        ),
+        (DateTime(2026, 3, 25), 1, DateTime(2026, 3, 30), DateTime(2026, 4, 5)),
+        (
+          DateTime(2026, 12, 30),
+          1,
+          DateTime(2027, 1, 4),
+          DateTime(2027, 1, 10),
+        ),
+      ]) {
+        expect(weekAhead(today, ahead), PlanWhen(from: from, to: to));
+      }
+    });
+
     test('formatWhen', () {
       expect(formatWhen(when(10, 19, 10, 31)), 'Oct 19–31');
       expect(formatWhen(when(10, 28, 11, 2)), 'Oct 28 – Nov 2');

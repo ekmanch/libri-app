@@ -41,9 +41,12 @@ List<TimelineGroup> timelineGroups(
   int Function(PlanItem item)? typeRank,
 }) {
   final now = dateOnly(today ?? DateTime.now());
-  final weekStart = now.subtract(Duration(days: now.weekday - 1));
-  final weekEnd = weekStart.add(const Duration(days: 6));
-  final lastWeekStart = weekStart.subtract(const Duration(days: 7));
+  // By the calendar, not by 24 hours: a day is 25 hours long when the clock
+  // goes back, and 23 when it goes forward.
+  DateTime dayAfter(int days) => DateTime(now.year, now.month, now.day + days);
+  final weekStart = dayAfter(1 - now.weekday);
+  final weekEnd = dayAfter(7 - now.weekday);
+  final lastWeekStart = dayAfter(-6 - now.weekday);
 
   final earlier = <PlanItem>[];
   final lastWeek = <PlanItem>[];
@@ -125,7 +128,7 @@ List<TimelineGroup> timelineGroups(
         ),
         state: TimelineState.current,
         items: ordered(thisWeek),
-        todayFraction: (now.difference(weekStart).inDays + 0.5) / 7,
+        todayFraction: (now.weekday - 0.5) / 7,
       ),
   ];
   final future =
