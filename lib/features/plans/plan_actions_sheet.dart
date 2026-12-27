@@ -5,11 +5,10 @@ import '../../data/library_providers.dart';
 import '../../data/models/entry.dart';
 import '../../data/models/plan.dart';
 import '../../data/operations/operations.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/app_icons.dart';
 import '../../widgets/entry_row.dart';
 import '../../widgets/labels.dart';
 import '../../widgets/row_ink_well.dart';
+import '../../widgets/sheet_action_row.dart';
 import '../../widgets/sheet_frame.dart';
 import 'plan_item_actions.dart';
 import 'plan_progress.dart';
@@ -96,13 +95,13 @@ class PlanEntryActionsSheet extends ConsumerWidget {
     final item = plan.itemFor(entryId);
     final repeat = repeatLabel(entry.type);
 
-    _ActionRow action(
+    SheetActionRow action(
       PlanEntryAction action,
       String label, {
       String? value,
       bool opens = false,
       bool danger = false,
-    }) => _ActionRow(
+    }) => SheetActionRow(
       label: label,
       value: value,
       opens: opens,
@@ -177,67 +176,6 @@ class PlanEntryActionsSheet extends ConsumerWidget {
   }
 }
 
-/// One action: the label, on the right the current [value], and a chevron
-/// when it [opens] a list of choices.
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.label,
-    required this.onTap,
-    this.value,
-    this.opens = false,
-    this.danger = false,
-  });
-
-  final String label;
-  final String? value;
-  final bool opens;
-  final bool danger;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = LibraryColors.of(context);
-    return Semantics(
-      button: true,
-      child: RowInkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: _rowHeight),
-          child: Row(
-            children: [
-              Expanded(
-                child: _ActionLabel(
-                  label,
-                  color: danger ? colors.dangerText : null,
-                ),
-              ),
-              if (value case final value?) ...[
-                const SizedBox(width: 12),
-                Text(
-                  value,
-                  style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                    fontSize: 14.5,
-                    height: 1.2,
-                    color: colors.muted,
-                  ),
-                ),
-              ],
-              if (opens) ...[
-                const SizedBox(width: 4),
-                StrokeIcon(
-                  AppIcons.chevronRight,
-                  size: 16,
-                  color: colors.muted,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// A switch among the actions: a tap anywhere on the row turns it, and the
 /// sheet stays open.
 class _SwitchActionRow extends StatelessWidget {
@@ -257,10 +195,10 @@ class _SwitchActionRow extends StatelessWidget {
       child: RowInkWell(
         onTap: () => onChanged(!value),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: _rowHeight),
+          constraints: const BoxConstraints(minHeight: SheetActionRow.height),
           child: Row(
             children: [
-              Expanded(child: _ActionLabel(label)),
+              Expanded(child: SheetActionLabel(label)),
               IgnorePointer(
                 child: Switch(
                   value: value,
@@ -272,29 +210,6 @@ class _SwitchActionRow extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The mockup draws the rows 46 high; 48 is the smallest touch target.
-const _rowHeight = 48.0;
-
-class _ActionLabel extends StatelessWidget {
-  const _ActionLabel(this.text, {this.color});
-
-  final String text;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-        fontSize: 16,
-        fontWeight: FontWeight.w500,
-        height: 1.2,
-        color: color,
       ),
     );
   }
@@ -319,7 +234,7 @@ Future<String?> showMoveToPlanSheet(
           const SizedBox(height: 8),
           const Divider(),
           for (final plan in plans)
-            _ActionRow(
+            SheetActionRow(
               label: planTitle(plan),
               onTap: () => Navigator.pop(context, plan.id),
             ),
