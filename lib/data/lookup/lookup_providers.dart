@@ -521,6 +521,15 @@ final publicRatingProvider = StreamProvider.autoDispose
       retry: (_, _) => null,
     );
 
+/// The same for a title Discover found that is out and not in the library
+/// (Coming soon: add an upcoming entry), by its lookup id.
+final foundRatingProvider = StreamProvider.autoDispose
+    .family<PublicRating?, ({String id, RatingAsk ask})>(
+      (ref, found) =>
+          ref.watch(publicRatingServiceProvider).loadAsk(found.id, found.ask),
+      retry: (_, _) => null,
+    );
+
 /// The fields the public rating depends on.
 Entry? _ratingKey(Entry? entry) => entry == null
     ? null

@@ -10,15 +10,24 @@ import 'public_rating.dart';
 /// so an entry given another lookup id or title is asked again.
 typedef StoredRating = ({String asked, DateTime fetched, PublicRating? rating});
 
-/// Where the public ratings are kept, by entry id.
+/// Where the public ratings are kept, by entry id, or by lookup id for a
+/// title Discover found.
 abstract class PublicRatingStore {
   Future<StoredRating?> read(String entryId);
 
   Future<void> write(String entryId, StoredRating rating);
 
-  /// Drops the ratings of every entry but [keepIds].
-  Future<void> prune(Set<String> keepIds);
+  /// Drops the ratings of every entry but [keepIds]; what was fetched after
+  /// [since] stays too, which keeps those of the titles Discover found.
+  Future<void> prune(Set<String> keepIds, {DateTime? since});
 }
+
+bool _isStale(
+  String id,
+  StoredRating rating,
+  Set<String> keepIds,
+  DateTime? since,
+) => !keepIds.contains(id) && (since == null || rating.fetched.isBefore(since));
 
 /// For the tests, the walks and the FIRST_RUN demo.
 class MemoryPublicRatingStore implements PublicRatingStore {
@@ -32,8 +41,8 @@ class MemoryPublicRatingStore implements PublicRatingStore {
       _ratings[entryId] = rating;
 
   @override
-  Future<void> prune(Set<String> keepIds) async =>
-      _ratings.removeWhere((id, _) => !keepIds.contains(id));
+  Future<void> prune(Set<String> keepIds, {DateTime? since}) async =>
+      _ratings.removeWhere((id, r) => _isStale(id, r, keepIds, since));
 }
 
 /// `public_ratings.json` under the cache folder: `{"ratings":
@@ -89,10 +98,10 @@ class FilePublicRatingStore implements PublicRatingStore {
   }
 
   @override
-  Future<void> prune(Set<String> keepIds) async {
+  Future<void> prune(Set<String> keepIds, {DateTime? since}) async {
     final ratings = await _all();
     final before = ratings.length;
-    ratings.removeWhere((id, _) => !keepIds.contains(id));
+    ratings.removeWhere((id, r) => _isStale(id, r, keepIds, since));
     if (ratings.length != before) await _save(ratings);
   }
 }
@@ -119,17 +128,15 @@ class PublicRatingService {
   /// lookup ids, else the title, year and creator a search goes by. An
   /// answer kept for another key is not this title's any more (the entry
   /// was matched again, or renamed), and it is asked again.
-  static String keyOf(Entry entry) {
-    final source = entry.source;
-    final tmdb = entry.tmdb;
+  static String keyOf(Entry entry) => keyOfAsk(ratingAskOf(entry));
+
+  static String keyOfAsk(RatingAsk ask) {
+    final source = ask.source;
+    final tmdb = ask.tmdb;
     if (source != null || tmdb != null) {
       return [?source, ?tmdb].join(' ');
     }
-    return [
-      entry.title,
-      '${entry.released?.year ?? ''}',
-      entry.creator ?? '',
-    ].join('|');
+    return [ask.title, '${ask.year ?? ''}', ask.creator ?? ''].join('|');
   }
 
   /// The kept rating first, when one is kept for what the entry is now,
@@ -137,26 +144,31 @@ class PublicRatingService {
   /// Never fails: when a source cannot answer (offline, rate limited, a
   /// server error), the kept rating stands, nothing is recorded, and the
   /// entry is not asked about again until the app restarts.
-  Stream<PublicRating?> load(Entry entry) async* {
-    if (entry.type == MediaType.music) {
+  Stream<PublicRating?> load(Entry entry) =>
+      loadAsk(entry.id, ratingAskOf(entry));
+
+  /// The same for a title Discover found that is not in the library, kept
+  /// under its lookup id as [id].
+  Stream<PublicRating?> loadAsk(String id, RatingAsk ask) async* {
+    if (ask.type == MediaType.music) {
       yield null;
       return;
     }
     final now = seasonClock();
-    final key = keyOf(entry);
-    final kept = await store.read(entry.id);
+    final key = keyOfAsk(ask);
+    final kept = await store.read(id);
     final stored = kept != null && kept.asked == key ? kept : null;
     if (stored != null) {
       yield stored.rating;
       if (now.difference(stored.fetched) < refreshAfter) return;
     }
-    if (_failed.contains((entry.id, key))) {
+    if (_failed.contains((id, key))) {
       if (stored == null) yield null;
       return;
     }
-    final lookup = switch (entry.source) {
+    final lookup = switch (ask.source) {
       final source? => lookups.sourceOf(source),
-      null => lookups.sourcesFor(entry.type).firstOrNull,
+      null => lookups.sourcesFor(ask.type).firstOrNull,
     };
     if (lookup == null || !lookup.isConfigured) {
       if (stored == null) yield null;
@@ -164,18 +176,20 @@ class PublicRatingService {
     }
     final PublicRating? rating;
     try {
-      rating = await lookup.publicRating(ratingAskOf(entry));
+      rating = await lookup.publicRating(ask);
     } on Object {
       // Offline, refused or a malformed answer: nothing learned.
-      _failed.add((entry.id, key));
+      _failed.add((id, key));
       if (stored == null) yield null;
       return;
     }
-    await store.write(entry.id, (asked: key, fetched: now, rating: rating));
+    await store.write(id, (asked: key, fetched: now, rating: rating));
     yield rating;
   }
 
-  /// Drops the ratings of entries that are gone.
-  Future<void> prune(Iterable<Entry> entries) =>
-      store.prune({for (final entry in entries) entry.id});
+  /// Drops the ratings of entries that are gone, and of titles Discover
+  /// found once they are due to be asked for again.
+  Future<void> prune(Iterable<Entry> entries) => store.prune({
+    for (final entry in entries) entry.id,
+  }, since: seasonClock().subtract(refreshAfter));
 }

@@ -253,8 +253,21 @@ void main() {
 
     test('prune drops the ratings of entries that are gone', () async {
       await service().load(_entry()).toList();
+      // A title Discover found has no entry: kept until it is due again.
+      await service().prune([_entry(id: 'movies/other')]);
+      expect(await store.read(_entry().id), isNotNull);
+      final asked = seasonClock();
+      seasonClock = () => asked.add(const Duration(days: 8));
       await service().prune([_entry(id: 'movies/other')]);
       expect(await store.read(_entry().id), isNull);
+    });
+
+    test('a title Discover found is kept under its lookup id', () async {
+      final ask = ratingAskOf(_entry());
+      expect((await service().loadAsk(ask.source!, ask).toList()).last, _tmdb);
+      expect((await store.read(ask.source!))?.asked, ask.source);
+      await service().loadAsk(ask.source!, ask).toList();
+      expect(asks(), 1);
     });
   });
 
