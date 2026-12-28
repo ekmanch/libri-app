@@ -444,6 +444,7 @@ Features found missing and bugs found while using the app day to day, in the ord
 - [x] Re-rating a track never adds it a second time because of its apostrophes, and keeps its title and id (`tracks.json`). Done 2026-12-27
 - [x] Small ones: "Yesterday - 2009 Stereo Mix" is "Yesterday" when albums are matched, and a public rating rounds halves up (8.35 is 8.4). Done 2026-12-27
 - [x] A change under way when the library is disconnected is dropped, where it threw and failed `app_disconnect_test.dart` now and then (`LocalCache`). The test "watching alone loads the queue and checks" waits for the check, where it could look before it. Done 2026-12-27
+- [x] A rating outside 1 to 10 is refused with the entry named, the same on the desktop (`library_edges.json`). Done 2026-12-28
 
 ## Later
 

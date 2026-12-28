@@ -19,10 +19,10 @@ const _encoder = JsonEncoder.withIndent('  ');
 /// screens list the groups right and the next save moves the group.
 ///
 /// `null` is a missing key and `8.0` is 8. A value that cannot be right,
-/// such as a day that does not exist or half a season, is never changed
-/// silently: it is a [FormatException] that names the entry or the plan it
-/// is in. The desktop reads the same (`src/model/codec.rs`); both run
-/// `library_edges.json`.
+/// such as a day that does not exist, half a season or a rating of 11, is
+/// never changed silently: it is a [FormatException] that names the entry or
+/// the plan it is in. The desktop reads the same (`src/model/codec.rs`);
+/// both run `library_edges.json`.
 Library decodeLibrary(String text) {
   final json = jsonDecode(text);
   if (json is! Map<String, Object?>) {
@@ -69,34 +69,37 @@ String _reason(Object error) =>
 /// The keys of `library.json` that hold a whole number.
 const _numbers = {'rating', 'pages', 'number', 'disc', 'n', 'season', 'year'};
 
-/// The generated code cuts 8.5 down to 8 without a word; here it is refused.
+/// The generated code cuts 8.5 down to 8 without a word and takes a rating
+/// of 11 as it is; here they are refused.
 void _checkNumbers(Map<String, Object?> json) {
   for (final (key, name) in const [('entries', 'title'), ('plans', 'name')]) {
     final rows = json[key];
     if (rows is! List) continue;
     for (final (at, row) in rows.indexed) {
-      if (_fraction(row) case final number?) {
-        throw FormatException(
-          '${_nameOf(row, key, name, at)}: Not a whole number: $number',
-        );
+      if (_wrongNumber(row) case final wrong?) {
+        throw FormatException('${_nameOf(row, key, name, at)}: $wrong');
       }
     }
   }
 }
 
-num? _fraction(Object? json) {
+/// What is wrong with the first number in [json] that cannot be right.
+String? _wrongNumber(Object? json) {
   if (json is List) {
     for (final value in json) {
-      if (_fraction(value) case final number?) return number;
+      if (_wrongNumber(value) case final wrong?) return wrong;
     }
   } else if (json is Map) {
     for (final MapEntry(:key, :value) in json.entries) {
-      if (value is double) {
-        if (_numbers.contains(key) && value != value.truncateToDouble()) {
-          return value;
+      if (value is num && _numbers.contains(key)) {
+        if (value != value.truncateToDouble()) {
+          return 'Not a whole number: $value';
+        }
+        if (key == 'rating' && (value < 1 || value > 10)) {
+          return 'Not a rating from 1 to 10: $value';
         }
       } else if (value is Map || value is List) {
-        if (_fraction(value) case final number?) return number;
+        if (_wrongNumber(value) case final wrong?) return wrong;
       }
     }
   }
