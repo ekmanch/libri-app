@@ -357,12 +357,14 @@ class CoverMove extends CoverChange {
 /// sending the same change twice does nothing.
 ///
 /// Without a [remote] (the library kept on this phone) the folder is the
-/// whole list and a change is done at once. Without a [directory] (the
-/// tests) nothing is kept on disk.
+/// whole list and a change is done at once; it is queued too, for the next
+/// connection to send ([keep]). Without a [directory] (the tests) nothing
+/// is kept on disk.
 class CoverStore extends ChangeNotifier {
   CoverStore({
     this.directory,
     this.remote,
+    this.target,
     this.listFile,
     this.queueFile,
     DateTime Function()? now,
@@ -374,6 +376,10 @@ class CoverStore extends ChangeNotifier {
   /// `covers/` beside the phone's library file.
   final Directory? directory;
   final CoverRemote? remote;
+
+  /// The library file [remote] is beside ("owner/repo:path@branch"), so
+  /// changes queued for another one are told ([_elsewhere]).
+  final String? target;
 
   /// `covers.json` under the cache folder: GitHub's list as last seen.
   final JsonFile? listFile;
@@ -388,7 +394,15 @@ class CoverStore extends ChangeNotifier {
 
   static const _version = 1;
 
+  /// GitHub's list as last seen, also while the library is kept here: it
+  /// says what a change made meanwhile may replace.
   List<CoverFile> _remote = const [];
+
+  /// Without a [remote]: the files in the folder.
+  List<CoverFile> _here = const [];
+
+  /// The list the shown one starts from.
+  List<CoverFile> get _listed => remote == null ? _here : _remote;
   List<CoverFile> _files = const [];
   List<CoverFile> _covers = const [];
   Map<String, CoverFile> _artists = const {};
@@ -411,6 +425,29 @@ class CoverStore extends ChangeNotifier {
   /// decoded image of the old file can be dropped.
   VoidCallback? onCopyReplaced;
   final List<CoverChange> _queue = [];
+
+  /// The library file the queue is for: the last one connected to.
+  String? _queueTarget;
+
+  /// Whether the queue was made for another library file than the one
+  /// connected to now.
+  bool get _elsewhere =>
+      target != null && _queueTarget != null && _queueTarget != target;
+
+  /// Set once another store has the files ([keep], [clear]): what still
+  /// comes must not write over its queue.
+  bool _closed = false;
+
+  /// The changes under way, for [keep] and [clear] to wait for.
+  final Set<Future<void>> _running = {};
+
+  Future<T> _change<T>(Future<T> Function() make) {
+    final making = make();
+    final done = making.then<void>((_) {}, onError: (Object _) {});
+    _running.add(done);
+    unawaited(done.whenComplete(() => _running.remove(done)));
+    return making;
+  }
 
   /// The blob sha of each copy on this phone, by path.
   final Map<String, String> _local = {};
@@ -453,8 +490,10 @@ class CoverStore extends ChangeNotifier {
   /// stays here until a sync writes the record; nothing counts one. Empty
   /// when the repo has no record, or one this build cannot read.
   MissingArtists get missing => (_missingBase ?? MissingArtists()).merged([
-    for (final change in _queue)
-      if (change is MissingChange) change.edit,
+    // With the library kept here the record has them already.
+    if (remote != null)
+      for (final change in _queue)
+        if (change is MissingChange) change.edit,
   ], _artists.containsKey);
 
   /// The day the desktop finished the first full run, which the phone
@@ -538,11 +577,37 @@ class CoverStore extends ChangeNotifier {
         final dropped = DroppedPhoto.fromJson(item);
         if (dropped != null) _dropped.add(dropped);
       }
+      _queueTarget = queue['target'] as String?;
     }
-    if (remote == null) await _scan();
+    if (_queue.isEmpty) _queueTarget = target ?? _queueTarget;
+    if (remote == null) {
+      await _scan();
+    } else {
+      await _findQueued();
+    }
     await _readMissing(fetch: false);
     _rebuild();
   }();
+
+  /// The copies the queue is to send, when the record of them went with a
+  /// cleared cache: without it they would count as gone.
+  Future<void> _findQueued() async {
+    for (final change in _queue) {
+      final (path, sha) = switch (change) {
+        CoverUpload() => (change.path, change.sha),
+        ArtistPhotoPut() => (change.path, change.sha),
+        _ => (null, null),
+      };
+      if (path == null || sha == null || _local.containsKey(path)) continue;
+      final copy = _fileFor(path);
+      try {
+        if (copy == null || !await copy.exists()) continue;
+        if (gitBlobSha(await copy.readAsBytes()) == sha) _local[path] = sha;
+      } on FileSystemException {
+        // Told as gone when it is to be sent.
+      }
+    }
+  }
 
   /// Asks GitHub for the list: at the start, after a sync that pulled
   /// changes, and ([ifStale]) when Pick a cover opens on a list more than
@@ -586,7 +651,7 @@ class CoverStore extends ChangeNotifier {
   /// Waits for a listing that could read the record.
   Future<void> _seedPicked() async {
     if (_pickedSeeded || _missingUnreadable) return;
-    final listed = _remote.any((f) => f.path == artistsMissingPath);
+    final listed = _listed.any((f) => f.path == artistsMissingPath);
     if (listed && _missingBase == null) return;
     final picks = <MissingEdit>[];
     for (final MapEntry(key: path, value: kept) in _photoKinds.entries) {
@@ -599,16 +664,13 @@ class CoverStore extends ChangeNotifier {
     _pickedSeeded = true;
     await _saveList();
     if (picks.isEmpty) return;
-    if (remote == null) {
-      await _editLocalMissing(picks);
-    } else {
-      for (final pick in picks) {
-        _queue.add(
-          MissingChange(pick, summary: 'List the artist photos you picked'),
-        );
-      }
-      await _saveQueue();
+    if (remote == null) await _editLocalMissing(picks);
+    for (final pick in picks) {
+      _queue.add(
+        MissingChange(pick, summary: 'List the artist photos you picked'),
+      );
     }
+    await _saveQueue();
     notifyListeners();
     onQueued?.call();
   }
@@ -616,7 +678,7 @@ class CoverStore extends ChangeNotifier {
   /// Reads `artists/_missing.json` as the list names it: the copy here
   /// when it is that blob, else ([fetch]) GitHub's.
   Future<void> _readMissing({required bool fetch}) async {
-    final listed = _remote
+    final listed = _listed
         .where((f) => f.path == artistsMissingPath)
         .firstOrNull;
     final before = (_missingBase?.encode(), _missingUnreadable);
@@ -662,7 +724,7 @@ class CoverStore extends ChangeNotifier {
   Future<void> _scan() async {
     final directory = this.directory;
     if (directory == null) {
-      _remote = [
+      _here = [
         for (final MapEntry(:key, :value) in _memory.entries)
           CoverFile(path: key, size: value.length, sha: _local[key] ?? ''),
       ];
@@ -683,13 +745,14 @@ class CoverStore extends ChangeNotifier {
       }
     }
     found.sort((a, b) => a.path.compareTo(b.path));
-    _remote = found;
+    _here = found;
   }
 
-  /// The shown list from GitHub's and the queued changes.
+  /// The shown list from GitHub's and the queued changes, or from the
+  /// folder, where they are made already.
   void _rebuild() {
-    final files = {for (final file in _remote) file.path: file};
-    for (final change in _queue) {
+    final files = {for (final file in _listed) file.path: file};
+    for (final change in remote == null ? const <CoverChange>[] : _queue) {
       switch (change) {
         case CoverUpload():
           files[change.path] = CoverFile(
@@ -737,6 +800,7 @@ class CoverStore extends ChangeNotifier {
 
   /// The list is a cache: a failed write costs a listing, no more.
   Future<void> _saveList() async {
+    if (_closed) return;
     try {
       await listFile?.write({
         'version': _version,
@@ -755,7 +819,9 @@ class CoverStore extends ChangeNotifier {
   }
 
   Future<void> _saveQueue() async {
+    if (_closed) return;
     await queueFile?.write({
+      'target': ?_queueTarget,
       'changes': [for (final change in _queue) change.toJson()],
       if (_dropped.isNotEmpty)
         'dropped': [for (final dropped in _dropped) dropped.toJson()],
@@ -911,119 +977,124 @@ class CoverStore extends ChangeNotifier {
     Uint8List bytes, {
     required String sha,
     required String summary,
-  }) async {
+  }) => _change(() async {
     await load();
     await _writeCopy(path, bytes, sha);
     final file = CoverFile(path: path, size: bytes.length, sha: sha);
-    if (remote == null) {
-      _remote = [
-        for (final other in _remote)
-          if (other.path != path) other,
-        file,
-      ];
-    } else {
-      _queue.removeWhere(
-        (c) =>
-            (c is CoverUpload && c.path == path) ||
-            (c is CoverDelete && c.path == path),
+    _putHere(file);
+    _queue.removeWhere(
+      (c) =>
+          (c is CoverUpload && c.path == path) ||
+          (c is CoverDelete && c.path == path),
+    );
+    final listed = _remote.where((f) => f.path == path).firstOrNull;
+    if (listed?.sha != sha) {
+      _queue.add(
+        CoverUpload(path, sha: sha, size: bytes.length, summary: summary),
       );
-      final listed = _remote.where((f) => f.path == path).firstOrNull;
-      if (listed?.sha != sha) {
-        _queue.add(
-          CoverUpload(path, sha: sha, size: bytes.length, summary: summary),
-        );
-      }
-      await _saveQueue();
     }
+    await _saveQueue();
     _rebuild();
     await _saveList();
     onQueued?.call();
     return file;
+  });
+
+  /// With the library kept here: [file] in the folder's list, or [path]
+  /// out of it.
+  void _putHere(CoverFile file) {
+    _removeHere(file.path);
+    if (remote == null) _here = [..._here, file];
+  }
+
+  void _removeHere(String path) {
+    if (remote != null) return;
+    _here = [
+      for (final other in _here)
+        if (other.path != path) other,
+    ];
   }
 
   /// Removes a file: from the list and this phone at once, from GitHub
   /// with the next sync.
-  Future<void> delete(String path, {required String summary}) async {
-    await load();
-    if (fileAt(path) == null) return;
-    if (remote == null) {
-      _remote = [
-        for (final file in _remote)
-          if (file.path != path) file,
-      ];
-    } else {
-      // An upload that never left needs no removal; a move that never
-      // left is a removal of the file where GitHub has it.
-      var target = path;
-      for (final change in [..._queue]) {
-        if (change is CoverUpload && change.path == target) {
-          _queue.remove(change);
-        } else if (change is CoverMove && change.to == target) {
-          _queue.remove(change);
-          target = change.from;
+  Future<void> delete(String path, {required String summary}) =>
+      _change(() async {
+        await load();
+        if (fileAt(path) == null) return;
+        _removeHere(path);
+        // An upload that never left needs no removal; a move that never
+        // left is a removal of the file where GitHub has it.
+        var target = path;
+        var uploaded = false;
+        for (final change in [..._queue]) {
+          if (change is CoverUpload && change.path == target) {
+            _queue.remove(change);
+            uploaded = true;
+          } else if (change is CoverMove && change.to == target) {
+            _queue.remove(change);
+            target = change.from;
+          }
         }
-      }
-      if (_remote.any((f) => f.path == target)) {
-        _queue.add(CoverDelete(target, summary: summary));
-      }
-      await _saveQueue();
-    }
-    await _deleteCopy(path);
-    _rebuild();
-    await _saveList();
-    onQueued?.call();
-  }
+        // With the library kept here GitHub's list may be gone with the
+        // cache: a removal of what is not there does nothing.
+        final maybeThere = remote == null && !uploaded;
+        if (maybeThere || _remote.any((f) => f.path == target)) {
+          _queue.add(CoverDelete(target, summary: summary));
+        }
+        await _saveQueue();
+        await _deleteCopy(path);
+        _rebuild();
+        await _saveList();
+        onQueued?.call();
+      });
 
   /// Moves a file to another folder: a type change takes a title's files
   /// along.
-  Future<void> move(String from, String to, {required String summary}) async {
-    await load();
-    final file = fileAt(from);
-    if (file == null || from == to || fileAt(to) != null) return;
-    if (remote == null) {
-      _remote = [
-        for (final other in _remote)
-          if (other.path != from) other,
-        CoverFile(path: to, size: file.size, sha: file.sha),
-      ];
-    } else {
-      final upload = _queue
-          .whereType<CoverUpload>()
-          .where((c) => c.path == from)
-          .firstOrNull;
-      final earlier = _queue
-          .whereType<CoverMove>()
-          .where((c) => c.to == from)
-          .firstOrNull;
-      if (upload != null) {
-        // Not on GitHub yet: it is simply saved at the new place.
-        _queue[_queue.indexOf(upload)] = CoverUpload(
-          to,
-          sha: upload.sha,
-          size: upload.size,
-          summary: upload.summary,
-        );
-      } else if (earlier != null) {
-        final index = _queue.indexOf(earlier);
-        if (earlier.from == to) {
-          _queue.removeAt(index);
-        } else {
-          _queue[index] = CoverMove(
-            from: earlier.from,
-            to: to,
-            summary: summary,
-          );
+  Future<void> move(String from, String to, {required String summary}) =>
+      _change(() async {
+        await load();
+        final file = fileAt(from);
+        if (file == null || from == to || fileAt(to) != null) return;
+        if (remote == null) {
+          _removeHere(from);
+          _putHere(CoverFile(path: to, size: file.size, sha: file.sha));
         }
-      } else {
-        _queue.add(CoverMove(from: from, to: to, summary: summary));
-      }
-      await _saveQueue();
-    }
-    await _moveCopy(from, to);
-    _rebuild();
-    await _saveList();
-    onQueued?.call();
-  }
+        final upload = _queue
+            .whereType<CoverUpload>()
+            .where((c) => c.path == from)
+            .firstOrNull;
+        final earlier = _queue
+            .whereType<CoverMove>()
+            .where((c) => c.to == from)
+            .firstOrNull;
+        if (upload != null) {
+          // Not on GitHub yet: it is simply saved at the new place.
+          _queue[_queue.indexOf(upload)] = CoverUpload(
+            to,
+            sha: upload.sha,
+            size: upload.size,
+            summary: upload.summary,
+          );
+        } else if (earlier != null) {
+          final index = _queue.indexOf(earlier);
+          if (earlier.from == to) {
+            _queue.removeAt(index);
+          } else {
+            _queue[index] = CoverMove(
+              from: earlier.from,
+              to: to,
+              summary: summary,
+            );
+          }
+        } else {
+          _queue.add(CoverMove(from: from, to: to, summary: summary));
+        }
+        await _saveQueue();
+        await _moveCopy(from, to);
+        _rebuild();
+        await _saveList();
+        onQueued?.call();
+      });
 
   // Artist photos (DESIGN.md section 10e) ------------------------------------
 
@@ -1047,10 +1118,7 @@ class CoverStore extends ChangeNotifier {
     final slug = artistSlug(name);
     if (slug == null) return;
     final edit = picked ? MissingPick(slug) : MissingUnpick(slug);
-    if (remote == null) {
-      await _editLocalMissing([edit]);
-      return;
-    }
+    if (remote == null) await _editLocalMissing([edit]);
     _queue.removeWhere((c) => _isPickedChange(c, slug));
     _queue.add(
       MissingChange(
@@ -1091,7 +1159,7 @@ class CoverStore extends ChangeNotifier {
     bool uploaded = false,
     bool suggested = false,
     required String summary,
-  }) async {
+  }) => _change(() async {
     await load();
     final path = artistPhotoPath(name);
     if (path == null) return null;
@@ -1107,29 +1175,24 @@ class CoverStore extends ChangeNotifier {
       _photoKinds.remove(path);
     }
     final file = CoverFile(path: path, size: bytes.length, sha: sha);
-    if (remote == null) {
-      _remote = [
-        for (final other in _remote)
-          if (other.path != path) other,
-        file,
-      ];
-      if (!picked && !suggested) await _editLocalMissing(const []);
-    } else {
-      _queue.removeWhere((c) => _isPhotoChange(c, path));
-      final listed = _remote.where((f) => f.path == path).firstOrNull;
-      if (listed?.sha != sha) {
-        _queue.add(
-          ArtistPhotoPut(
-            path,
-            sha: sha,
-            size: bytes.length,
-            seen: seen,
-            picked: picked,
-            name: name,
-            summary: summary,
-          ),
-        );
-      }
+    _putHere(file);
+    if (remote == null && !picked && !suggested) {
+      await _editLocalMissing(const []);
+    }
+    _queue.removeWhere((c) => _isPhotoChange(c, path));
+    final listed = _remote.where((f) => f.path == path).firstOrNull;
+    if (listed?.sha != sha) {
+      _queue.add(
+        ArtistPhotoPut(
+          path,
+          sha: sha,
+          size: bytes.length,
+          seen: seen,
+          picked: picked,
+          name: name,
+          summary: summary,
+        ),
+      );
     }
     // A fetch says nothing about the list: only the owner's choice does.
     if (picked || suggested) await _setPicked(name, picked: picked);
@@ -1140,27 +1203,24 @@ class CoverStore extends ChangeNotifier {
     notifyListeners();
     onQueued?.call();
     return file;
-  }
+  });
 
   /// "Use automatic": removes the artist [name]'s file, from this phone at
   /// once and from GitHub with the next sync, on the same condition as a
   /// photo is put, and takes the artist off the record's `picked` list.
-  Future<void> removeArtistPhoto(String name, {required String summary}) async {
+  Future<void> removeArtistPhoto(String name, {required String summary}) =>
+      _change(() => _removeArtistPhoto(name, summary));
+
+  Future<void> _removeArtistPhoto(String name, String summary) async {
     await load();
     final path = artistPhotoPath(name);
     if (path == null || fileAt(path) == null) return;
     final seen = _seenAt(path);
-    if (remote == null) {
-      _remote = [
-        for (final file in _remote)
-          if (file.path != path) file,
-      ];
-    } else {
-      _queue.removeWhere((c) => _isPhotoChange(c, path));
-      _queue.add(
-        ArtistPhotoRemove(path, seen: seen, name: name, summary: summary),
-      );
-    }
+    _removeHere(path);
+    _queue.removeWhere((c) => _isPhotoChange(c, path));
+    _queue.add(
+      ArtistPhotoRemove(path, seen: seen, name: name, summary: summary),
+    );
     await _setPicked(name, picked: false);
     _dropped.removeWhere((d) => d.path == path);
     _photoKinds.remove(path);
@@ -1174,20 +1234,15 @@ class CoverStore extends ChangeNotifier {
 
   /// Records one edit to `artists/_missing.json` ("asked, nothing found"),
   /// merged into GitHub's copy with the next sync.
-  Future<void> recordMissing(
-    MissingEdit edit, {
-    required String summary,
-  }) async {
-    await load();
-    if (remote == null) {
-      await _editLocalMissing([edit]);
-    } else {
-      _queue.add(MissingChange(edit, summary: summary));
-      await _saveQueue();
-    }
-    notifyListeners();
-    onQueued?.call();
-  }
+  Future<void> recordMissing(MissingEdit edit, {required String summary}) =>
+      _change(() async {
+        await load();
+        if (remote == null) await _editLocalMissing([edit]);
+        _queue.add(MissingChange(edit, summary: summary));
+        await _saveQueue();
+        notifyListeners();
+        onQueued?.call();
+      });
 
   /// With the library kept on this phone the file is the record itself.
   Future<void> _editLocalMissing(List<MissingEdit> edits) async {
@@ -1200,7 +1255,7 @@ class CoverStore extends ChangeNotifier {
       text = mergedMissing(
         theirs,
         edits,
-        (slug) => _remote.any((f) => f.path == '$artistsFolder/$slug.jpg'),
+        (slug) => _here.any((f) => f.path == '$artistsFolder/$slug.jpg'),
       );
     } on MissingFormatException catch (e) {
       _log('Leaving the artists without a photo alone: $e');
@@ -1210,11 +1265,9 @@ class CoverStore extends ChangeNotifier {
     final written = Uint8List.fromList(utf8.encode(text));
     final sha = gitBlobSha(written);
     await _writeCopy(artistsMissingPath, written, sha);
-    _remote = [
-      for (final other in _remote)
-        if (other.path != artistsMissingPath) other,
+    _putHere(
       CoverFile(path: artistsMissingPath, size: written.length, sha: sha),
-    ];
+    );
     _setMissing(text);
   }
 
@@ -1359,13 +1412,25 @@ class CoverStore extends ChangeNotifier {
   /// Before the library file is saved: every queued upload, and the new
   /// place of every moved file. [artists] are the slugs of the artists in
   /// the library as this sync leaves it (`artistSlugsOf`): one no longer
-  /// among them leaves `_missing.json` when the record is written. Throws
-  /// [GitHubException]; what was sent before the failure stays sent.
-  Future<void> pushFiles({Set<String>? artists}) async {
+  /// among them leaves `_missing.json` when the record is written, and
+  /// [shown] the files its titles show, for a queue made for another
+  /// library file: of that only their uploads are sent, since GitHub's
+  /// files there are others. Throws [GitHubException]; what was sent before
+  /// the failure stays sent.
+  Future<void> pushFiles({Set<String>? artists, Set<String>? shown}) async {
     await load();
     final remote = this.remote;
     _tree = null;
-    if (remote == null || _queue.isEmpty) return;
+    if (remote == null) return;
+    if (_elsewhere) {
+      _queue.retainWhere(
+        (c) => c is CoverUpload && (shown?.contains(c.path) ?? true),
+      );
+      _queueTarget = target;
+      await _saveQueue();
+      _rebuild();
+    }
+    if (_queue.isEmpty) return;
     final tree = {for (final file in await remote.list()) file.path: file};
     _tree = tree;
     _listedAt = _now();
@@ -1478,14 +1543,30 @@ class CoverStore extends ChangeNotifier {
       await _saveList();
     }
     _queue.clear();
+    _queueTarget = target;
     await _saveQueue();
     _rebuild();
   }
 
-  /// Forgets everything (Disconnect); with [deleteFiles] the copies on
-  /// this phone go too.
-  Future<void> clear({required bool deleteFiles}) async {
+  /// Leaves everything to the store that takes over (Disconnect with the
+  /// library kept on this phone): the copies, the queue and GitHub's list,
+  /// for the next connection to send what is not there yet.
+  Future<void> keep() async {
     await load();
+    await Future.wait([..._running]);
+    _queueTarget ??= target;
+    await _saveQueue();
+    await _saveList();
+    _closed = true;
+    await flush();
+  }
+
+  /// Forgets everything and removes the copies on this phone (Disconnect
+  /// with the library deleted).
+  Future<void> clear() async {
+    await load();
+    await Future.wait([..._running]);
+    _closed = true;
     _queue.clear();
     _dropped.clear();
     _photoKinds.clear();
@@ -1496,17 +1577,15 @@ class CoverStore extends ChangeNotifier {
     _listedAt = null;
     await queueFile?.delete();
     await listFile?.delete();
-    if (deleteFiles) {
-      _local.clear();
-      _memory.clear();
-      final directory = this.directory;
-      try {
-        if (directory != null && await directory.exists()) {
-          await directory.delete(recursive: true);
-        }
-      } on FileSystemException {
-        // Left behind; a reconnect lists GitHub's again.
+    _local.clear();
+    _memory.clear();
+    final directory = this.directory;
+    try {
+      if (directory != null && await directory.exists()) {
+        await directory.delete(recursive: true);
       }
+    } on FileSystemException {
+      // Left behind; a reconnect lists GitHub's again.
     }
     _rebuild();
   }

@@ -22,13 +22,9 @@ void main() {
   late CoverStore covers;
   late GitHubLibraryRepository repo;
 
-  setUp(() {
-    dir = Directory.systemTemp.createTempSync('libri-cover-sync');
-    github = FakeGitHubApi(
-      files: {'library.json': encodeLibrary(sampleLibrary())},
-    );
+  CoverStore store() {
     final sep = Platform.pathSeparator;
-    covers = CoverStore(
+    return CoverStore(
       directory: Directory('${dir.path}${sep}covers'),
       remote: GitHubCoverRemote(
         github,
@@ -39,16 +35,27 @@ void main() {
       queueFile: JsonFile(File('${dir.path}${sep}cover_changes.json')),
       log: (_) {},
     );
-    repo = GitHubLibraryRepository(
-      directory: dir,
-      api: github,
-      repository: 'ekmanch/library',
-      path: 'library.json',
-      branch: 'main',
-      covers: covers,
-      debounce: const Duration(hours: 1),
-      log: (_) {},
+  }
+
+  GitHubLibraryRepository connected(CoverStore covers) =>
+      GitHubLibraryRepository(
+        directory: dir,
+        api: github,
+        repository: 'ekmanch/library',
+        path: 'library.json',
+        branch: 'main',
+        covers: covers,
+        debounce: const Duration(hours: 1),
+        log: (_) {},
+      );
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('libri-cover-sync');
+    github = FakeGitHubApi(
+      files: {'library.json': encodeLibrary(sampleLibrary())},
     );
+    covers = store();
+    repo = connected(covers);
   });
   tearDown(() async {
     await repo.flush();
@@ -200,15 +207,37 @@ void main() {
   );
 
   test(
-    'a disconnect forgets the covers, and keeps the copies with the library',
+    'a disconnect that deletes the library takes the covers with it',
     () async {
       github.setBytes('covers/movies/old-poster.png', bytes('old'));
       await repo.load();
       await repo.flush();
       final (file, _) = (await covers.fetch('movies/old-poster.png'))!;
-      await repo.discard(keepLibrary: true);
-      expect(file.existsSync(), isTrue);
+      await upload();
+      await repo.discard();
+      expect(file.existsSync(), isFalse);
       expect(covers.files, isEmpty);
+      expect(covers.pendingCount, 0);
     },
   );
+
+  test('a cover not on GitHub at a disconnect that keeps the library is '
+      'there after the reconnect', () async {
+    await repo.load();
+    await repo.flush();
+    github.failure = GitHubFailure.offline;
+    await upload();
+    await repo.discard(keepLibrary: true);
+    github
+      ..failure = null
+      ..requests.clear();
+    final next = connected(store());
+    await next.load();
+    await next.flush();
+    expect(writes(), ['PUT covers/$path', 'PUT library.json']);
+    expect(github.bytes('covers/$path'), bytes('picture'));
+    expect(github.text('library.json'), contains('"cover_from": "repo:$path"'));
+    expect(next.status.pendingCount, 0);
+    next.dispose();
+  });
 }

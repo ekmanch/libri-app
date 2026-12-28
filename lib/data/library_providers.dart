@@ -195,6 +195,7 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
           branch: target.branch,
           covers: _coverStore(
             ref,
+            target: '${target.repository}:${target.file}@${target.branch}',
             remote: GitHubCoverRemote(
               api,
               branch: target.branch,
@@ -232,15 +233,16 @@ final coverStoreProvider = Provider<CoverStore>((ref) {
 
 /// The store for a library in the phone's data folder: this phone's copies
 /// in `covers/` there, the list in `covers.json` under the cache folder and
-/// the queue in `cover_changes.json`. [remote] is null for a library kept
-/// on the phone.
-CoverStore _coverStore(Ref ref, {CoverRemote? remote}) {
+/// the queue in `cover_changes.json`. [remote] and [target], the library
+/// file it is beside, are null for a library kept on the phone.
+CoverStore _coverStore(Ref ref, {CoverRemote? remote, String? target}) {
   final data = ref.watch(appDataDirectoryProvider).path;
   final cache = ref.watch(appCacheDirectoryProvider).path;
   final separator = Platform.pathSeparator;
   final store = CoverStore(
     directory: Directory('$data$separator$coversFolder'),
     remote: remote,
+    target: target,
     listFile: JsonFile(File('$cache${separator}covers.json')),
     queueFile: JsonFile(File('$data${separator}cover_changes.json')),
   );

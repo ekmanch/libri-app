@@ -33,6 +33,7 @@ void main() {
     bool remote = true,
     String libraryFile = 'library.json',
     String device = '',
+    String? target,
   }) {
     final sep = Platform.pathSeparator;
     final root = device.isEmpty ? dir.path : '${dir.path}$sep$device';
@@ -41,6 +42,7 @@ void main() {
       remote: remote
           ? GitHubCoverRemote(github, branch: 'main', libraryFile: libraryFile)
           : null,
+      target: target,
       listFile: JsonFile(File('$root${sep}covers.json')),
       queueFile: JsonFile(File('$root${sep}cover_changes.json')),
       now: () => now,
@@ -316,8 +318,8 @@ void main() {
       sha: gitBlobSha(data),
       summary: 'Add a cover for A',
     );
-    // Nothing is queued: there is nowhere to send it.
-    expect(covers.pendingCount, 0);
+    // Queued for the next connection; nothing is sent.
+    expect(covers.pendingCount, 1);
     expect(covers.files.single.path, 'movies/a.abc1234.jpg');
     await covers.flush();
     final next = store(remote: false);
@@ -329,16 +331,117 @@ void main() {
     expect(github.requests, isEmpty);
   });
 
-  test('clearing forgets the list, and the copies when asked', () async {
+  test('clearing forgets the list, the queue and the copies', () async {
     github.setBytes('covers/movies/a.jpg', bytes('a'));
     final covers = store();
     await covers.refresh();
     final (file, _) = (await covers.fetch('movies/a.jpg'))!;
-    await covers.clear(deleteFiles: false);
+    await covers.delete('movies/a.jpg', summary: 'Delete');
+    await covers.clear();
     expect(covers.files, isEmpty);
-    expect(file.existsSync(), isTrue);
-    await covers.clear(deleteFiles: true);
+    expect(covers.pendingCount, 0);
     expect(file.existsSync(), isFalse);
+  });
+
+  group('with the library kept on the phone', () {
+    Future<void> add(CoverStore covers, String path) => covers.add(
+      path,
+      bytes(path),
+      sha: gitBlobSha(bytes(path)),
+      summary: 'Add $path',
+    );
+
+    test('what is not on GitHub waits, with what changes meanwhile, and '
+        'goes with the reconnect', () async {
+      for (final name in ['gone', 'moved', 'stays']) {
+        github.setBytes('covers/movies/$name.jpg', bytes(name));
+      }
+      github.setBytes('covers/artists/adele.jpg', bytes('fetched'));
+      final first = store();
+      await first.refresh();
+      for (final name in ['gone', 'moved']) {
+        await first.fetch('movies/$name.jpg');
+      }
+      await add(first, 'movies/before.jpg');
+      await first.keep();
+
+      final kept = store(remote: false);
+      await kept.load();
+      await kept.delete('movies/gone.jpg', summary: 'Delete gone');
+      await kept.move('movies/moved.jpg', 'shows/moved.jpg', summary: 'Move');
+      await add(kept, 'movies/during.jpg');
+      await add(kept, 'movies/dropped.jpg');
+      await kept.delete('movies/dropped.jpg', summary: 'Delete dropped');
+      // Over the photo GitHub listed, though it was never fetched here.
+      await kept.putArtistPhoto(
+        'Adele',
+        bytes('mine'),
+        picked: true,
+        summary: 'Set the photo of Adele',
+      );
+      expect(
+        [for (final file in kept.files) file.path],
+        ['movies/before.jpg', 'movies/during.jpg', 'shows/moved.jpg'],
+      );
+      await kept.flush();
+      expect(writes(), isEmpty);
+
+      final again = store();
+      await again.pushFiles();
+      await again.pushRemovals(sampleLibrary());
+      await again.refresh();
+      expect(again.pendingCount, 0);
+      expect(again.dropped, isEmpty);
+      expect(
+        [for (final file in again.files) file.path],
+        [
+          'movies/before.jpg',
+          'movies/during.jpg',
+          'movies/stays.jpg',
+          'shows/moved.jpg',
+        ],
+      );
+      expect(github.bytes('covers/movies/before.jpg'), isNotNull);
+      expect(github.bytes('covers/movies/gone.jpg'), isNull);
+      expect(github.bytes('covers/movies/moved.jpg'), isNull);
+      expect(github.bytes('covers/artists/adele.jpg'), bytes('mine'));
+      expect(again.missing.picked, {'adele'});
+      expect(writes().where((w) => w.contains('dropped')), isEmpty);
+    });
+
+    test('a cleared cache loses nothing that waits', () async {
+      final first = store();
+      await first.refresh();
+      await add(first, 'movies/before.jpg');
+      await first.keep();
+      File('${dir.path}/covers.json').deleteSync();
+      final again = store();
+      await again.pushFiles();
+      expect(github.bytes('covers/movies/before.jpg'), isNotNull);
+    });
+
+    test('connected to another library file, only the uploads its titles '
+        'show go', () async {
+      github.setBytes('covers/movies/old.jpg', bytes('old'));
+      final first = store(target: 'a/b:library.json@main');
+      await first.refresh();
+      await first.fetch('movies/old.jpg');
+      await add(first, 'movies/shown.jpg');
+      await add(first, 'movies/other.jpg');
+      await first.delete('movies/old.jpg', summary: 'Delete old');
+      await first.keep();
+
+      final other = store(target: 'a/c:library.json@main');
+      await other.pushFiles(shown: {'movies/shown.jpg'});
+      await other.pushRemovals(sampleLibrary());
+      expect(writes(), ['PUT covers/movies/shown.jpg']);
+      expect(github.bytes('covers/movies/old.jpg'), isNotNull);
+      // From here on the queue is that file's.
+      await other.delete('movies/shown.jpg', summary: 'Delete shown');
+      await other.pushFiles(shown: {});
+      await other.pushRemovals(sampleLibrary());
+      expect(github.bytes('covers/movies/shown.jpg'), isNull);
+    });
   });
 
   group('artist photos (DESIGN.md 10e)', () {
@@ -650,7 +753,8 @@ void main() {
         summary: '',
       );
       expect(covers.missing.artists.keys, ['adele']);
-      expect(covers.pendingCount, 0);
+      // Queued as well, for the next connection.
+      expect(covers.pendingCount, 1);
       await put(covers, 'mine');
       expect(covers.artistPhoto('Adele'), isNotNull);
       expect(covers.missing.artists, isEmpty);

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../covers/artist_photo_fetcher.dart';
+import '../covers/cover_files.dart';
 import '../covers/cover_store.dart';
 import '../github/git_blob.dart';
 import '../github/github_api.dart';
@@ -374,7 +375,8 @@ class GitHubLibraryRepository
     }
     await (keepLibrary ? _pending.keepBeside() : _pending.delete());
     covers?.onQueued = null;
-    await covers?.clear(deleteFiles: !keepLibrary);
+    // The covers not on GitHub yet wait for the reconnect with it.
+    await (keepLibrary ? covers?.keep() : covers?.clear());
   }
 
   /// Waits for the writes and the syncs in progress. Does not start any.
@@ -946,9 +948,11 @@ class GitHubLibraryRepository
   /// after the library, which by then no longer names them.
   Future<bool> _push() async {
     final covers = this.covers;
+    // What waited for this connection counts from the first round.
+    await covers?.load();
     if (covers != null && covers.pendingCount > 0) {
       _setStatus(_status.copyWith(phase: SyncPhase.saving));
-      await covers.pushFiles(artists: _artistSlugs);
+      await covers.pushFiles(artists: _artistSlugs, shown: _shownCovers);
     }
     if (await _pushLibrary()) return true;
     if (covers != null && covers.pendingCount > 0) {
@@ -968,6 +972,14 @@ class GitHubLibraryRepository
   /// of artists without a photo. Null with no copy, which drops nobody.
   Set<String>? get _artistSlugs => switch (_cache.current) {
     final library? => artistSlugsOf(library),
+    null => null,
+  };
+
+  /// The files under `covers/` the titles of the phone's copy show.
+  Set<String>? get _shownCovers => switch (_cache.current) {
+    final library? => {
+      for (final entry in library.entries) ?repoCoverPath(entry.coverFrom),
+    },
     null => null,
   };
 
@@ -1090,7 +1102,7 @@ class GitHubLibraryRepository
         return;
       }
       _setStatus(_status.copyWith(phase: SyncPhase.saving));
-      await covers?.pushFiles(artists: _artistSlugs);
+      await covers?.pushFiles(artists: _artistSlugs, shown: _shownCovers);
       await _keepMineLibrary(now);
       await covers?.pushRemovals(_cache.current!);
       for (final file in _files) {
