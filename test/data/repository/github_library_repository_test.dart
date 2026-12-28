@@ -1171,6 +1171,34 @@ void main() {
     });
 
     test(
+      'a date that does not exist is refused, and its entry named',
+      () async {
+        final repo = repository();
+        await repo.load();
+        await repo.flush();
+        final added = RegExp('"added": "[^"]*"');
+        final broken = seedText.replaceFirst(added, '"added": "2026-02-30"');
+        github.setFile('library.json', broken);
+        await repo.syncNow();
+        await repo.flush();
+        expect(repo.status.phase, SyncPhase.failed);
+        expect(
+          repo.status.unreadable,
+          allOf(contains(mummy.title), contains('2026-02-30')),
+        );
+        expect(github.text('library.json'), broken);
+        expect((await repo.load()).entries.first.added, mummy.added);
+        // Fixed on GitHub, the next check goes on.
+        github.setFile('library.json', seedText);
+        await repo.syncNow();
+        await repo.flush();
+        expect(repo.status.phase, SyncPhase.idle);
+        expect(repo.status.unreadable, isNull);
+        repo.dispose();
+      },
+    );
+
+    test(
       'a file this version cannot read is reported, never replaced',
       () async {
         final repo = repository();

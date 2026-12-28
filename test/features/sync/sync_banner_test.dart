@@ -258,6 +258,28 @@ void main() {
     expect(SyncBanner.fromDemo(''), isNull);
   });
 
+  testWidgets('a file that cannot be read is named with its entry', (
+    tester,
+  ) async {
+    final sync = FakeLibrarySync(
+      const SyncStatus(
+        phase: SyncPhase.failed,
+        unreadable: 'The Mummy: Not a date: "2026-02-30"',
+      ),
+    );
+    await pumpApp(
+      tester,
+      const Scaffold(body: SyncBannerCard()),
+      overrides: [librarySyncProvider.overrideWithValue(sync)],
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("GitHub's copy can't be read"), findsOneWidget);
+    expect(
+      find.text('The Mummy: Not a date: "2026-02-30". Fix the file on GitHub.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('the banner follows the sync state', (tester) async {
     final sync = FakeLibrarySync();
     await pumpApp(

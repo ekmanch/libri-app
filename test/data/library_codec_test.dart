@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,8 +8,36 @@ import 'package:library_app/data/models/tag_category.dart';
 import 'package:library_app/data/models/track.dart';
 import 'package:library_app/data/operations/operations.dart';
 
+import '../helpers/shared_fixtures.dart';
+
 void main() {
   final file = File('assets/fixtures/library.json');
+
+  // The cases both apps run (`library_edges.json`): a file another program
+  // wrote is read alike, or refused with the entry named.
+  final edges = sharedFixture('library_edges.json');
+  for (final c in casesOf(edges, 'reads')) {
+    test('reads ${c['name']}', () {
+      final saved = encodeLibrary(decodeLibrary(jsonEncode(c['file'])));
+      const encoder = JsonEncoder.withIndent('  ');
+      expect(saved, '${encoder.convert(c['saved'])}\n');
+    });
+  }
+  for (final c in casesOf(edges, 'refuses')) {
+    test('refuses ${c['name']}', () {
+      final names = (c['names']! as List).cast<String>();
+      expect(
+        () => decodeLibrary(jsonEncode(c['file'])),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf([isNotEmpty, for (final name in names) contains(name)]),
+          ),
+        ),
+      );
+    });
+  }
 
   test('decoding then encoding the fixture is byte-identical', () {
     final text = file.readAsStringSync();

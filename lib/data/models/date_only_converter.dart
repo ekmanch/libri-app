@@ -11,11 +11,15 @@ class DateOnlyConverter implements JsonConverter<DateTime, String> {
   DateTime fromJson(String json) {
     final match = _pattern.firstMatch(json);
     if (match == null) throw FormatException('Not a date: "$json"');
-    return DateTime(
-      int.parse(match.group(1)!),
-      int.parse(match.group(2)!),
-      int.parse(match.group(3)!),
-    );
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final date = DateTime(year, month, day);
+    // Dart rolls a day that does not exist over: Feb 30 would be Mar 2.
+    if (date.month != month || date.day != day) {
+      throw FormatException('Not a date: "$json"');
+    }
+    return date;
   }
 
   @override

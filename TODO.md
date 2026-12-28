@@ -440,6 +440,7 @@ Features found missing and bugs found while using the app day to day, in the ord
 - [x] The rules both apps follow have their cases in both repos, compared byte for byte, with a clear line when the other repo is not there (`test/helpers/shared_fixtures.dart`). Done 2026-12-27
 - [x] Suggested tags tick a tag only when it is the same word in another form, and a director who also stars gets both roles, the same on the desktop (owner's decision, 2026-12-27; `tag_suggestions.json`). Done 2026-12-27
 - [x] An entry's plan dates show the year when it is not the plan's, or not this year (`plans.json`). Done 2026-12-27
+- [x] `library.json`: `null` is a missing key, `8.0` is 8, and an impossible value is refused with the entry named in the banner and Settings, the same on the desktop (`library_edges.json`). Done 2026-12-27
 
 ## Later
 

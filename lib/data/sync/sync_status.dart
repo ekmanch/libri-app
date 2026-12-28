@@ -47,6 +47,7 @@ class SyncStatus {
     this.pendingCount = 0,
     this.remoteChangedAt,
     this.missing,
+    this.unreadable,
   });
 
   static const idle = SyncStatus();
@@ -71,6 +72,11 @@ class SyncStatus {
   /// What is gone, while the phase is [SyncPhase.notFound].
   final MissingPart? missing;
 
+  /// Why a file on GitHub cannot be read ("The Mummy: Not a date:
+  /// "2026-02-30""), while that is what the phase [SyncPhase.failed] is
+  /// about. Goes with the next change of phase.
+  final String? unreadable;
+
   bool get hasPending => pendingCount > 0;
 
   SyncStatus copyWith({
@@ -80,6 +86,7 @@ class SyncStatus {
     int? pendingCount,
     DateTime? remoteChangedAt,
     MissingPart? missing,
+    String? unreadable,
   }) => SyncStatus(
     phase: phase ?? this.phase,
     lastSynced: lastSynced ?? this.lastSynced,
@@ -87,6 +94,7 @@ class SyncStatus {
     pendingCount: pendingCount ?? this.pendingCount,
     remoteChangedAt: remoteChangedAt ?? this.remoteChangedAt,
     missing: missing ?? this.missing,
+    unreadable: unreadable ?? (phase == null ? this.unreadable : null),
   );
 
   @override
@@ -97,7 +105,8 @@ class SyncStatus {
       other.lastChecked == lastChecked &&
       other.pendingCount == pendingCount &&
       other.remoteChangedAt == remoteChangedAt &&
-      other.missing == missing;
+      other.missing == missing &&
+      other.unreadable == unreadable;
 
   @override
   int get hashCode => Object.hash(
@@ -107,6 +116,7 @@ class SyncStatus {
     pendingCount,
     remoteChangedAt,
     missing,
+    unreadable,
   );
 
   @override

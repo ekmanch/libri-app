@@ -506,9 +506,15 @@ class GitHubLibraryRepository
     } on GitHubException catch (e) {
       _log('Sync failed: $e');
       await _report(e);
+    } on FormatException catch (e) {
+      // A file GitHub holds that the app cannot read: nothing here changes
+      // and nothing is sent until it is fixed there.
+      _log('A file on GitHub cannot be read: ${e.message}');
+      _setStatus(
+        _status.copyWith(phase: SyncPhase.failed, unreadable: e.message),
+      );
     } on Object catch (e, stack) {
-      // A bug, or a file GitHub holds that the app cannot read. Shown as
-      // a failure rather than lost in the chain.
+      // A bug. Shown as a failure rather than lost in the chain.
       _log('Sync failed unexpectedly: $e\n$stack');
       _setStatus(_status.copyWith(phase: SyncPhase.failed));
     }

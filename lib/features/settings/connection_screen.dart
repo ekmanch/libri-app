@@ -81,7 +81,10 @@ class ConnectionScreen extends ConsumerWidget {
         SyncPhase.checking => 'Checking for changes…',
         SyncPhase.saving => 'Saving…',
         SyncPhase.offline => 'Offline',
-        SyncPhase.failed => 'Could not save to GitHub',
+        SyncPhase.failed =>
+          status.unreadable == null
+              ? 'Could not save to GitHub'
+              : unreadableTitle,
         SyncPhase.tokenProblem =>
           tokenExpired ? 'Token expired' : 'GitHub refused the token',
         SyncPhase.conflict => 'Changed here and on GitHub',
@@ -101,6 +104,8 @@ class ConnectionScreen extends ConsumerWidget {
           status.missing != null &&
           connection != null
       ? missingDetail(status.missing!, connection)
+      : status.unreadable != null
+      ? unreadableDetail(status.unreadable!)
       : status.phase == SyncPhase.tokenProblem && tokenExpired
       ? "Libri can't sync until you add a new one"
       : status.phase == SyncPhase.conflict

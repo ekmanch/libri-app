@@ -109,6 +109,14 @@ String missingDetail(MissingPart missing, LibraryConnection connection) =>
             '${connection.branch}.',
     };
 
+/// The title for a file on GitHub that cannot be read
+/// ([SyncStatus.unreadable]), in the banner and in Settings › Library
+/// connection.
+const unreadableTitle = "GitHub's copy can't be read";
+
+/// Its second line: the [reason], which names the entry, and what to do.
+String unreadableDetail(String reason) => '$reason. Fix the file on GitHub.';
+
 /// A banner set by hand (tests, the screenshots) that wins over the real
 /// state until [SyncBannerNotifier.follow]. [_noOverride] means none.
 final _bannerOverrideProvider = NotifierProvider<_BannerOverride, Object?>(
