@@ -105,9 +105,12 @@ class LocalCache<T> {
 
   /// Applies [change] to the current value, shows the result at once and
   /// returns when the file is written. A failed write is rethrown here; the
-  /// change stays in memory and is written with the next one.
+  /// change stays in memory and is written with the next one. A change that
+  /// comes after [dispose] (one under way when the library was disconnected)
+  /// is dropped, so a deleted file never comes back.
   Future<T> update(T Function(T current) change) async {
     await load();
+    if (_changes.isClosed) return _value as T;
     // Read after the await: another change may have landed meanwhile, and
     // this one must build on it.
     final current = _value as T;
@@ -123,6 +126,7 @@ class LocalCache<T> {
   /// value already held.
   Future<T> replace(T value) async {
     await load();
+    if (_changes.isClosed) return _value as T;
     if (value == _value) return value;
     _set(value);
     await _save(value);

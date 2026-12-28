@@ -86,8 +86,9 @@ void main() {
     final repo = repository();
     final emitted = <Object>[];
     final sub = repo.watch().listen(emitted.add);
-    // Nothing to await: the files it reads take real time.
-    for (var i = 0; i < 200 && repo.status.lastChecked == null; i++) {
+    // Nothing to await: the files it reads take real time. The last request
+    // is the check's: the download alone sets `lastChecked` already.
+    for (var i = 0; i < 1000 && github.requests.length < 6; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
     await repo.flush();
