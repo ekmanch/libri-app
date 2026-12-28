@@ -32,10 +32,14 @@ import 'operations/match_operations.dart';
 import 'operations/settings_operations.dart';
 import 'repository/fixture_library_repository.dart';
 import 'repository/github_library_repository.dart';
+import 'repository/handover.dart';
 import 'repository/library_repository.dart';
 import 'repository/library_sync.dart';
 import 'repository/local_library_repository.dart';
 import 'storage/json_file.dart';
+import 'sync/notice.dart';
+import 'sync/pending_queue.dart';
+import 'sync/sync_meta.dart';
 import 'sync/sync_status.dart';
 
 /// The folder for the files Libri keeps on the device. Overridden in
@@ -119,6 +123,23 @@ final splitChangedProvider = Provider<void Function(String entryId)?>(
 void Function(String entryId) _splitChanged(Ref ref) =>
     (entryId) => ref.read(splitChangedProvider)?.call(entryId);
 
+/// What the owner is still to be told ([Notice]), in order. The shell shows
+/// them one at a time.
+class Notices extends Notifier<List<Notice>> {
+  @override
+  List<Notice> build() => const [];
+
+  void add(Notice notice) => state = [...state, notice];
+
+  /// The first one was read.
+  void read() => state = state.skip(1).toList();
+}
+
+final noticesProvider = NotifierProvider<Notices, List<Notice>>(Notices.new);
+
+/// Where a change goes that still runs when the repository is replaced.
+final handoverProvider = Provider<Handover>((ref) => Handover());
+
 /// The repository for this run of the app: the library on GitHub, built from
 /// the connection and the token, and rebuilt when either changes; or the
 /// `library.json` kept on the phone after a disconnect (Settings › Disconnect:
@@ -127,29 +148,40 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   final (target, local) = ref.watch(
     libraryConnectionProvider.select((c) => (c.target, c.keptLocally)),
   );
+  final handover = ref.read(handoverProvider);
+  final notices = ref.read(noticesProvider.notifier);
   if (local) {
     final directory = ref.watch(appDataDirectoryProvider);
+    File file(String name) =>
+        File('${directory.path}${Platform.pathSeparator}$name');
     final repository =
         LocalLibraryRepository(
-            File('${directory.path}${Platform.pathSeparator}library.json'),
+            file('library.json'),
             // The file is there after a disconnect; should it be gone, start
             // empty rather than fail.
             seed: () async => encodeLibrary(const Library()),
-            settingsFile: File(
-              '${directory.path}${Platform.pathSeparator}settings.json',
-            ),
-            matchesFile: File(
-              '${directory.path}${Platform.pathSeparator}matches.json',
-            ),
+            settingsFile: file('settings.json'),
+            matchesFile: file('matches.json'),
             covers: _coverStore(ref),
+            pending: PendingQueue(file('pending.json')),
+            meta: SyncMetaStore(file('sync.json')),
+            after: handover.settled,
+            onAside: (aside) =>
+                notices.add(Notice.aside(aside, keptLocally: true)),
           )
+          ..handover = handover
           ..findSplit = _findSplit(ref)
           ..onSplitChanged = _splitChanged(ref);
     ref.onDispose(repository.dispose);
+    handover.take(repository);
     return repository;
   }
   final token = ref.watch(tokenProvider);
-  if (target == null || token == null) return const _Disconnected();
+  if (target == null || token == null) {
+    const none = _Disconnected();
+    handover.take(none);
+    return none;
+  }
   final api = ref.watch(gitHubApiFactoryProvider)(
     token: token,
     repository: target.repository,
@@ -169,10 +201,14 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
               libraryFile: target.file,
             ),
           ),
+          after: handover.settled,
+          onNotice: notices.add,
         )
+        ..handover = handover
         ..findSplit = _findSplit(ref)
         ..onSplitChanged = _splitChanged(ref);
   ref.onDispose(repository.dispose);
+  handover.take(repository);
   return repository;
 });
 

@@ -17,9 +17,12 @@ import '../operations/library_operation.dart';
 import '../operations/match_operations.dart';
 import '../operations/settings_operations.dart';
 import '../settings_codec.dart';
+import '../sync/notice.dart';
 import '../sync/pending_queue.dart';
+import '../sync/replay.dart';
 import '../sync/sync_meta.dart';
 import '../sync/sync_status.dart';
+import 'handover.dart';
 import 'library_repository.dart';
 import 'library_sync.dart';
 import 'local_cache.dart';
@@ -51,7 +54,7 @@ import 'synced_file.dart';
 /// are the defaults, and nothing is declined, until the first change is
 /// saved, which creates it.
 class GitHubLibraryRepository
-    with SavesFoundSplits, TidiesMatches
+    with HandsOver, SavesFoundSplits, TidiesMatches
     implements LibraryRepository, LibrarySync {
   GitHubLibraryRepository({
     required Directory directory,
@@ -61,6 +64,8 @@ class GitHubLibraryRepository
     required this.branch,
     this.covers,
     this.debounce = const Duration(milliseconds: 2500),
+    this.after,
+    this.onNotice,
     DateTime Function()? now,
     void Function(String message)? log,
   }) : _now = now ?? DateTime.now,
@@ -73,6 +78,7 @@ class GitHubLibraryRepository
     _cache = LocalLibraryRepository(
       _file(directory, 'library.json'),
       seed: _download,
+      onAside: _tellAside,
     );
     _settings = SyncedFile<AppSettings>(
       name: 'settings',
@@ -83,6 +89,7 @@ class GitHubLibraryRepository
         seed: () => _downloadFile(_settings),
         encode: encodeSettings,
         decode: decodeSettings,
+        onSeeded: _seeded,
       ),
       baseOf: (meta) => meta?.settings,
       withBase: (meta, base) => meta.copyWith(settings: base),
@@ -102,6 +109,7 @@ class GitHubLibraryRepository
         seed: () => _downloadFile(_matches),
         encode: encodeMatches,
         decode: decodeMatches,
+        onSeeded: _seeded,
       ),
       baseOf: (meta) => meta?.matches,
       withBase: (meta, base) => meta.copyWith(matches: base),
@@ -149,6 +157,13 @@ class GitHubLibraryRepository
   /// How long edits are gathered before they go out as one commit.
   final Duration debounce;
 
+  /// The files are read when this is done ([Handover.settled]).
+  final Future<void>? after;
+
+  /// Hears what the owner must be told: the queued changes that could not be
+  /// made on GitHub's copy, and a file here that could not be read.
+  final void Function(Notice notice)? onNotice;
+
   final GitHubApi _api;
   final DateTime Function() _now;
   final void Function(String) _log;
@@ -170,7 +185,11 @@ class GitHubLibraryRepository
   /// Syncs run one after another.
   Future<void> _syncing = Future.value();
   bool _checkedOnLoad = false;
-  bool _discarded = false;
+
+  /// The files beside the library that GitHub holds in a form this app cannot
+  /// read, by path, with the reason. They are left as they are and the
+  /// changes to them stay queued; everything else syncs on.
+  final Map<String, String> _unreadable = {};
 
   /// The covers are listed at the first sync and after one that pulled.
   bool _listCovers = true;
@@ -198,14 +217,25 @@ class GitHubLibraryRepository
 
   @override
   Future<Library> apply(LibraryOperation operation) async {
-    final current = await _ensureLoaded();
-    final latest = _cache.current ?? current;
-    if (operation.apply(latest) == latest) return latest;
-    // The queue first: a crash between the two never leaves a change in
-    // the cache that GitHub will not get.
-    await _pending.add(operation, operation.summary(latest));
-    _setStatus(_status.copyWith(pendingCount: _pending.length));
-    final result = await _cache.apply(operation);
+    Library? before;
+    final result = await change(
+      ready: _ensureLoaded,
+      make: () async {
+        final latest = _cache.current!;
+        if (operation.apply(latest) == latest) return latest;
+        before = latest;
+        // The queue first: a crash between the two never leaves a change in
+        // the cache that GitHub will not get.
+        await _pending.add(operation, operation.summary(latest));
+        _setStatus(_status.copyWith(pendingCount: _pending.length));
+        return _cache.apply(operation);
+      },
+      elsewhere: (repository) => repository.apply(operation),
+      unchanged: () => _cache.current ?? const Library(),
+    );
+    final latest = before;
+    // Nothing changed, or another repository made the change.
+    if (latest == null) return result;
     await tidyMatches(latest, result);
     _restartDebounce();
     noteSplitChange(operation, latest);
@@ -219,8 +249,13 @@ class GitHubLibraryRepository
   Stream<AppSettings> watchSettings() => _watchFile(_settings);
 
   @override
-  Future<AppSettings> applySettings(SettingsOperation operation) =>
-      _applyTo(_settings, operation, operation.apply, operation.summary);
+  Future<AppSettings> applySettings(SettingsOperation operation) => _applyTo(
+    _settings,
+    operation,
+    operation.apply,
+    operation.summary,
+    (repository) => repository.applySettings(operation),
+  );
 
   @override
   Future<OnlineMatches> loadMatches() => _loadFile(_matches);
@@ -234,6 +269,7 @@ class GitHubLibraryRepository
     operation,
     operation.apply,
     (_) => operation.summary(_cache.current ?? const Library()),
+    (repository) => repository.applyMatches(operation),
   );
 
   Future<T> _loadFile<T extends Object>(SyncedFile<T> file) async {
@@ -255,12 +291,27 @@ class GitHubLibraryRepository
   Future<T> _applyTo<T extends Object>(
     SyncedFile<T> file,
     Object operation,
-    T Function(T value) change,
+    T Function(T value) apply,
+    String Function(T before) summary,
+    Future<T> Function(LibraryRepository repository) elsewhere,
+  ) => change(
+    ready: () async {
+      await _ensureLoaded();
+      await file.cache.load();
+    },
+    make: () => _queueTo(file, operation, apply, summary),
+    elsewhere: elsewhere,
+    unchanged: () => file.cache.current ?? file.empty,
+  );
+
+  Future<T> _queueTo<T extends Object>(
+    SyncedFile<T> file,
+    Object operation,
+    T Function(T value) apply,
     String Function(T before) summary,
   ) async {
-    await _ensureLoaded();
-    final latest = await file.cache.load();
-    if (change(latest) == latest) return latest;
+    final latest = file.current;
+    if (apply(latest) == latest) return latest;
     // A base from before its text was kept learns it now, while the phone's
     // copy still is the base, so this change can be told from an edit made
     // without the queue.
@@ -272,7 +323,7 @@ class GitHubLibraryRepository
     }
     await _pending.add(operation, summary(latest));
     _setStatus(_status.copyWith(pendingCount: _pending.length));
-    final result = await file.cache.update(change);
+    final result = await file.cache.update(apply);
     _restartDebounce();
     return result;
   }
@@ -302,9 +353,12 @@ class GitHubLibraryRepository
 
   @override
   Future<void> discard({bool keepLibrary = false}) async {
-    _discarded = true;
+    close(deleted: !keepLibrary);
     _debounce?.cancel();
     await _syncing;
+    // A change under way is written first; one that comes later goes to the
+    // repository that takes the files over ([Handover]).
+    await settled;
     if (keepLibrary) {
       // The files and their bases stay, for the comparison on a reconnect.
       await _cache.flush();
@@ -318,7 +372,7 @@ class GitHubLibraryRepository
       }
       await _metaStore.delete();
     }
-    await _pending.delete();
+    await (keepLibrary ? _pending.keepBeside() : _pending.delete());
     covers?.onQueued = null;
     await covers?.clear(deleteFiles: !keepLibrary);
   }
@@ -335,18 +389,25 @@ class GitHubLibraryRepository
   }
 
   void dispose() {
+    close();
     _debounce?.cancel();
     covers?.onQueued = null;
     _statusChanges.close();
-    _cache.dispose();
-    for (final file in _files) {
-      file.cache.dispose();
-    }
+    // The changes under way are still written.
+    unawaited(
+      settled.then((_) {
+        _cache.dispose();
+        for (final file in _files) {
+          file.cache.dispose();
+        }
+      }),
+    );
   }
 
   // Loading
 
   Future<Library> _ensureLoaded() async {
+    await after;
     await _pending.load();
     if (!_metaLoaded) {
       // The seed download may have set it meanwhile.
@@ -390,6 +451,9 @@ class GitHubLibraryRepository
     if (raw == null) throw StateError('unconditional request answered 304');
     final remote = decodeLibrary(raw.text);
     final now = _now();
+    // The file here was lost, not what is queued.
+    final (library, saving) = _withQueue(remote);
+    await saving;
     await _saveMeta(
       SyncMeta(
         etag: raw.etag,
@@ -401,25 +465,54 @@ class GitHubLibraryRepository
         matches: _meta?.matches,
       ),
     );
-    return raw.text;
+    return library == remote ? raw.text : encodeLibrary(library);
+  }
+
+  /// GitHub's copy with the queued changes to the library on top, and the
+  /// queue as it waits then ([Replay]); the owner is told what was lost.
+  ///
+  /// The queue is changed at once and its file later: the caller has to put
+  /// the library in place before anything else runs, or a change made
+  /// meanwhile would be missing from it.
+  (Library, Future<void>) _withQueue(Library remote) {
+    final was = _pending.libraryOperations;
+    if (was.isEmpty) return (remote, Future.value());
+    final replay = Replay.onto(remote, was);
+    final saving = _pending.replayed(was, replay);
+    if (replay.lost.isNotEmpty) {
+      _log('Not saved, for GitHub changed: ${replay.lost.join(', ')}');
+      onNotice?.call(Notice.lost(replay.lost));
+    }
+    return (replay.library, saving);
+  }
+
+  void _tellAside(Aside aside) =>
+      onNotice?.call(Notice.aside(aside, keptLocally: false));
+
+  Future<void> _seeded(Aside? aside) async {
+    if (aside != null) _tellAside(aside);
   }
 
   /// The seed of the cache of a file beside the library: GitHub's copy, or
-  /// an empty one when the file is not there. A failed download (offline),
-  /// or a file this version cannot read, also gives an empty one, but
-  /// records no base, so the next check fetches the file and says what is
-  /// wrong with it.
+  /// an empty one when the file is not there, with what is queued on top. A
+  /// failed download (offline), or a file this version cannot read, also
+  /// gives an empty one, but leaves no base, not even one from before: against
+  /// that the empty file would look like a change made here and be saved over
+  /// GitHub's. The next check fetches the file and says what is wrong with
+  /// it.
   Future<String> _downloadFile<T extends Object>(SyncedFile<T> file) async {
     try {
       final remote = await _fetch(file);
       await _saveBase(file, remote.base);
-      return remote.text ?? file.encode(file.empty);
+      final value = file.decode(remote.text!);
+      return file.encode(file.withQueue(_pending, value));
     } on GitHubException catch (e) {
       _log('Could not fetch ${file.path}, starting without it: $e');
     } on FormatException catch (e) {
       _log('Could not read ${file.path}, starting without it: $e');
     }
-    return file.encode(file.empty);
+    await _saveBase(file, null);
+    return file.encode(file.withQueue(_pending, file.empty));
   }
 
   /// The [file] on GitHub as text with its base; an empty one with a base
@@ -466,7 +559,7 @@ class GitHubLibraryRepository
   // Syncing
 
   Future<void> _enqueue(Future<void> Function() task) {
-    final run = _syncing.then((_) => _discarded ? null : task());
+    final run = _syncing.then((_) => closed ? null : task());
     _syncing = run.catchError((Object _) {});
     return run;
   }
@@ -474,13 +567,14 @@ class GitHubLibraryRepository
   /// A cover file was added, removed or moved: it counts as a pending
   /// change and goes out with the next round.
   void _coversQueued() {
-    if (_discarded) return;
+    if (closed) return;
     _setStatus(_status);
     if ((covers?.pendingCount ?? 0) > 0) _restartDebounce();
   }
 
   void _restartDebounce() {
     _debounce?.cancel();
+    if (closed) return;
     _debounce = Timer(debounce, () {
       _enqueue(() => _sync(push: true));
     });
@@ -500,23 +594,62 @@ class GitHubLibraryRepository
         _listCovers = false;
         await covers!.refresh();
       }
-      _setStatus(
-        _status.copyWith(phase: conflict ? SyncPhase.conflict : SyncPhase.idle),
-      );
+      _settle(conflict: conflict);
     } on GitHubException catch (e) {
       _log('Sync failed: $e');
       await _report(e);
     } on FormatException catch (e) {
-      // A file GitHub holds that the app cannot read: nothing here changes
-      // and nothing is sent until it is fixed there.
-      _log('A file on GitHub cannot be read: ${e.message}');
-      _setStatus(
-        _status.copyWith(phase: SyncPhase.failed, unreadable: e.message),
-      );
+      _reportUnreadable(e);
     } on Object catch (e, stack) {
       // A bug. Shown as a failure rather than lost in the chain.
       _log('Sync failed unexpectedly: $e\n$stack');
       _setStatus(_status.copyWith(phase: SyncPhase.failed));
+    }
+  }
+
+  /// The library GitHub holds cannot be read: nothing here changes and
+  /// nothing is sent until it is fixed there.
+  void _reportUnreadable(FormatException e) {
+    _log('The library on GitHub cannot be read: ${e.message}');
+    _setStatus(
+      _status.copyWith(phase: SyncPhase.failed, unreadable: e.message),
+    );
+  }
+
+  /// The status at the end of a round: a conflict, else a file beside the
+  /// library that could not be read, else nothing wrong.
+  void _settle({bool conflict = false}) {
+    final broken = _unreadable.entries.firstOrNull;
+    if (conflict) {
+      _setStatus(_status.copyWith(phase: SyncPhase.conflict));
+    } else if (broken != null) {
+      _setStatus(
+        _status.copyWith(
+          phase: SyncPhase.failed,
+          unreadable: broken.value,
+          unreadableFile: broken.key.split('/').last,
+        ),
+      );
+    } else {
+      _setStatus(_status.copyWith(phase: SyncPhase.idle));
+    }
+  }
+
+  /// Runs [task] on a file beside the library, unless GitHub's copy of it
+  /// cannot be read: then null, and the file is left alone from here on
+  /// until it can.
+  Future<T?> _readable<T>(
+    SyncedFile<Object> file,
+    Future<T> Function() task,
+  ) async {
+    try {
+      final result = await task();
+      _unreadable.remove(file.path);
+      return result;
+    } on FormatException catch (e) {
+      _log('${file.path} on GitHub is left as it is: ${e.message}');
+      _unreadable[file.path] = e.message;
+      return null;
     }
   }
 
@@ -623,7 +756,8 @@ class GitHubLibraryRepository
   Future<bool> _check() async {
     var conflict = await _checkLibrary();
     for (final file in _files) {
-      conflict = await _checkFile(file) || conflict;
+      final changed = await _readable(file, () => _checkFile(file));
+      conflict = (changed ?? false) || conflict;
     }
     return conflict;
   }
@@ -721,10 +855,7 @@ class GitHubLibraryRepository
     final operations = file.queuedIn(_pending);
     if (text == null || operations.isEmpty) return false;
     try {
-      var value = file.decode(text);
-      for (final pending in operations) {
-        value = file.applied(pending, value);
-      }
+      final value = file.withQueue(_pending, file.decode(text));
       return file.shaOf(value) == file.localSha;
     } on FormatException {
       return false;
@@ -745,9 +876,9 @@ class GitHubLibraryRepository
   }
 
   /// Takes GitHub's copy ([raw], or a fresh download) as the cache and
-  /// the new base. With [reapply] the queued operations go on top of it,
-  /// dropping any that no longer applies; without it the queue is
-  /// dropped whole ("Keep GitHub's").
+  /// the new base. With [reapply] the queued operations go on top of it
+  /// ([_withQueue]); without it the queue is dropped whole ("Keep
+  /// GitHub's").
   Future<void> _takeRemote(
     RawFile? raw,
     DateTime now, {
@@ -756,22 +887,15 @@ class GitHubLibraryRepository
     raw ??= await _api.getFileRaw(path, branch: branch);
     if (raw == null) throw StateError('unconditional request answered 304');
     final remote = decodeLibrary(raw.text);
-    var library = remote;
-    final dropped = <int>[];
-    for (final pending in _pending.libraryOperations) {
-      if (!reapply) {
-        dropped.add(pending.id);
-        continue;
-      }
-      try {
-        library = pending.library!.apply(library);
-      } on Object catch (e) {
-        _log('Dropping "${pending.summary}", it no longer applies: $e');
-        dropped.add(pending.id);
-      }
+    if (reapply) {
+      final (library, saving) = _withQueue(remote);
+      await _cache.replace(library);
+      await saving;
+    } else {
+      final dropped = _pending.libraryOperations.map((o) => o.id);
+      if (dropped.isNotEmpty) await _pending.remove(dropped);
+      await _cache.replace(remote);
     }
-    if (dropped.isNotEmpty) await _pending.remove(dropped);
-    await _cache.replace(library);
     // Whoever changed the library may have changed the covers with it.
     _listCovers = true;
     await _saveMeta(
@@ -833,7 +957,8 @@ class GitHubLibraryRepository
       _setStatus(_status);
     }
     for (final file in _files) {
-      if (await _pushFile(file)) return true;
+      if (_unreadable.containsKey(file.path)) continue;
+      if (await _readable(file, () => _pushFile(file)) ?? false) return true;
     }
     return false;
   }
@@ -955,10 +1080,13 @@ class GitHubLibraryRepository
         _setStatus(_status.copyWith(phase: SyncPhase.checking));
         await _takeRemote(null, now, reapply: false);
         for (final file in _files) {
-          await _takeRemoteFile(file, null, reapply: false);
+          await _readable(
+            file,
+            () => _takeRemoteFile(file, null, reapply: false),
+          );
         }
         await covers?.dropPending();
-        _setStatus(_status.copyWith(phase: SyncPhase.idle));
+        _settle();
         return;
       }
       _setStatus(_status.copyWith(phase: SyncPhase.saving));
@@ -966,12 +1094,14 @@ class GitHubLibraryRepository
       await _keepMineLibrary(now);
       await covers?.pushRemovals(_cache.current!);
       for (final file in _files) {
-        await _keepMine(file, now);
+        await _readable(file, () => _keepMine(file, now));
       }
-      _setStatus(_status.copyWith(phase: SyncPhase.idle));
+      _settle();
     } on GitHubException catch (e) {
       _log('Resolving the conflict failed: $e');
       await _report(e);
+    } on FormatException catch (e) {
+      _reportUnreadable(e);
     }
   }
 
@@ -1112,7 +1242,7 @@ class GitHubLibraryRepository
   /// after it.
   Future<void> _saveBase<T extends Object>(
     SyncedFile<T> file,
-    FileBase base,
+    FileBase? base,
   ) async {
     final meta = _meta;
     if (meta == null) return;
