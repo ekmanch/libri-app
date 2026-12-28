@@ -129,10 +129,12 @@ class PlanEntrySheet extends ConsumerWidget {
               ),
               topBorder: false,
               semanticsLabel:
-                  'When, ${item.when == null ? 'no date' : formatWhen(item.when!)}',
+                  'When, ${item.when == null ? 'no date' : formatWhen(item.when!, year: planDatesYear(plan.year))}',
               leading: const RowLabel('When'),
               trailing: RowValue(
-                item.when == null ? 'No date' : formatWhen(item.when!),
+                item.when == null
+                    ? 'No date'
+                    : formatWhen(item.when!, year: planDatesYear(plan.year)),
               ),
             ),
           const SizedBox(height: 13),

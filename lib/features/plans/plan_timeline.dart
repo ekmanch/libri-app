@@ -88,6 +88,7 @@ List<TimelineGroup> timelineGroups(
     });
   }
 
+  final year = planDatesYear(plan.year, today: now);
   String span(List<PlanItem> items) {
     var from = items.first.when!.from, to = items.first.when!.to;
     for (final item in items) {
@@ -96,7 +97,7 @@ List<TimelineGroup> timelineGroups(
     }
     return formatWhen(
       PlanWhen(from: from, to: to),
-      year: plan.year,
+      year: year,
     );
   }
 
@@ -124,7 +125,7 @@ List<TimelineGroup> timelineGroups(
         title: 'This week',
         dates: formatWhen(
           PlanWhen(from: weekStart, to: weekEnd),
-          year: plan.year,
+          year: year,
         ),
         state: TimelineState.current,
         items: ordered(thisWeek),
