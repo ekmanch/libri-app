@@ -32,9 +32,11 @@ class PublicRating {
   /// positive" for Steam. Null for a plain average.
   final String? detail;
 
-  /// "7.0", "4.3"; a score out of 100 is a whole number, "89".
-  String get scoreLabel =>
-      scale == 100 ? '${score.round()}' : score.toStringAsFixed(1);
+  /// "7.0", "4.3"; a score out of 100 is a whole number, "89". Halves round
+  /// up, 8.35 to "8.4", which [num.toStringAsFixed] alone does not do.
+  String get scoreLabel => scale == 100
+      ? '${score.round()}'
+      : ((score * 10).round() / 10).toStringAsFixed(1);
 
   /// "/ 10".
   String get scaleLabel => '/ $scale';

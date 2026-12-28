@@ -70,6 +70,9 @@ void main() {
       expect('${igdb.scoreLabel} ${igdb.scaleLabel}', '89 / 100');
       const apple = PublicRating(score: 4.3, scale: 5, source: 'Apple Books');
       expect('${apple.scoreLabel} ${apple.scaleLabel}', '4.3 / 5');
+      // Halves round up, as on the desktop.
+      const half = PublicRating(score: 8.35, scale: 10, source: 'TMDB');
+      expect(half.scoreLabel, '8.4');
     });
 
     test('the tooltip is the source, with what the number means for Steam', () {
