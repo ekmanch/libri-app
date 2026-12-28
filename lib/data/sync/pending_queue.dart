@@ -8,6 +8,7 @@ import '../operations/match_operations.dart';
 import '../operations/operation_json.dart';
 import '../operations/settings_operations.dart';
 import '../storage/atomic_file.dart';
+import 'replay.dart';
 
 /// An operation waiting to be saved to GitHub, with the id that names it
 /// in `pending.json` and its summary, taken when it was applied so the
@@ -119,7 +120,7 @@ class PendingQueue {
   final List<PendingOperation> _operations = [];
   InFlight? _inFlight;
   int _next = 1;
-  bool _loaded = false;
+  Future<void>? _loading;
   Future<void> _writing = Future.value();
 
   List<PendingOperation> get operations => List.unmodifiable(_operations);
@@ -144,9 +145,9 @@ class PendingQueue {
   /// Reads the file. A missing file is an empty queue; a file that cannot
   /// be read is renamed aside with an `.unreadable` suffix, never
   /// overwritten, and the queue starts empty.
-  Future<void> load() async {
-    if (_loaded) return;
-    _loaded = true;
+  Future<void> load() => _loading ??= _read();
+
+  Future<void> _read() async {
     if (!await file.exists()) return;
     try {
       final json =
@@ -206,6 +207,44 @@ class PendingQueue {
       _inFlight = null;
     }
     return _save();
+  }
+
+  /// The queue after the library changes [was] went on top of another copy
+  /// of the library ([Replay]): the ones that were made, and the changes to
+  /// the files beside it with the ids that changed.
+  Future<void> replayed(List<PendingOperation> was, Replay replay) {
+    final replaced = {for (final o in was) o.id};
+    final made = {for (final o in replay.queue) o.id: o};
+    final next = [
+      for (final o in _operations)
+        if (o.library == null)
+          PendingOperation(
+            o.id,
+            renamed(o.operation, replay.renames.where((r) => r.after < o.id)),
+            o.summary,
+          )
+        else if (!replaced.contains(o.id))
+          o
+        else
+          ?made[o.id],
+    ];
+    _operations
+      ..clear()
+      ..addAll(next);
+    // As `remove` does: a save none of whose changes wait is over.
+    final queued = _operations.map((o) => o.id).toSet();
+    if (_inFlight != null && !_inFlight!.ids.any(queued.contains)) {
+      _inFlight = null;
+    }
+    return _save();
+  }
+
+  /// Disconnect, with the library kept on the phone: its changes are in it,
+  /// and a reconnect finds them against the base. Those to the files beside
+  /// it stay queued, and so does the save whose answer never came.
+  Future<void> keepBeside() {
+    _operations.removeWhere((o) => o.library != null);
+    return _operations.isEmpty && _inFlight == null ? delete() : _save();
   }
 
   /// Forgets everything and removes the file (Disconnect).

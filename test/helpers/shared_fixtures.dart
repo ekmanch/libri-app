@@ -11,6 +11,7 @@ const sharedFixtures = <String, String>{
   'assets/fixtures/library.json': 'assets/fixtures/library.json',
   'test/fixtures/library_edges.json': 'assets/fixtures/library_edges.json',
   'test/fixtures/plans.json': 'assets/fixtures/plans.json',
+  'test/fixtures/replay.json': 'assets/fixtures/replay.json',
   'test/fixtures/season_status.json': 'assets/fixtures/season_status.json',
   'test/fixtures/tag_suggestions.json': 'assets/fixtures/tag_suggestions.json',
   'test/fixtures/tracks.json': 'assets/fixtures/tracks.json',

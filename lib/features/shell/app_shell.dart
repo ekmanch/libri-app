@@ -25,6 +25,7 @@ import '../plans/plan_screen.dart';
 import '../plans/plan_progress.dart';
 import '../plans/plans_screen.dart';
 import '../first_run/first_run_flow.dart';
+import '../sync/notice_dialog.dart';
 import '../sync/sync_scheduler.dart';
 import '../sync/sync_state.dart';
 import '../sync/token_expiry.dart';
@@ -90,6 +91,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// resume meanwhile adds no second.
   bool _warning = false;
 
+  /// Whether a notice is being shown, so the next one waits for it.
+  bool _telling = false;
+
   /// Whether the move to seasons is being applied, so it is queued once.
   bool _movingShows = false;
 
@@ -125,6 +129,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         ),
       );
       ref.read(coverStoreProvider).clearDropped();
+    }, fireImmediately: true);
+    // What a sync could not save, and a file here that could not be read.
+    ref.listenManual(noticesProvider, (_, notices) {
+      if (notices.isNotEmpty) unawaited(_tell());
     }, fireImmediately: true);
     // The book search ranks by the languages read (DESIGN.md 10c).
     ref.listenManual(readingLanguagesProvider, (_, languages) {
@@ -222,6 +230,23 @@ class _AppShellState extends ConsumerState<AppShell> {
         unawaited(_runDailyChecks());
       },
     );
+  }
+
+  /// Shows the notices, one after the other.
+  Future<void> _tell() async {
+    if (_telling) return;
+    _telling = true;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      while (mounted) {
+        final notice = ref.read(noticesProvider).firstOrNull;
+        if (notice == null || !mounted) return;
+        await showNotice(context, notice);
+        if (mounted) ref.read(noticesProvider.notifier).read();
+      }
+    } finally {
+      _telling = false;
+    }
   }
 
   /// Whether a link may be checked now: the library is there, nothing lies
