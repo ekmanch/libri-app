@@ -2,6 +2,20 @@ import 'dart:async';
 import 'dart:io';
 
 import '../storage/atomic_file.dart';
+import '../sync/notice.dart';
+import 'handover.dart';
+
+/// Renames a [file] that cannot be read, for [error], aside with an
+/// `.unreadable` suffix, so nothing is written over it.
+Future<Aside> putAside(File file, Object error) async {
+  final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
+  final aside = await file.rename('${file.path}.$stamp.unreadable');
+  return Aside(
+    name: file.uri.pathSegments.last,
+    reason: error is FormatException ? error.message : '$error',
+    keptAs: aside.uri.pathSegments.last,
+  );
+}
 
 /// A value kept in one file on the device in its canonical text form, so it
 /// survives a restart: `settings.json` and `matches.json` next to the cached
@@ -18,6 +32,8 @@ class LocalCache<T> {
     required this.seed,
     required this.encode,
     required this.decode,
+    this.after,
+    this.onSeeded,
   });
 
   final File? file;
@@ -26,6 +42,14 @@ class LocalCache<T> {
   final Future<String> Function() seed;
   final String Function(T value) encode;
   final T Function(String text) decode;
+
+  /// The file is read when this is done: what the one that had it before
+  /// still writes.
+  final Future<void>? after;
+
+  /// Hears that the value starts from [seed], before the seed is written,
+  /// with the file that was put aside when there was one.
+  final Future<void> Function(Aside? aside)? onSeeded;
 
   final _changes = StreamController<T>.broadcast();
   Future<T>? _loading;
@@ -52,24 +76,22 @@ class LocalCache<T> {
 
   Future<T> _read() async {
     final file = this.file;
+    await after;
+    Aside? aside;
     if (file != null && await file.exists()) {
       final text = await file.readAsString();
       try {
         final value = decode(text);
         _written = text;
         return value;
-      } on Object {
-        await file.rename(_asidePath(file));
+      } on Object catch (e) {
+        aside = await putAside(file, e);
       }
     }
+    await onSeeded?.call(aside);
     final value = decode(await seed());
     await _save(value);
     return value;
-  }
-
-  static String _asidePath(File file) {
-    final stamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-    return '${file.path}.$stamp.unreadable';
   }
 
   /// The current value first, then every change. The changes are listened
@@ -106,8 +128,8 @@ class LocalCache<T> {
   /// Applies [change] to the current value, shows the result at once and
   /// returns when the file is written. A failed write is rethrown here; the
   /// change stays in memory and is written with the next one. A change that
-  /// comes after [dispose] (one under way when the library was disconnected)
-  /// is dropped, so a deleted file never comes back.
+  /// comes after [dispose] is dropped, so a deleted file never comes back;
+  /// the repository hands it over before that ([HandsOver]).
   Future<T> update(T Function(T current) change) async {
     await load();
     if (_changes.isClosed) return _value as T;

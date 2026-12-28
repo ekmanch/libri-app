@@ -85,6 +85,30 @@ void main() {
     expect(find.text('Keep your library on this phone?'), findsOneWidget);
   }
 
+  testWidgets('a settings.json here that cannot be read is told once', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      File('${dir.path}/settings.json').writeAsStringSync('[]');
+      await FileConnectionStore(File('${dir.path}/connection.json'))
+          .save(const LibraryConnection(connected: true).toJson());
+      final app = await bootstrap(
+        dir,
+        tokenStore: MemoryTokenStore()..token = 'github_pat_x',
+        api: ({required token, required repository}) => github,
+      );
+      await tester.pumpWidget(app);
+      await waitFor(tester, find.text("settings.json here can't be read"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(github.text('settings.json'), isNot('[]'));
+      // The sync finishes its writes before the folder goes.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    });
+  });
+
   testWidgets('deleting the library from the phone opens the first run', (
     tester,
   ) async {

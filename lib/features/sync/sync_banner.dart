@@ -23,11 +23,12 @@ class SyncBannerCard extends ConsumerWidget {
         ? ref.watch(syncStatusProvider).value?.missing
         : null;
     // A file that cannot be read: what is wrong with it, not the save.
-    final unreadable = banner == SyncBanner.couldNotSave
-        ? ref.watch(syncStatusProvider).value?.unreadable
+    final status = banner == SyncBanner.couldNotSave
+        ? ref.watch(syncStatusProvider).value
         : null;
+    final unreadable = status?.unreadable;
     final body = unreadable != null
-        ? unreadableDetail(unreadable)
+        ? unreadableDetail(unreadable, status?.unreadableFile)
         : missing == null
         ? banner.body
         : '${missingDetail(missing, ref.watch(libraryConnectionProvider))} '
@@ -84,7 +85,9 @@ class SyncBannerCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      unreadable == null ? banner.title : unreadableTitle,
+                      unreadable == null
+                          ? banner.title
+                          : unreadableTitle(status?.unreadableFile),
                       style: theme.textTheme.titleMedium!.copyWith(
                         fontSize: 15,
                       ),

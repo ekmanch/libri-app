@@ -280,6 +280,33 @@ void main() {
     );
   });
 
+  testWidgets('a file beside the library that cannot be read is named', (
+    tester,
+  ) async {
+    final sync = FakeLibrarySync(
+      const SyncStatus(
+        phase: SyncPhase.failed,
+        unreadable: 'settings.json version 2 is not supported',
+        unreadableFile: 'settings.json',
+      ),
+    );
+    await pumpApp(
+      tester,
+      const Scaffold(body: SyncBannerCard()),
+      overrides: [librarySyncProvider.overrideWithValue(sync)],
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("settings.json on GitHub can't be read"), findsOneWidget);
+    expect(
+      find.text(
+        'settings.json version 2 is not supported. Fix the file on GitHub. '
+        'Libri leaves it as it is, and your changes to it wait on this '
+        'phone.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('the banner follows the sync state', (tester) async {
     final sync = FakeLibrarySync();
     await pumpApp(

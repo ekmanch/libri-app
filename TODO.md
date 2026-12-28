@@ -446,6 +446,7 @@ Features found missing and bugs found while using the app day to day, in the ord
 - [x] A change under way when the library is disconnected is dropped, where it threw and failed `app_disconnect_test.dart` now and then (`LocalCache`). The test "watching alone loads the queue and checks" waits for the check, where it could look before it. Done 2026-12-27
 - [x] Saving again after a lost connection keeps both titles or plans when an id is taken by another one ("-2"), adds nothing twice, and tells what could not be saved, the same on the desktop (`replay.json`; DESIGN.md section 10b). Done 2026-12-28; captures `d21-changes-not-saved`
 - [x] A rating outside 1 to 10 is refused with the entry named, the same on the desktop (`library_edges.json`). Done 2026-12-28
+- [x] A `settings.json` or `matches.json` that cannot be read is told and never written over, on GitHub or here, the same on the desktop (DESIGN.md section 10b "Files that cannot be read"). Done 2026-12-28; captures `d21-file-put-aside`, `a12-settings-unreadable`
 
 ## Later
 

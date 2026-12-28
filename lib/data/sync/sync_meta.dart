@@ -139,8 +139,8 @@ class SyncMeta {
     Object? commitSha = _unset,
     DateTime? lastSynced,
     DateTime? lastChecked,
-    FileBase? settings,
-    FileBase? matches,
+    Object? settings = _unset,
+    Object? matches = _unset,
   }) => SyncMeta(
     target: target ?? this.target,
     etag: etag == _unset ? this.etag : etag as String?,
@@ -149,8 +149,8 @@ class SyncMeta {
     commitSha: commitSha == _unset ? this.commitSha : commitSha as String?,
     lastSynced: lastSynced ?? this.lastSynced,
     lastChecked: lastChecked ?? this.lastChecked,
-    settings: settings ?? this.settings,
-    matches: matches ?? this.matches,
+    settings: settings == _unset ? this.settings : settings as FileBase?,
+    matches: matches == _unset ? this.matches : matches as FileBase?,
   );
 
   static const _unset = Object();

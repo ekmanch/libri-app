@@ -111,11 +111,17 @@ String missingDetail(MissingPart missing, LibraryConnection connection) =>
 
 /// The title for a file on GitHub that cannot be read
 /// ([SyncStatus.unreadable]), in the banner and in Settings › Library
-/// connection.
-const unreadableTitle = "GitHub's copy can't be read";
+/// connection: the library, or the [file] beside it.
+String unreadableTitle(String? file) => file == null
+    ? "GitHub's copy can't be read"
+    : "$file on GitHub can't be read";
 
 /// Its second line: the [reason], which names the entry, and what to do.
-String unreadableDetail(String reason) => '$reason. Fix the file on GitHub.';
+/// The library syncs on while a [file] beside it is broken.
+String unreadableDetail(String reason, String? file) => file == null
+    ? '$reason. Fix the file on GitHub.'
+    : '$reason. Fix the file on GitHub. Libri leaves it as it is, and your '
+          'changes to it wait on this phone.';
 
 /// A banner set by hand (tests, the screenshots) that wins over the real
 /// state until [SyncBannerNotifier.follow]. [_noOverride] means none.

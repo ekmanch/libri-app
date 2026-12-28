@@ -79,6 +79,8 @@ import 'package:library_app/data/models/just_released.dart';
 import 'package:library_app/features/library/just_released_card.dart';
 import 'package:library_app/features/upcoming/just_released_state.dart';
 import 'package:library_app/features/shell/floating_nav_bar.dart';
+import 'package:library_app/data/sync/notice.dart';
+import 'package:library_app/data/sync/replay.dart';
 import 'package:library_app/data/sync/sync_status.dart';
 import 'package:library_app/features/sync/sync_state.dart';
 import 'package:library_app/main.dart';
@@ -4704,6 +4706,58 @@ void main() {
     );
     await capture(tester, 'large-text-d20-token-expiry');
     await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('what could not be saved or read, told', (tester) async {
+    final container = await pumpWithToken(
+      tester,
+      tokenExpires: DateTime.now().add(const Duration(days: 90)),
+      syncStatus: syncStatusProvider.overrideWithValue(
+        const AsyncValue.data(
+          SyncStatus(
+            phase: SyncPhase.failed,
+            pendingCount: 1,
+            unreadable: 'settings.json version 2 is not supported',
+            unreadableFile: 'settings.json',
+          ),
+        ),
+      ),
+    );
+    final themes = container.read(displayPreferencesProvider.notifier);
+    for (final (mode, name) in [
+      (ThemeMode.dark, ''),
+      (ThemeMode.light, 'light-'),
+    ]) {
+      themes.setThemeMode(mode);
+      await tester.pumpAndSettle();
+      await capture(tester, '${name}a12-settings-unreadable');
+      container.read(noticesProvider.notifier)
+        ..add(
+          Notice.lost(const [
+            LostChange('Add Weapons', LostWhy.there),
+            LostChange('Rate The Mummy 9 of 10', LostWhy.gone),
+          ]),
+        )
+        ..add(
+          Notice.aside(
+            const Aside(
+              name: 'settings.json',
+              reason: 'settings.json version 2 is not supported',
+              keptAs: 'settings.json.2026-12-28T10-15-00.unreadable',
+            ),
+            keptLocally: false,
+          ),
+        );
+      await tester.pumpAndSettle();
+      await capture(tester, '${name}d21-changes-not-saved');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await capture(tester, '${name}d21-file-put-aside');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+    themes.setThemeMode(ThemeMode.dark);
     await tester.pumpAndSettle();
   });
 

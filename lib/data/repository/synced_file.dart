@@ -35,7 +35,7 @@ class SyncedFile<T extends Object> {
   final LocalCache<T> cache;
 
   final FileBase? Function(SyncMeta? meta) _baseOf;
-  final SyncMeta Function(SyncMeta meta, FileBase base) _withBase;
+  final SyncMeta Function(SyncMeta meta, FileBase? base) _withBase;
   final List<PendingOperation> Function(PendingQueue queue) _queuedIn;
   final T Function(PendingOperation pending, T value) _applied;
   final String Function(List<PendingOperation> operations) _messageFor;
@@ -54,13 +54,18 @@ class SyncedFile<T extends Object> {
   /// Its base in the sync meta, or null until it was first fetched.
   FileBase? baseOf(SyncMeta? meta) => _baseOf(meta);
 
-  SyncMeta withBase(SyncMeta meta, FileBase base) => _withBase(meta, base);
+  /// Null for none: the phone's copy is no copy of GitHub's any more.
+  SyncMeta withBase(SyncMeta meta, FileBase? base) => _withBase(meta, base);
 
   /// The queued operations that change this file, in order.
   List<PendingOperation> queuedIn(PendingQueue queue) => _queuedIn(queue);
 
   /// [value] with one of those operations applied.
   T applied(PendingOperation pending, T value) => _applied(pending, value);
+
+  /// [value] with all of them on top.
+  T withQueue(PendingQueue queue, T value) =>
+      queuedIn(queue).fold(value, (value, pending) => applied(pending, value));
 
   /// The message of the commit that carries [operations].
   String messageFor(List<PendingOperation> operations) =>

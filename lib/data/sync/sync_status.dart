@@ -48,6 +48,7 @@ class SyncStatus {
     this.remoteChangedAt,
     this.missing,
     this.unreadable,
+    this.unreadableFile,
   });
 
   static const idle = SyncStatus();
@@ -77,6 +78,11 @@ class SyncStatus {
   /// about. Goes with the next change of phase.
   final String? unreadable;
 
+  /// Which file that is when it is one beside the library ("settings.json"),
+  /// null for the library itself. The library syncs on then; the changes to
+  /// that file wait.
+  final String? unreadableFile;
+
   bool get hasPending => pendingCount > 0;
 
   SyncStatus copyWith({
@@ -87,6 +93,7 @@ class SyncStatus {
     DateTime? remoteChangedAt,
     MissingPart? missing,
     String? unreadable,
+    String? unreadableFile,
   }) => SyncStatus(
     phase: phase ?? this.phase,
     lastSynced: lastSynced ?? this.lastSynced,
@@ -95,6 +102,8 @@ class SyncStatus {
     remoteChangedAt: remoteChangedAt ?? this.remoteChangedAt,
     missing: missing ?? this.missing,
     unreadable: unreadable ?? (phase == null ? this.unreadable : null),
+    unreadableFile:
+        unreadableFile ?? (phase == null ? this.unreadableFile : null),
   );
 
   @override
@@ -106,7 +115,8 @@ class SyncStatus {
       other.pendingCount == pendingCount &&
       other.remoteChangedAt == remoteChangedAt &&
       other.missing == missing &&
-      other.unreadable == unreadable;
+      other.unreadable == unreadable &&
+      other.unreadableFile == unreadableFile;
 
   @override
   int get hashCode => Object.hash(
@@ -117,6 +127,7 @@ class SyncStatus {
     remoteChangedAt,
     missing,
     unreadable,
+    unreadableFile,
   );
 
   @override
