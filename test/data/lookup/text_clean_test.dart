@@ -29,6 +29,12 @@ void main() {
     expect(sameTitle('Dune', 'Dune: Part Two'), isFalse);
   });
 
+  test('sameLooseTitle sets a dated note on a mix aside', () {
+    expect(sameLooseTitle('Yesterday - 2009 Stereo Mix', 'Yesterday'), isTrue);
+    expect(sameLooseTitle('Yesterday - 2009 Remaster', 'Yesterday'), isTrue);
+    expect(sameLooseTitle('Yesterday - 2009 Demo', 'Yesterday'), isFalse);
+  });
+
   test('withoutEditionNote cuts an edition note at the end of a title', () {
     const cases = {
       'The Green Mile 30 Year Anniversary': 'The Green Mile',

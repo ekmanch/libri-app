@@ -57,7 +57,7 @@ List<String> titleWords(String title) {
 final _editionNote = RegExp(
   r'\s*[\(\[][^\)\]]*\b(remaster(ed)?|edition|deluxe|expanded|anniversary|'
   r'version|bonus|explicit|live|mono|stereo|re-?issue|special)\b[^\)\]]*[\)\]]'
-  r'|\s+-\s+(remaster(ed)?|\d{4} remaster(ed)?|live|mono|stereo)\b.*$',
+  r'|\s+-\s+(\d{4}\s+)?(remaster(ed)?|live|mono|stereo)\b.*$',
   caseSensitive: false,
 );
 
