@@ -448,6 +448,19 @@ Features found missing and bugs found while using the app day to day, in the ord
 - [x] Saving again after a lost connection keeps both titles or plans when an id is taken by another one ("-2"), adds nothing twice, and tells what could not be saved, the same on the desktop (`replay.json`; DESIGN.md section 10b). Done 2026-12-28; captures `d21-changes-not-saved`
 - [x] A rating outside 1 to 10 is refused with the entry named, the same on the desktop (`library_edges.json`). Done 2026-12-28
 - [x] A `settings.json` or `matches.json` that cannot be read is told and never written over, on GitHub or here, the same on the desktop (DESIGN.md section 10b "Files that cannot be read"). Done 2026-12-28; captures `d21-file-put-aside`, `a12-settings-unreadable`
+- [ ] Rules that still differ between the two apps, to settle when the rule is next changed (compared 2026-12-27):
+  - After a show's split into seasons changes, when it is asked again
+  - Song search: accents, the scores, the order of ties, and titles such as "Live Through This"
+  - Just released, when a movie's digital date is learned late
+  - Not interested: only the phone forgets the titles that cannot come back
+  - Follows: shows marked seasonal only, and a series named "Dune" beside "Dune Collection"
+  - The public rating, in rare cases
+  - Artist photos: "Beyoncé" and "Beyonce"
+  - The id made from a name such as "İstanbul"
+  - "Coming spring" dates around a clock change
+- [ ] Covers picked or uploaded but not on GitHub yet at a disconnect, or changed while disconnected, are not uploaded after a reconnect, in either app: the cover queue is cleared (found 2026-12-28)
+- [ ] Two titles that got the same id on two devices also share the name of their own cover files; "-2" is given to the title, not to its file (found 2026-12-28)
+- [ ] With the library kept here only (disconnected), a `library.json` that cannot be read is put aside and a new one starts empty; what is added to that one is replaced by GitHub's copy on a reconnect, in both apps (found 2026-12-28)
 
 ## Later
 
