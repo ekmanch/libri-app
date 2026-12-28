@@ -711,7 +711,12 @@ class TrackPlace {
   }
 }
 
-bool _sameWords(String a, String b) => asciiLower(a) == asciiLower(b);
+/// Whether two track titles are the same words: the case of A to Z and the
+/// style of an apostrophe ("Don’t", "Don't") set aside.
+bool _sameWords(String a, String b) => _plain(a) == _plain(b);
+
+String _plain(String title) =>
+    asciiLower(title.replaceAll(RegExp('[’‘ʼ`´]'), "'"));
 
 /// [tracks], an album's stored ones, with the rated [track] added so they
 /// stay one list: at the end of a list of the owner's own with the next
@@ -731,8 +736,8 @@ List<Track> withRatedTrack(List<Track> tracks, Track track, {int? disc}) {
   return [...tracks, added];
 }
 
-/// Adds or replaces a rated track on an album entry. Tracks match by lookup
-/// id, else by title and [place].
+/// Rates a track of an album entry, adding it when it is not stored yet.
+/// Tracks match by lookup id, else by title and [place].
 class RateTrack extends LibraryOperation {
   const RateTrack(this.entryId, this.track, {this.place = const TrackPlace()});
 
@@ -764,11 +769,10 @@ class RateTrack extends LibraryOperation {
     final index = place._find(tracks, track.title, track.id);
     if (index < 0) {
       tracks = withRatedTrack(tracks, track, disc: place.disc);
-    } else if (tracks[index].n != null) {
-      // A track of the album's own list keeps its number, title and length.
-      tracks[index] = tracks[index].copyWith(rating: rating);
     } else {
-      tracks[index] = track.copyWith(disc: tracks[index].disc);
+      // Only the rating changes: the track keeps the title and the id it is
+      // stored under.
+      tracks[index] = tracks[index].copyWith(rating: rating);
     }
     return _replaceEntry(library, entry.copyWith(tracks: tracks));
   }

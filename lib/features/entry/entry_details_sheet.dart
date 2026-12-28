@@ -244,7 +244,7 @@ class _EntryDetailsSheetState extends ConsumerState<EntryDetailsSheet> {
               )
             : RateTrack(
                 entry.id,
-                Track(title: track.title, id: track.id, rating: rating),
+                Track(title: track.storedTitle, id: track.id, rating: rating),
                 place: track.place,
               ),
       );
